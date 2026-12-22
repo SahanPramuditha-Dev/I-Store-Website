@@ -113,13 +113,16 @@
           "portal-bridge.js",
           "sender-watchdog.js",
           "package.json",
-          "node_modules/**/*",
           "!.wwebjs_auth/**/*",
           "!.wwebjs_cache/**/*",
           "!logs/**/*",
           "!.portal-bridge.env",
           "!**/*.test.js"
         ]
+      },
+      {
+        "from": "../whatsapp_service/node_modules",
+        "to": "whatsapp-service/node_modules"
       }
     ]
   },

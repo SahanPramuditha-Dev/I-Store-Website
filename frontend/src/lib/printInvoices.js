@@ -1,17 +1,14 @@
 import api from "./api";
 
-const renderInvoice = (id, template) => api.get("/print-center/render", {
-  params: { document_type: "invoice", reference: id, paper: "a4", ...(template && { template }) },
+const renderInvoice = (id) => api.get("/print-center/render", {
+  params: { document_type: "invoice", reference: id, paper: "a4" },
   responseType: "text",
   transformResponse: [(data) => data],
 }).then(({ data }) => new DOMParser().parseFromString(String(data || ""), "text/html"));
 
 /** Prints several A4 invoices in one go, each starting on a new page. */
 export async function printInvoices(ids) {
-  // The same design as the invoice page shows.
-  const design = await api.get("/settings/section/invoice_receipt_design").catch(() => null);
-  const template = String(design?.data?.default_template || "").trim();
-  const pages = await Promise.all(ids.map((id) => renderInvoice(id, template)));
+  const pages = await Promise.all(ids.map((id) => renderInvoice(id)));
   // Older invoices keep the design they were made with, so each page carries its own styles, sealed off from the others.
   const sheets = pages.map((page, index) => {
     page.querySelectorAll("script").forEach((node) => node.remove());

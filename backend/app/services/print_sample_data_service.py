@@ -145,7 +145,7 @@ def generate_sample_advance_receipt():
         "amount_paid": to_float(5000),
         "amount": to_float(5000),
         "estimated_total": to_float(12000),
-        "remaining_balance": to_float(7000),
+        "remaining_balance": to_float(5000),
         "status": "active",
         "reservation_number": "RES-001",
         "repair_ticket_number": None,
@@ -169,6 +169,11 @@ def generate_sample_repair_job_card():
         "estimated_cost": to_float(8500),
         "advance_payment": to_float(3000),
         "outstanding_balance": to_float(5500),
+        "condition_notes": "Small dent on the lower left corner. Powers on.",
+        "accessories": "Clear case, SIM tray",
+        "created_at": datetime.now().isoformat(),
+        "estimated_completion": (datetime.now() + timedelta(days=2)).isoformat(),
+        "parts_used": [{"item_name": "iPhone 14 Pro screen", "quantity": 1}],
     }
 
 

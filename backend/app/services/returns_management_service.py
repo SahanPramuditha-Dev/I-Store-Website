@@ -319,6 +319,7 @@ def _serialize_return_item(row: ReturnItem) -> dict[str, Any]:
         "id": row.id,
         "original_invoice_item_id": row.original_invoice_item_id,
         "product_id": row.product_id,
+        "product_name": row.product.name if row.product else None,
         "variant_id": row.variant_id,
         "serial_id": row.serial_id,
         "imei": row.imei,

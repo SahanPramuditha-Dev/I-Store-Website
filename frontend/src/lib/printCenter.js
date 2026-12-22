@@ -24,12 +24,11 @@ const TYPE_ALIASES = {
   payment: "payment_receipt",
 };
 
-export function buildPrintCenterPath({ type = "sales_receipt", ref = "", paper = "", template = "" } = {}) {
+export function buildPrintCenterPath({ type = "sales_receipt", ref = "", paper = "" } = {}) {
   const params = new URLSearchParams();
   params.set("type", TYPE_ALIASES[type] || type);
   if (ref !== undefined && ref !== null && String(ref).trim()) params.set("ref", String(ref).trim());
   if (paper) params.set("paper", paper);
-  if (template) params.set("template", template);
   return `/print-center?${params.toString()}`;
 }
 

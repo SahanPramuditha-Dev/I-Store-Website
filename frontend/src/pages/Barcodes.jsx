@@ -1461,7 +1461,7 @@ export default function Barcodes() {
   };
 
   const printHistoryView = () => {
-    openPrintView("Label History", HISTORY_COLUMNS, historyState?.rows || []);
+    openPrintView("Label history", HISTORY_COLUMNS, historyState?.rows || []).catch((error) => toast(error.userMessage || error.message, "error"));
   };
 
   const reprintFromHistory = async (row) => {

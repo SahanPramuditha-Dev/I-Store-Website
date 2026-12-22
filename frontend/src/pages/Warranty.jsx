@@ -40,7 +40,7 @@ import { CHART_CURSOR_LINE, CHART_THEME } from "../config/chartTheme";
 
 import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
-import { printHtmlDocument } from "../lib/printBridge";
+import { printSheet } from "../lib/printBridge";
 import { openPrintCenter } from "../lib/printCenter";
 import { useFeedback } from "../components/FeedbackProvider";
 import { toLocalIsoDate, formatDate } from "../lib/dateParser";
@@ -429,44 +429,18 @@ export default function Warranty() {
 
   const exportOverviewPdf = useCallback(async () => {
     const kpiLocal = dashboard?.kpis || {};
-    const trendRows = (reports?.claim_trend || [])
-      .slice(-6)
-      .map((row) => `<tr><td>${row.month}</td><td>${row.total_claims}</td><td>${row.approved}</td><td>${row.rejected}</td></tr>`)
-      .join("");
-    const html = `
-      <html>
-        <head>
-          <title>Warranty Overview</title>
-          <style>
-            body { font-family: Segoe UI, Arial, sans-serif; margin: 20px; color: #0f172a; }
-            h1 { margin: 0; font-size: 24px; }
-            p { margin: 4px 0 0; color: #334155; }
-            .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-            .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; }
-            .k { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .08em; }
-            .v { font-size: 22px; font-weight: 800; margin-top: 4px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-            th, td { border: 1px solid #e2e8f0; padding: 7px; font-size: 12px; text-align: left; }
-            th { background: #f1f5f9; }
-          </style>
-        </head>
-        <body>
-          <h1>Warranty Dashboard</h1>
-          <p>Generated: ${new Date().toLocaleString()}</p>
-          <div class="grid">
-            <div class="card"><div class="k">Total Warranties</div><div class="v">${Number(kpiLocal.total_warranties || 0).toLocaleString()}</div></div>
-            <div class="card"><div class="k">Active</div><div class="v">${Number(kpiLocal.active_warranties || 0).toLocaleString()}</div></div>
-            <div class="card"><div class="k">Pending Claims</div><div class="v">${Number(kpiLocal.pending_claims || 0).toLocaleString()}</div></div>
-            <div class="card"><div class="k">Rejected Claims</div><div class="v">${Number(kpiLocal.rejected_claims || 0).toLocaleString()}</div></div>
-          </div>
-          <table>
-            <thead><tr><th>Month</th><th>Total Claims</th><th>Approved</th><th>Rejected</th></tr></thead>
-            <tbody>${trendRows || "<tr><td colspan='4'>No trend data available.</td></tr>"}</tbody>
-          </table>
-        </body>
-      </html>`;
+    const count = (value) => Number(value || 0).toLocaleString();
     try {
-      await printHtmlDocument(html, { silent: false });
+      await printSheet({
+        title: "Warranty report",
+        facts: [
+          ["Warranties", count(kpiLocal.total_warranties), `${count(kpiLocal.active_warranties)} active`],
+          ["Claims waiting", count(kpiLocal.pending_claims), `${count(kpiLocal.rejected_claims)} rejected`],
+          ["Printed", new Date().toLocaleString(), ""],
+        ],
+        columns: ["Month", "Claims", "Approved", "Rejected"],
+        rows: (reports?.claim_trend || []).slice(-6).map((row) => [row.month, row.total_claims, row.approved, row.rejected].map((value) => String(value ?? ""))),
+      });
     } catch (error) {
       toast(error.message || "Failed to open warranty print preview", "error");
     }

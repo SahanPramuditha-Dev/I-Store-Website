@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_permission
@@ -11,6 +12,7 @@ from app.routers.invoices_router import _invoice_detail, archived_invoice_html
 from app.routers.labels_router import print_label_document
 from app.routers.returns_router import serialize_return_case
 from app.routers.warranty_router import _serialize_record
+from app.services.print_layout import document_html, text
 from app.services.print_rendering_service import (
     get_store_profile_print_data,
     render_advance_receipt_html,
@@ -22,7 +24,6 @@ from app.services.print_rendering_service import (
 )
 from app.services.print_sample_data_service import get_sample_data
 from app.services.security_service import has_permission
-from app.utils.money import mul as money_mul
 from app.utils.money import to_float
 
 router = APIRouter(prefix="/print-center", tags=["print-center"])
@@ -152,6 +153,11 @@ def _serialize_repair(row: RepairTicket) -> dict:
         "estimated_cost": to_float(row.estimated_cost),
         "advance_payment": to_float(row.advance_payment),
         "outstanding_balance": to_float(row.outstanding_balance),
+        "condition_notes": row.condition_notes,
+        "accessories": row.accessories,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "estimated_completion": row.estimated_completion.isoformat() if row.estimated_completion else None,
+        "delivered_at": row.delivered_at.isoformat() if row.delivered_at else None,
     }
 
 
@@ -168,8 +174,6 @@ def _repair_parts(db: Session, repair_id: int) -> list[dict]:
             "item_id": row.item_id,
             "item_name": row.item.name if row.item else f"Item #{row.item_id}",
             "quantity": int(row.quantity or 0),
-            "unit_cost": to_float(row.unit_cost),
-            "line_total": to_float(money_mul(row.unit_cost, row.quantity or 0)),
         }
         for row in rows
     ]
@@ -220,7 +224,6 @@ def render_print_center_document(
     reference: str | None = Query(default=None),
     paper: str = Query(default="thermal_80"),
     limit: int = Query(default=32, ge=1, le=100),
-    template: str | None = None,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -232,22 +235,10 @@ def render_print_center_document(
     token = _require_reference(doc, reference)
     store = get_store_profile_print_data(db)
     thermal = str(paper).lower() != "a4"
-    if not template:
-        defaults = (store.get("invoice_receipt_design") or {}).get("default_templates_by_paper")
-        template = defaults.get(paper) if isinstance(defaults, dict) else None
 
     def render_html(html: str) -> HTMLResponse:
         if paper == "thermal_58" and doc_key != "warranty_certificate":
-            narrow_layout = """
-<style>
-@page { size: 58mm 200mm; margin: 0; }
-body { box-sizing: border-box; width: 58mm; margin: 0 auto; padding: 0; }
-.wrap, .invoice-container { box-sizing: border-box; width: 100%; max-width: 58mm; padding: 3mm; border: 0; }
-table { table-layout: fixed; }
-th, td { overflow-wrap: anywhere; padding: 2px; }
-img { max-width: 100%; }
-.totals-box { width: 100%; }
-</style>"""
+            narrow_layout = "<style>@page { size: 58mm 200mm; margin: 0; } body { width: 58mm; } .wrap { padding: 3mm; }</style>"
             html = html.replace("</head>", narrow_layout + "</head>", 1)
         return HTMLResponse(html)
 
@@ -261,7 +252,7 @@ img { max-width: 100%; }
             raise HTTPException(status_code=400, detail=f"Demo mode not supported for document type: {document_type}")
 
         if doc_key in {"invoice", "sales_receipt"}:
-            return render_html(render_invoice_html_from_store(sample_data, store, thermal=(doc_key == "sales_receipt" or thermal), template=template, preview=True))
+            return render_html(render_invoice_html_from_store(sample_data, store, thermal=(doc_key == "sales_receipt" or thermal)))
         if doc_key in {"return_receipt", "refund_receipt", "exchange_receipt"}:
             return render_html(render_return_receipt_html(sample_data, store, thermal=thermal))
         if doc_key == "advance_receipt":
@@ -292,7 +283,7 @@ img { max-width: 100%; }
         if original:
             return render_html(original)
         invoice = _invoice_detail(db, sale)
-        return render_html(render_invoice_html_from_store(invoice, store, thermal=(doc_key == "sales_receipt" or thermal), template=template, preview=False))
+        return render_html(render_invoice_html_from_store(invoice, store, thermal=(doc_key == "sales_receipt" or thermal)))
 
     if doc_key in {"return_receipt", "refund_receipt", "exchange_receipt"}:
         row = scope_query(db.query(ReturnCase), ReturnCase, request, branch_scoped=True).filter(
@@ -334,3 +325,53 @@ img { max-width: 100%; }
         return print_label_document(request=request, document_type=doc_key, reference=token or None, paper=paper, limit=limit, db=db, _=user)
 
     raise HTTPException(status_code=400, detail=f"Unsupported document type: {document_type}")
+
+
+class PrintPreviewIn(BaseModel):
+    document_type: str
+    paper: str = "a4"
+    options: dict = {}
+
+
+@router.post("/preview", dependencies=[Depends(require_permission("settings.view"))])
+def preview_print_options(payload: PrintPreviewIn, db: Session = Depends(get_db)):
+    """A sample document with choices that are not saved yet, for the design page in Settings."""
+    store = get_store_profile_print_data(db)
+    store["invoice_receipt_design"] = {"print_options": payload.options}
+    if payload.document_type not in {"invoice", "sales_receipt", "repair_job_card", "return_receipt"}:
+        raise HTTPException(status_code=400, detail="No preview for this document.")
+    sample, roll = get_sample_data(payload.document_type), payload.paper != "a4"
+    if payload.document_type == "repair_job_card":
+        parts = sample.pop("parts_used", [])
+        return HTMLResponse(render_repair_document_html(sample, parts, store, thermal=roll))
+    if payload.document_type == "return_receipt":
+        return HTMLResponse(render_return_receipt_html(sample, store, thermal=roll))
+    return HTMLResponse(render_invoice_html_from_store(sample, store, thermal=roll))
+
+
+class PrintSheetIn(BaseModel):
+    title: str
+    reference: str = ""
+    facts: list[tuple[str, str, str]] = []
+    columns: list[str] = []
+    rows: list[list[str]] = []
+    sums: list[tuple[str, str, str]] = []
+    notes: list[tuple[str, str]] = []
+    signatures: list[str] = []
+
+
+@router.post("/sheet", dependencies=[Depends(get_current_user)])
+def render_sheet(payload: PrintSheetIn, db: Session = Depends(get_db)):
+    """An A4 page in the shop's design around figures the open screen already shows, such as a goods received note."""
+    return HTMLResponse(document_html(
+        get_store_profile_print_data(db),
+        title=payload.title,
+        reference=payload.reference,
+        facts=payload.facts,
+        columns=payload.columns,
+        lines=[{"name": text(row[0]), "cells": [text(cell) for cell in row[1:]]} for row in payload.rows if row],
+        empty_lines="Nothing to show.",
+        sums=[(text(name), text(amount), "total" if css == "total" else "") for name, amount, css in payload.sums],
+        notes=payload.notes,
+        signatures=payload.signatures,
+    ))

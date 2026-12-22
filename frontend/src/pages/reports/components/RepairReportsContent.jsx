@@ -25,7 +25,7 @@ import {
   YAxis,
 } from "recharts";
 import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
-import { API_BASE_URL } from "../../../lib/api";
+import { openPrintCenter } from "../../../lib/printCenter";
 
 const MONEY_LOCALE = "en-LK";
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -39,7 +39,6 @@ const TAB_KEYS = [
   { key: "profit", label: "Profitability per Job" },
   { key: "advanced", label: "Advanced Reports" },
 ];
-const API_BASE = API_BASE_URL;
 
 function money(value) {
   return `LKR ${Math.round(Number(value || 0)).toLocaleString(MONEY_LOCALE)}`;
@@ -1062,7 +1061,7 @@ export default function RepairReportsContent({
                   <td>
                     <div className="flex gap-1">
                       <Button size="sm" variant="ghost" onClick={() => navigate(`/repairs?id=${row.id}`)}>View</Button>
-                      <Button size="sm" variant="secondary" onClick={() => window.open(`${API_BASE}/repairs/${row.id}/job-card-pdf`, "_blank")}>Print</Button>
+                      <Button size="sm" variant="secondary" onClick={() => openPrintCenter(navigate, { type: "repair", ref: row.id, paper: "a4" })}>Print</Button>
                     </div>
                   </td>
                 </tr>

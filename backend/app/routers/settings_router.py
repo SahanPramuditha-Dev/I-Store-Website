@@ -12,6 +12,7 @@ from app.auth import get_current_user, hash_password, require_permission
 from app.database import get_db
 from app.models import AppSetting, Permission, Role, SecurityAuditLog, User, Organization, Branch
 from app.schemas import EmployeeIn, EmployeeUpdateIn, PrintProfileIn, UiPreferencesIn
+from app.services.print_layout import PRINT_OPTIONS
 from app.services.security_service import (
     build_session_payload,
     canonical_role_name,
@@ -494,53 +495,11 @@ DEFAULT_SETTINGS_STATE = {
             "orientation": "Portrait",
             "font_size": "Medium",
         },
-        "default_template": "modern",
-        "header_configuration": {
-            "show_shop_logo": True,
-            "show_shop_name": True,
-            "show_address": True,
-            "show_phone_number": True,
-            "show_email": False,
-            "show_website": False,
-            "show_vat_tax_number": True,
-            "custom_header_text": "Thank you for visiting E Store!",
-        },
-        "body_configuration": {
-            "show_invoice_number": True,
-            "show_date_time": True,
-            "show_cashier_name": True,
-            "show_customer_name": True,
-            "show_customer_phone": False,
-            "show_imei_on_invoice": True,
-            "show_unit_cost": False,
-            "show_discount_line": True,
-            "show_tax_line": True,
-            "show_subtotal": True,
-            "show_payment_method": True,
-            "show_balance_due": True,
-            "show_outstanding_balance": True,
-        },
         "footer_configuration": {
-            "show_thank_you_message": True,
             "thank_you_text": "Thank you for your purchase!",
-            "show_return_policy": True,
             "return_policy_text": "Items can be returned within 7 days with receipt.",
-            "show_social_media": False,
-            "custom_footer_line_1": "Warranty: 30 days on all repairs",
-            "custom_footer_line_2": "Call: 077-XXXXXXX for support",
-            "show_qr_code_on_receipt": True,
-            "qr_code_content": "https://wa.me/94XXXXXXXXX",
         },
-        "repair_job_card_design": {
-            "show_device_photo_space": True,
-            "show_accessories_checklist": True,
-            "show_terms_conditions": True,
-            "show_technician_signature_line": True,
-            "show_customer_signature_line": True,
-            "show_barcode_of_job_id": True,
-            "show_qr_code_of_job_id": True,
-            "job_card_size": "A5",
-        },
+        "print_options": dict(PRINT_OPTIONS),
     },
     "notifications_alerts": {
         "in_app_notifications": {

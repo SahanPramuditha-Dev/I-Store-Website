@@ -2,7 +2,7 @@ import InventoryExport from "./InventoryExport";
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import api from "../../lib/api";
-import { printHtmlDocument } from "../../lib/printBridge";
+import { printSheet } from "../../lib/printBridge";
 import { useFetch } from "../../hooks/useFetch";
 import { downloadCsv, downloadPdf, paginateRows } from "../../lib/tableUtils";
 import { AppCard, StickyTable } from "../../components/MuiPrimitives";
@@ -182,112 +182,26 @@ export default function InventoryGrn() {
     try {
       setPrintingId(grnId);
       const { data } = await api.get(`/inventory/grn/${grnId}`);
-      const rowsHtml = (data.lines || [])
-        .map(
-          (line, index) => `
-            <tr>
-              <td>${index + 1}</td>
-              <td>${escapeHtml(line.item_name || "-")}</td>
-              <td>${escapeHtml(line.sku || "-")}</td>
-              <td style="text-align:right">${Number(line.quantity || 0)}</td>
-              <td style="text-align:right">${Number(line.damaged_qty || 0)}</td>
-              <td style="text-align:right">${Number(line.received_qty || 0)}</td>
-              <td style="text-align:right">${money(line.unit_cost)}</td>
-              <td style="text-align:right">${money(line.line_total)}</td>
-            </tr>
-          `
-        )
-        .join("");
-
-      const html = `<!doctype html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <title>${escapeHtml(data.grn_no || "GRN")}</title>
-          <style>
-            @page { size: A4; margin: 16mm; }
-            body { font-family: "Segoe UI", Arial, sans-serif; color: #111827; font-size: 12px; }
-            .sheet { width: 100%; }
-            .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
-            .title { font-size: 24px; font-weight: 800; letter-spacing: 0.02em; margin: 0; }
-            .meta { font-size: 11px; color: #4b5563; }
-            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin-bottom: 14px; }
-            .label { font-size: 10px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 2px; }
-            .value { font-size: 12px; font-weight: 600; }
-            table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-            th, td { border: 1px solid #d1d5db; padding: 7px 8px; vertical-align: middle; }
-            th { background: #f3f4f6; text-align: left; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
-            tfoot td { font-weight: 700; background: #f9fafb; }
-            .summary { margin-top: 14px; display: grid; grid-template-columns: 1fr auto; gap: 2px 18px; max-width: 360px; margin-left: auto; }
-            .summary .k { color: #374151; }
-            .summary .v { text-align: right; font-weight: 700; }
-            .note { margin-top: 12px; border: 1px dashed #d1d5db; padding: 8px; min-height: 48px; }
-          </style>
-        </head>
-        <body>
-          <div class="sheet">
-            <div class="head">
-              <div>
-                <h1 class="title">Goods Received Note</h1>
-                <div class="meta">E Store Inventory Module</div>
-              </div>
-              <div style="text-align:right">
-                <div class="label">GRN Number</div>
-                <div class="value">${escapeHtml(data.grn_no || "-")}</div>
-                <div class="meta" style="margin-top:4px;">${escapeHtml(data.created_at ? new Date(data.created_at).toLocaleString() : "-")}</div>
-              </div>
-            </div>
-
-            <div class="grid">
-              <div>
-                <div class="label">Supplier</div>
-                <div class="value">${escapeHtml(data.supplier_name || "-")}</div>
-              </div>
-              <div>
-                <div class="label">Purchase Order</div>
-                <div class="value">${escapeHtml(data.po_number || "-")}</div>
-              </div>
-              <div>
-                <div class="label">Supplier Invoice</div>
-                <div class="value">${escapeHtml(data.invoice_no || "-")}</div>
-              </div>
-              <div>
-                <div class="label">Line Count</div>
-                <div class="value">${Number(data.line_count || 0)}</div>
-              </div>
-            </div>
-
-            <table>
-              <thead>
-                <tr>
-                  <th style="width:34px;">#</th>
-                  <th>Item</th>
-                  <th style="width:120px;">SKU</th>
-                  <th style="width:72px; text-align:right;">Qty</th>
-                  <th style="width:78px; text-align:right;">Damaged Qty</th>
-                  <th style="width:80px; text-align:right;">Received</th>
-                  <th style="width:110px; text-align:right;">Unit Cost</th>
-                  <th style="width:120px; text-align:right;">Line Total</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-
-            <div class="summary">
-              <div class="k">Total received units</div><div class="v">${Number(data.total_received_qty || 0)}</div>
-              <div class="k">Total damaged units</div><div class="v">${Number(data.total_damaged_qty || 0)}</div>
-              <div class="k">GRN Total</div><div class="v">${money(data.grn_total)}</div>
-            </div>
-
-            <div class="note">
-              <div class="label">Note</div>
-              <div>${escapeHtml(data.note || "-")}</div>
-            </div>
-          </div>
-        </body>
-      </html>`;
-
-      await printHtmlDocument(html, { silent: false });
+      await printSheet({
+        title: "Goods received note",
+        reference: String(data.grn_no || ""),
+        facts: [
+          ["Supplier", String(data.supplier_name || "-"), ""],
+          ["Received", data.created_at ? new Date(data.created_at).toLocaleString() : "-", ""],
+          ["Purchase order", String(data.po_number || "-"), data.invoice_no ? `Supplier invoice ${data.invoice_no}` : ""],
+        ],
+        columns: ["Item", "SKU", "Ordered", "Damaged", "Received", "Unit cost", "Amount"],
+        rows: (data.lines || []).map((line) => [
+          line.item_name || "-", line.sku || "-", line.quantity || 0, line.damaged_qty || 0, line.received_qty || 0, money(line.unit_cost), money(line.line_total),
+        ].map(String)),
+        sums: [
+          ["Units received", String(Number(data.total_received_qty || 0)), ""],
+          ["Units damaged", String(Number(data.total_damaged_qty || 0)), ""],
+          ["Total", money(data.grn_total), "total"],
+        ],
+        notes: data.note ? [["Note", String(data.note)]] : [],
+        signatures: ["Received by", "Checked by"],
+      });
     } catch {
       toast("Failed to prepare GRN print preview.", "error");
     } finally {

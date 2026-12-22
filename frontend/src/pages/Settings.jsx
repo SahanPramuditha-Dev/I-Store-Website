@@ -25,7 +25,7 @@ import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, Input, Lo
 import AppModal from "../components/layout/AppModal";
 import { SettingsPageState } from "../components/settings/SettingsSectionShell";
 
-const InvoiceJobLabelCustomizer = lazy(() => import("../components/settings/InvoiceJobLabelCustomizer"));
+const PrintDesignSettings = lazy(() => import("../components/settings/PrintDesignSettings"));
 const StoreProfileSettings = lazy(() => import("../components/settings/StoreProfileSettings"));
 const AccessControlSettingsPanel = lazy(() => import("../components/settings/AccessControlSettingsPanel"));
 const BusinessOpsSettings = lazy(() => import("../components/settings/BusinessOpsSettings"));
@@ -45,7 +45,7 @@ const TABS = [
   { id: "financial_settings", label: "Money and tax", group: "Finance", description: "Tax, payment methods, advances, the cash drawer and date style.", icon: Coins },
   { id: "repair_settings", label: "Repairs", group: "Operations", description: "Common issues, device brands and job card terms.", icon: Wrench },
   { id: "customer_portal", label: "Customer portal", group: "Online", description: "Customer-facing portal, loyalty, cloud vault, and communication settings.", icon: Globe },
-  { id: "invoice_receipt_design", label: "Invoices and receipts", group: "Documents", description: "Templates and live previews for invoices, job cards, and labels.", icon: Receipt },
+  { id: "invoice_receipt_design", label: "Invoices and receipts", group: "Documents", description: "Colour, wording and what is shown on invoices, receipts and job cards.", icon: Receipt },
   { id: "notifications_alerts", label: "Notifications", group: "System", description: "Which alerts you get, when, and who sees them.", icon: Bell },
   { id: "appearance_display", label: "Appearance", group: "System", description: "What the dashboard and the till show, and how dates are written.", icon: Palette },
   { id: "backup_data", label: "Backup settings", group: "System", description: "Backups, restore safeguards, exports, and controlled cleanup.", icon: HardDriveDownload },
@@ -991,15 +991,11 @@ export default function Settings() {
   };
 
   const renderInvoiceCustomizer = () => (
-    <InvoiceJobLabelCustomizer
+    <PrintDesignSettings
       sectionValue={state?.invoice_receipt_design || {}}
       onSectionChange={(nextSection) => setSection("invoice_receipt_design", nextSection)}
       onSaveSection={() => saveSection("invoice_receipt_design")}
       saving={!!saving.invoice_receipt_design}
-      toast={toast}
-      confirm={confirm}
-      prompt={prompt}
-      storeProfile={state?.store_profile || {}}
     />
   );
 
@@ -1092,8 +1088,6 @@ export default function Settings() {
       saving={!!saving.customer_portal}
       toast={toast}
       confirm={confirm}
-      prompt={prompt}
-      storeProfile={state?.store_profile || {}}
     />
   );
 

@@ -367,7 +367,7 @@ export default function ActivityLog() {
       });
       await downloadPdf(
         `audit_trail_${filters.date_from || "from"}_${filters.date_to || "to"}`,
-        "E Store Audit Trail",
+        "Activity log",
         exportColumns,
         rows,
         { confidentialStamp: true, watermark: "Audit Trail" },
@@ -386,7 +386,7 @@ export default function ActivityLog() {
       date_to: filters.date_to || null,
       filters,
     }).catch(() => {});
-    openPrintView("E Store Audit Trail", exportColumns, rows);
+    openPrintView("Activity log", exportColumns, rows).catch((error) => toast(error.userMessage || error.message, "error"));
   };
 
   if (accessDenied) {

@@ -243,7 +243,7 @@ def test_checkout_payment_receipt_preserves_balance_after_settlement(db_session,
     )
     assert [row.balance_after for row in rows] == [75, 40, 0]
     receipt = render_payment_receipt_html(print_center_router._payment_payload(db_session, rows[0]), {})
-    assert "Balance After Payment</td><td class=\"right\">75.00" in receipt
+    assert "Balance after this payment</span><span>75.00" in receipt
 
 
 

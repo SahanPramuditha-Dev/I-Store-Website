@@ -32,7 +32,6 @@ export default function InvoiceView() {
   const [previewHtml, setPreviewHtml] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [invoiceTemplate, setInvoiceTemplate] = useState("");
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [saleData, setSaleData] = useState(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -44,23 +43,6 @@ export default function InvoiceView() {
     else setSendDialog(choice);
   };
   const autoPrint = ["1", "true"].includes(String(searchParams.get("autoprint") || "").toLowerCase());
-
-  useEffect(() => {
-    let active = true;
-    api
-      .get("/settings/section/invoice_receipt_design")
-      .then((res) => {
-        if (!active) return;
-        setInvoiceTemplate(String(res.data?.default_template || "").trim());
-      })
-      .catch(() => {
-        if (!active) return;
-        setInvoiceTemplate("");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!id) {
@@ -79,7 +61,6 @@ export default function InvoiceView() {
           document_type: "invoice",
           reference: id,
           paper: "a4",
-          ...(invoiceTemplate ? { template: invoiceTemplate } : {}),
         },
         responseType: "text",
         transformResponse: [(data) => data],
@@ -110,7 +91,7 @@ export default function InvoiceView() {
     return () => {
       mounted = false;
     };
-  }, [id, invoiceTemplate, previewRevision]);
+  }, [id, previewRevision]);
 
   const [publicLink, setPublicLink] = useState("");
   const [linkBusy, setLinkBusy] = useState(false);

@@ -671,7 +671,7 @@ export default function ExportCenterContent({
       const size = await downloadXlsx(`${safeBase}.xlsx`, columns, rows, report.title);
       fileSize = formatBytes(size);
     } else if (format === "PRINT") {
-      openPrintView(report.title, columns, rows);
+      await openPrintView(report.title, columns, rows);
       fileSize = "-";
     } else {
       const size = await downloadPdf(safeBase, report.title, columns, rows, {

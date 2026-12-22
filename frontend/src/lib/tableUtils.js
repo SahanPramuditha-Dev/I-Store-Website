@@ -1,4 +1,5 @@
 import api from "./api";
+import { printSheet } from "./printBridge";
 import { createWorkbookBlob } from "./workbook";
 export { parseUtcIso, parseLocalDate, formatDateTime, formatDate, formatTime } from "./dateParser";
 
@@ -130,49 +131,14 @@ export async function downloadZipBundle(filename, files) {
   return blob.size;
 }
 
+/** Prints a list on A4 with the shop's own heading. */
 export function openPrintView(title, columns, rows) {
-  const win = window.open("", "_blank", "width=1200,height=800");
-  if (!win) return;
-
-  const escapeHtml = (value) =>
-    String(value ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-
-  const thead = `<tr>${columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("")}</tr>`;
-  const tbody = (rows || [])
-    .map((row) => `<tr>${columns.map((column) => `<td>${escapeHtml(resolveValue(column, row))}</td>`).join("")}</tr>`)
-    .join("");
-
-  win.document.write(`
-    <html>
-      <head>
-        <title>${escapeHtml(title)}</title>
-        <style>
-          body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
-          h1 { margin: 0 0 8px; font-size: 20px; }
-          p { margin: 0 0 16px; color: #444; font-size: 12px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
-          th { background: #f3f4f6; }
-          @media print { body { padding: 0; } }
-        </style>
-      </head>
-      <body>
-        <h1>${escapeHtml(title)}</h1>
-        <p>Generated at ${new Date().toLocaleString()}</p>
-        <table>
-          <thead>${thead}</thead>
-          <tbody>${tbody || `<tr><td colspan="${columns.length}">No records found.</td></tr>`}</tbody>
-        </table>
-      </body>
-    </html>
-  `);
-  win.document.close();
-  win.focus();
-  win.print();
+  return printSheet({
+    title,
+    facts: [["Printed", new Date().toLocaleString(), ""], ["Rows", String((rows || []).length), ""]],
+    columns: columns.map((column) => String(column.label ?? "")),
+    rows: (rows || []).map((row) => columns.map((column) => String(resolveValue(column, row) ?? ""))),
+  });
 }
 
 export async function downloadPdf(filenameBase, title, columns, rows, options = {}) {

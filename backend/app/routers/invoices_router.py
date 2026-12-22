@@ -256,9 +256,8 @@ def archive_issued_invoice(db: Session, sale: Sale) -> None:
     db.flush()
     invoice = _invoice_detail(db, sale)
     store = get_store_profile_print_data(db)
-    defaults = (store.get("invoice_receipt_design") or {}).get("default_templates_by_paper") or {}
     sale.issued_print_snapshot = json.dumps({
-        paper: render_invoice_html_from_store(invoice, store, thermal=paper != "a4", template=defaults.get(paper))
+        paper: render_invoice_html_from_store(invoice, store, thermal=paper != "a4")
         for paper in ("a4", "thermal_80", "thermal_58")
     }, ensure_ascii=False)
 
@@ -486,7 +485,7 @@ def print_invoice_a4(
         return HTMLResponse(original)
     invoice = _invoice_detail(db, row)
     store = get_store_profile_print_data(db)
-    return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=False, preview=False))
+    return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=False))
 
 
 @router.get("/invoices/{id}/print/thermal", dependencies=[Depends(require_permission(["pos.print", "pos.reprint"]))], response_class=HTMLResponse)
@@ -502,7 +501,7 @@ def print_invoice_thermal(
         return HTMLResponse(original)
     invoice = _invoice_detail(db, row)
     store = get_store_profile_print_data(db)
-    return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=True, preview=False))
+    return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=True))
 
 
 @router.post("/invoices/{id}/public-link", dependencies=[Depends(require_permission("pos.reprint"))])

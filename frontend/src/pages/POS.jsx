@@ -1751,7 +1751,7 @@ function Cashier({ storageScope }) {
     try {
       if (!popup) throw new Error("Print window blocked. Allow pop-ups and retry.");
       const offline = sale.is_offline || String(saleId).startsWith("OFF-");
-      const html = offline ? buildOfflineReceiptHtml(sale) : (await api.get("/print-center/render", {
+      const html = offline ? buildOfflineReceiptHtml(sale, shop) : (await api.get("/print-center/render", {
         params: {
           document_type: "sales_receipt",
           reference: saleId,
@@ -1771,7 +1771,7 @@ function Cashier({ storageScope }) {
       });
       toast(err?.message || "Failed to print receipt", "error");
     }
-  }, [lastSale, toast]);
+  }, [lastSale, shop, toast]);
 
   const printReceipt = useCallback(() => {
     directPrintReceipt(lastSale);

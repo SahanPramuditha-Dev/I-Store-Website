@@ -1,12 +1,11 @@
 import { version as frontendVersion } from "../../../package.json";
 import { useEffect, useMemo, useState } from "react";
-import { Settings2, Server, Printer, ScanLine, MessageSquare, Mail, PlugZap, ShieldCheck, Bug, KeyRound, Send, Bot, Sparkles, Eye, EyeOff, CheckCircle2, AlertCircle, CreditCard, Cloud, Landmark, RefreshCw } from "lucide-react";
+import { Settings2, Server, PlugZap, ShieldCheck, Bug, Sparkles, Eye, EyeOff, CheckCircle2, AlertCircle, Cloud, RefreshCw } from "lucide-react";
 import { Input, Select, SectionCard, Badge, Button, Table } from "../../components/UI";
 import SettingsSectionShell from "./SettingsSectionShell";
 import WhatsAppSettingsCard from "./WhatsAppSettingsCard";
 import api from "../../lib/api";
 import { clearQueryCache } from "../../hooks/useCachedQuery";
-import { printHtmlDocument } from "../../lib/printBridge";
 
 const DEFAULTS = {
   system_information: {
@@ -80,21 +79,6 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
     return () => { active = false; };
   }, []);
 
-  const handleTestPrint = async () => {
-    try {
-      await printHtmlDocument(`
-        <main style="font-family:Arial,sans-serif;width:280px;padding:18px;text-align:center">
-          <h2 style="margin:0 0 8px">E Store</h2>
-          <p style="margin:0 0 16px">Printer test receipt</p>
-          <hr><p>${new Date().toLocaleString()}</p>
-          <strong>Printer connection is working.</strong>
-        </main>
-      `);
-      toast("Print dialog opened with a real test receipt.", "success");
-    } catch (error) {
-      toast(error.message || "Unable to open the print test", "error");
-    }
-  };
   const checkForUpdates = async () => {
     if (!window.istore?.updater) {
       toast("Updates are available only in the installed desktop app.", "info");

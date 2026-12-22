@@ -32,6 +32,8 @@ from app.models import (
     AppSetting,
 )
 from app.services.advance_service import calc_advance_remaining
+from app.services.print_layout import print_options, printed_datetime
+from app.services.print_rendering_service import get_store_profile_print_data
 from app.services.profit_service import profit_report
 from app.services.till_returns_service import day_bounds
 from app.utils.time import utcnow, format_iso_utc
@@ -1327,66 +1329,97 @@ def export_pdf_report(
     user=Depends(get_current_user)
 ):
     import io
-    from datetime import datetime
     from fastapi.responses import StreamingResponse
     from fpdf import FPDF
+    from fpdf.enums import TableBordersLayout
+    from fpdf.fonts import FontFace
 
-    pdf = FPDF(orientation="L", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=True, margin=12)
+    store = get_store_profile_print_data(db)
+    accent = print_options(store)["accent"]
+    accent_rgb = tuple(int(accent[index:index + 2], 16) for index in (1, 3, 5))
+    branding = payload.branding or PdfBranding()
+
+    def plain(value) -> str:
+        # The PDF's built-in font holds Latin letters only. Other letters print as "?" instead of stopping the export.
+        return str(value if value is not None else "").replace("\u2013", "-").replace("\u2014", "-").encode("latin-1", "replace").decode("latin-1")
+
+    def is_figure(value) -> bool:
+        words = str(value if value is not None else "").replace("LKR", "").replace(",", "").replace("%", "").strip()
+        try:
+            float(words)
+        except ValueError:
+            return words in {"", "-"}
+        return not words.startswith("0") or words == "0" or words.startswith("0.")
+
+    class ReportPdf(FPDF):
+        def header(self):
+            if payload.watermark:
+                self.set_font("Helvetica", "B", 36)
+                self.set_text_color(232, 232, 232)
+                self.text(70, 110, plain(payload.watermark)[:45])
+            if payload.confidential_stamp:
+                self.set_text_color(163, 22, 50)
+                self.set_font("Helvetica", "B", 9)
+                self.set_xy(self.w - 47, 6)
+                self.cell(35, 5, "CONFIDENTIAL", align="R")
+            self.set_xy(self.l_margin, 12)
+
+        def footer(self):
+            self.set_y(-10)
+            self.set_font("Helvetica", "", 8)
+            self.set_text_color(90, 90, 114)
+            self.cell(0, 5, plain(payload.title)[:90])
+            self.set_x(self.l_margin)
+            self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="R")
+
+    pdf = ReportPdf(orientation="L", unit="mm", format="A4")
+    pdf.set_margins(12, 12, 12)
+    pdf.set_auto_page_break(auto=True, margin=14)
     pdf.add_page()
-
-    if payload.watermark:
-        pdf.set_text_color(232, 232, 232)
-        pdf.set_font("Helvetica", "B", 36)
-        pdf.text(70, 110, str(payload.watermark)[:45])
-        pdf.set_text_color(0, 0, 0)
-
-    if payload.confidential_stamp:
-        pdf.set_text_color(180, 0, 0)
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.set_xy(243, 8)
-        pdf.cell(35, 7, "CONFIDENTIAL", border=1, align="C")
-        pdf.set_text_color(0, 0, 0)
-
-    if payload.branding:
-        pdf.set_font("Helvetica", "B", 12)
-        pdf.cell(0, 7, str(payload.branding.shop_name or "").strip()[:90], ln=True)
-        if payload.branding.shop_address:
-            pdf.set_font("Helvetica", "", 8)
-            pdf.set_text_color(90, 90, 90)
-            pdf.cell(0, 5, str(payload.branding.shop_address).strip()[:120], ln=True)
-            pdf.set_text_color(0, 0, 0)
-        if payload.branding.shop_logo_text:
-            pdf.set_xy(220, 10)
-            pdf.set_font("Helvetica", "B", 9)
-            pdf.cell(55, 6, str(payload.branding.shop_logo_text)[:30], border=1, align="C")
-        pdf.ln(1)
-
-    pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 10, payload.title[:90], ln=True)
+    pdf.set_text_color(27, 27, 47)
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.cell(130, 8, plain(branding.shop_name or store["shop_name"])[:60])
+    pdf.set_text_color(*accent_rgb)
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.cell(0, 8, plain(payload.title)[:60], align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 9)
-    pdf.set_text_color(100, 100, 100)
-    pdf.cell(0, 6, f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", ln=True)
-    pdf.ln(2)
-    pdf.set_text_color(0, 0, 0)
+    pdf.set_text_color(90, 90, 114)
+    contact = "  |  ".join(part for part in (branding.shop_address or store["address"], store["phone"]) if part)
+    pdf.cell(180, 6, plain(contact)[:120])
+    count = len(payload.rows)
+    pdf.cell(0, 6, f"{printed_datetime(utcnow())}  |  {count} {'row' if count == 1 else 'rows'}", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_draw_color(*accent_rgb)
+    pdf.set_line_width(0.8)
+    pdf.line(pdf.l_margin, pdf.get_y() + 2, pdf.w - pdf.r_margin, pdf.get_y() + 2)
+    pdf.ln(6)
 
-    col_count = max(1, len(payload.columns))
-    table_width = 277.0
-    col_width = table_width / col_count
-
-    pdf.set_font("Helvetica", "B", 8)
-    pdf.set_fill_color(232, 240, 255)
-    for col in payload.columns:
-        pdf.cell(col_width, 7, str(col.label)[:30], border=1, align="L", fill=True)
-    pdf.ln()
-
-    pdf.set_font("Helvetica", "", 8)
-    for row in payload.rows:
-        for idx in range(col_count):
-            value = row[idx] if idx < len(row) else ""
-            cell_text = str(value if value is not None else "")[:30]
-            pdf.cell(col_width, 6, cell_text, border=1, align="L")
-        pdf.ln()
+    if payload.columns:
+        labels = [plain(col.label) for col in payload.columns]
+        rows = [[row[index] if index < len(row) else "" for index in range(len(labels))] for row in payload.rows]
+        figures = [bool(rows) and all(is_figure(row[index]) for row in rows) for index in range(len(labels))]
+        pdf.set_font("Helvetica", "", 8)
+        # Each column gets room for its longest text, within limits, so figures stay on one line.
+        widths = [
+            max(14, min(70, max([pdf.get_string_width(text) * 1.08 + 5 for text in [labels[index], *(plain(row[index]) for row in rows[:500])]])))
+            for index in range(len(labels))
+        ]
+        pdf.set_line_width(0.2)
+        pdf.set_draw_color(228, 227, 238)
+        pdf.set_text_color(27, 27, 47)
+        with pdf.table(
+            col_widths=tuple(widths),
+            text_align=tuple("RIGHT" if figure else "LEFT" for figure in figures),
+            borders_layout=TableBordersLayout.HORIZONTAL_LINES,
+            headings_style=FontFace(emphasis="BOLD", color=(55, 52, 107), fill_color=(241, 240, 251)),
+            line_height=5,
+            padding=(1, 2),
+        ) as table:
+            table.row(labels)
+            for row in rows:
+                table.row([plain(value) for value in row])
+        if not rows:
+            pdf.ln(3)
+            pdf.cell(0, 6, "Nothing to show for these choices.")
 
     pdf_bytes = pdf.output()
     _append_export_history(db, {
