@@ -1,8 +1,8 @@
-# 📱 I-Store ERP — Full WhatsApp Integration Audit & Technical Specification
+# 📱 E Store ERP — Full WhatsApp Integration Audit & Technical Specification
 
 ## 1. Executive Summary & Recommended Priority Order
 
-This document provides a complete audit of **I-Store ERP** across both the **FastAPI Backend** and **React Frontend**, detailing all WhatsApp messaging integration points, event triggers, settings, permissions, templates, and database schemas.
+This document provides a complete audit of **E Store ERP** across both the **FastAPI Backend** and **React Frontend**, detailing all WhatsApp messaging integration points, event triggers, settings, permissions, templates, and database schemas.
 
 ### Recommended Implementation Phases
 

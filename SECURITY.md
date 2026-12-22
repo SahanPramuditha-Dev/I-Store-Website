@@ -1,6 +1,6 @@
 # Security Policy
 
-The **iStore ERP** development team takes the security of our software and users very seriously.
+The **E Store ERP** development team takes the security of our software and users very seriously.
 
 ---
 
@@ -18,7 +18,7 @@ We provide security updates and patches for the following versions:
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability within iStore ERP, please report it responsibly:
+If you discover a security vulnerability within E Store ERP, please report it responsibly:
 
 1. **Do NOT open a public GitHub issue** for vulnerabilities involving credentials, authentication bypass, data exposure, or remote code execution.
 2. Please disclose vulnerabilities privately by creating a [GitHub Security Advisory](https://github.com/SahanPramuditha-Dev/I-Store-Website/security/advisories/new) or contacting the maintainers directly.

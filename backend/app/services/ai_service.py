@@ -3,16 +3,15 @@ import logging
 import json
 import os
 import base64
-from datetime import datetime, date, timedelta
+from datetime import timedelta, timezone
 from typing import Dict, Any, List, Generator, Optional
+from fastapi import Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 
-import warnings
 try:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", category=FutureWarning, module="google.generativeai")
-        import google.generativeai as genai
+    from google import genai
+    from google.genai import types
     GENAI_AVAILABLE = True
 except ImportError:
     genai = None
@@ -20,11 +19,13 @@ except ImportError:
 
 from app.config import settings
 from app.models import (
-    Sale, SaleItem, InventoryItem, Customer, RepairTicket,
-    Expense, AppSetting, WhatsAppMessageLog,
+    Sale, InventoryItem, Customer, RepairTicket,
+    StockMovement, AppSetting, WhatsAppMessageLog,
     WhatsAppConversationSession, WhatsAppAIInteractionLog
 )
-from app.utils.time import utcnow
+from app.core.tenant_guard import get_tenant_context, scope_query
+from app.services.profit_service import profit_report
+from app.utils.time import business_zone, local_day_start, utcnow
 
 # Gemini AI Service - Live store integration with auto model fallback
 logger = logging.getLogger("istore.ai_service")
@@ -62,10 +63,10 @@ def get_gemini_config(db: Optional[Session] = None) -> tuple[str, str]:
 
     return key, model or MODEL_FALLBACK_CHAIN[0]
 
-def init_gemini(db: Optional[Session] = None) -> bool:
+def create_gemini_client(db: Optional[Session] = None, *, api_key: Optional[str] = None):
     if not GENAI_AVAILABLE:
-        logger.warning("google-generativeai package is not installed.")
-        return False
+        logger.warning("google-genai package is not installed.")
+        return None
     try:
         import certifi
         os.environ.setdefault("SSL_CERT_FILE", certifi.where())
@@ -74,61 +75,56 @@ def init_gemini(db: Optional[Session] = None) -> bool:
     except Exception:
         pass
 
-    api_key, _ = get_gemini_config(db)
+    if api_key is None:
+        api_key, _ = get_gemini_config(db)
     if not api_key:
         logger.warning("GEMINI_API_KEY is not set.")
-        return False
-    genai.configure(api_key=api_key, transport="rest")
-    return True
+        return None
+    return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=30000))
 
-def get_store_context(db: Session, user_role: str = "admin", user_name: str = "Manager") -> Dict[str, Any]:
+def get_store_context(db: Session, request: Request, user_role: str = "admin", user_name: str = "Manager") -> Dict[str, Any]:
     """Fetches comprehensive store snapshot metrics to inject into Gemini system prompt."""
     now = utcnow()
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    yesterday_start = today_start - timedelta(days=1)
-    week_start = today_start - timedelta(days=7)
-    
+    zone = business_zone(db, get_tenant_context(request)[0])
+    today = now.replace(tzinfo=timezone.utc).astimezone(zone).date()
+    today_start = local_day_start(today, zone)
+    yesterday_start = local_day_start(today - timedelta(days=1), zone)
+
+    def of_store(query, model):
+        return scope_query(query, model, request)
+
     try:
         # 1. Sales today (matching dashboard filters)
-        sales_query = db.query(
+        sales_query = of_store(db.query(
             func.coalesce(func.sum(Sale.total), 0.0).label("total_sales"),
             func.count(Sale.id).label("total_orders")
         ).filter(
             Sale.created_at >= today_start,
             Sale.is_voided == False,
             Sale.is_return == False
-        ).first()
-        
-        # 2. Today's Gross Profit and Margin % Estimation
-        profit_data = db.query(
-            func.coalesce(func.sum(SaleItem.quantity * SaleItem.price), 0.0).label("revenue"),
-            func.coalesce(func.sum(SaleItem.quantity * func.coalesce(SaleItem.cost_price, 0.0)), 0.0).label("cogs")
-        ).join(Sale, Sale.id == SaleItem.sale_id).filter(
-            Sale.created_at >= today_start,
-            Sale.is_voided == False,
-            Sale.is_return == False
-        ).first()
-        
-        today_revenue = float(profit_data.revenue or sales_query.total_sales or 0.0) if profit_data else 0.0
-        today_cogs = float(profit_data.cogs or 0.0) if profit_data else 0.0
-        today_gross_profit = max(0.0, today_revenue - today_cogs)
-        today_margin_pct = (today_gross_profit / today_revenue * 100.0) if today_revenue > 0 else 0.0
+        ), Sale).first()
+
+        # 2. Today's gross profit, by the same rule as the reports
+        today_figures = profit_report(db, request, today.isoformat(), today.isoformat())["totals"]
+        today_gross_profit = today_figures["gross_profit"]
+        today_income = today_figures["income"]
+        today_margin_pct = (today_gross_profit / today_income * 100.0) if today_income > 0 else 0.0
 
         # 3. Yesterday's Comparison
-        yesterday_sales = db.query(
+        yesterday_sales = of_store(db.query(
             func.coalesce(func.sum(Sale.total), 0.0)
         ).filter(
             Sale.created_at >= yesterday_start,
             Sale.created_at < today_start,
             Sale.is_voided == False,
             Sale.is_return == False
-        ).scalar() or 0.0
+        ), Sale).scalar() or 0.0
 
         # 4. Low stock count and top critical items
-        low_stock_query = db.query(InventoryItem).filter(
+        low_stock_query = of_store(db.query(InventoryItem).filter(
             InventoryItem.is_deleted == False,
             InventoryItem.quantity <= InventoryItem.low_stock_threshold
-        ).order_by(InventoryItem.quantity.asc())
+        ), InventoryItem).order_by(InventoryItem.quantity.asc())
         
         low_stock_count = low_stock_query.count()
         critical_items = low_stock_query.limit(5).all()
@@ -139,47 +135,46 @@ def get_store_context(db: Session, user_role: str = "admin", user_name: str = "M
 
         # 5. Dead stock calculation (items with no movement in 60+ days)
         dead_stock_threshold = today_start - timedelta(days=60)
-        dead_stock_items = db.query(InventoryItem).filter(
+        moved_recently = db.query(StockMovement.item_id).filter(
+            StockMovement.created_at >= dead_stock_threshold, StockMovement.item_id.isnot(None)
+        )
+        dead_stock_items = of_store(db.query(InventoryItem).filter(
             InventoryItem.is_deleted == False,
             InventoryItem.quantity > 0,
-            InventoryItem.created_at < dead_stock_threshold
-        ).all()
+            InventoryItem.created_at < dead_stock_threshold,
+            InventoryItem.id.notin_(moved_recently)
+        ), InventoryItem).all()
         dead_stock_count = len(dead_stock_items)
         dead_stock_value = sum(float(i.quantity * (i.cost_price or 0.0)) for i in dead_stock_items)
 
         # 6. Active / Pending repairs breakdown
-        active_repairs = db.query(RepairTicket).filter(
+        active_repairs = of_store(db.query(RepairTicket).filter(
             RepairTicket.is_deleted == False,
             RepairTicket.status.notin_(["completed", "delivered", "cancelled"])
-        ).all()
-        
+        ), RepairTicket).all()
+
         active_repairs_count = len(active_repairs)
         pending_repairs = sum(1 for r in active_repairs if r.status in ["received", "pending", "diagnosing"])
         in_progress_repairs = sum(1 for r in active_repairs if r.status in ["in_progress", "awaiting_parts"])
         ready_repairs = sum(1 for r in active_repairs if r.status in ["ready_for_pickup", "ready", "tested"])
 
         # 7. Total Unpaid Customer Balances (Receivables)
-        unpaid_sales = db.query(Sale).filter(
+        unpaid_sales = of_store(db.query(Sale).filter(
             Sale.is_voided == False,
             Sale.is_return == False,
             Sale.balance_due > 0,
             Sale.customer_id.isnot(None)
-        ).all()
+        ), Sale).all()
         total_unpaid = sum(float(s.balance_due) for s in unpaid_sales)
 
-        # 8. Expenses today
-        today_expenses = db.query(
-            func.coalesce(func.sum(Expense.amount), 0.0)
-        ).filter(
-            Expense.is_deleted == False,
-            Expense.expense_date >= today_start
-        ).scalar() or 0.0
+        # 8. Approved and paid expenses today
+        today_expenses = today_figures["expenses"]
 
         # 9. Operational Anomalies / Risk Flags today
-        voided_sales_today = db.query(func.count(Sale.id)).filter(
+        voided_sales_today = of_store(db.query(func.count(Sale.id)).filter(
             Sale.created_at >= today_start,
             Sale.is_voided == True
-        ).scalar() or 0
+        ), Sale).scalar() or 0
 
         return {
             "date": now.strftime("%B %d, %Y"),
@@ -260,19 +255,20 @@ def _is_model_error(e: Exception) -> bool:
         or "403" in msg or "400" in msg or "denied access" in msg or "permission" in msg or "invalid" in msg
     )
 
-def _try_model(model_name: str, gemini_contents: list) -> Generator[str, None, None]:
+def _try_model(client, model_name: str, gemini_contents: list) -> Generator[str, None, None]:
     """Attempt to stream a response from a specific model."""
-    model = genai.GenerativeModel(model_name)
+    emitted = False
     try:
-        response = model.generate_content(gemini_contents, stream=True)
+        response = client.models.generate_content_stream(model=model_name, contents=gemini_contents)
         for chunk in response:
             if chunk.text:
+                emitted = True
                 yield chunk.text
     except Exception as e:
         msg = str(e).lower()
-        if "stream=false" in msg or ("400" in msg and "stream" in msg):
+        if not emitted and ("stream=false" in msg or ("400" in msg and "stream" in msg)):
             logger.warning(f"Model {model_name} doesn't support streaming, retrying without stream.")
-            response = model.generate_content(gemini_contents, stream=False)
+            response = client.models.generate_content(model=model_name, contents=gemini_contents)
             if response.text:
                 yield response.text
         else:
@@ -281,21 +277,24 @@ def _try_model(model_name: str, gemini_contents: list) -> Generator[str, None, N
 def generate_ai_response_stream(
     messages: List[Dict[str, Any]], 
     db: Session,
+    request: Request,
     user_role: str = "admin",
     user_name: str = "Manager"
 ) -> Generator[str, None, None]:
     """Generates streaming text response from Gemini API with live store context, role personalization, and multimodal vision support."""
+    client = None
     api_key, active_model = get_gemini_config(db)
     if not api_key:
         yield "Gemini API Key is not configured. Please add your key under Settings → System & APIs → Gemini AI Integration or via `GEMINI_API_KEY`."
         return
 
     try:
-        if not init_gemini(db):
+        client = create_gemini_client(api_key=api_key)
+        if client is None:
             yield "Failed to initialize Gemini client. Check server logs."
             return
 
-        context = get_store_context(db, user_role=user_role, user_name=user_name)
+        context = get_store_context(db, request, user_role=user_role, user_name=user_name)
         critical_items_str = "\n".join([f"  • {item}" for item in context['critical_low_stock_items']]) or "  • None (Stock levels healthy)"
 
         comparison_note = f"vs Yesterday (LKR {context['yesterday_sales_amount']:,.2f})" if context['yesterday_sales_amount'] > 0 else "First day of period tracking"
@@ -329,8 +328,8 @@ Formatting Guidelines:
         
         # Build prompt history for Gemini with Multimodal Image Support
         gemini_contents = []
-        gemini_contents.append({"role": "user", "parts": [system_instruction]})
-        gemini_contents.append({"role": "model", "parts": ["Understood. I am ready to assist with live store operations, diagnostics, and metrics."]})
+        gemini_contents.append(types.Content(role="user", parts=[types.Part.from_text(text=system_instruction)]))
+        gemini_contents.append(types.Content(role="model", parts=[types.Part.from_text(text="Understood. I am ready to assist with live store operations, diagnostics, and metrics.")]))
         
         for msg in messages:
             role = "user" if msg.get("role") == "user" else "model"
@@ -339,7 +338,7 @@ Formatting Guidelines:
             
             parts = []
             if content:
-                parts.append(content)
+                parts.append(types.Part.from_text(text=content))
             
             # Handle attached image for Multimodal Vision (damage diagnosis, invoice OCR)
             if image_b64 and isinstance(image_b64, str):
@@ -347,12 +346,12 @@ Formatting Guidelines:
                     clean_b64 = image_b64.split(",")[-1]
                     img_bytes = base64.b64decode(clean_b64)
                     mime = "image/png" if "data:image/png" in image_b64 else "image/jpeg"
-                    parts.append({"mime_type": mime, "data": img_bytes})
+                    parts.append(types.Part.from_bytes(mime_type=mime, data=img_bytes))
                 except Exception as img_err:
                     logger.warning(f"Failed to process attached image: {img_err}")
             
             if parts:
-                gemini_contents.append({"role": role, "parts": parts})
+                gemini_contents.append(types.Content(role=role, parts=parts))
         
         # Build fallback chain: configured model first, then defaults
         configured_model = active_model or MODEL_FALLBACK_CHAIN[0]
@@ -360,10 +359,10 @@ Formatting Guidelines:
 
         last_error = None
         for model_name in chain:
+            yielded_anything = False
             try:
-                logger.info(f"Trying model: {model_name}")
-                yielded_anything = False
-                for chunk in _try_model(model_name, gemini_contents):
+                logger.info("Trying Gemini model %s", model_name)
+                for chunk in _try_model(client, model_name, gemini_contents):
                     yield chunk
                     yielded_anything = True
                 if yielded_anything:
@@ -371,13 +370,16 @@ Formatting Guidelines:
                 logger.warning(f"Model {model_name} returned empty response, trying next.")
             except Exception as e:
                 last_error = e
+                if yielded_anything:
+                    yield "\n[AI response interrupted. Please try again.]"
+                    return
                 if _is_quota_error(e) or _is_model_error(e):
                     reason = "Quota exceeded" if _is_quota_error(e) else "Model unavailable"
                     logger.warning(f"{reason} on {model_name}, trying next model. Error: {e}")
                     continue
                 else:
                     logger.error(f"Non-recoverable error on {model_name}: {e}", exc_info=True)
-                    yield f"\n[AI Error: {str(e)}]"
+                    yield "\n[AI unavailable: The provider could not complete the request.]"
                     return
 
         logger.error(f"All models in fallback chain exhausted. Last error: {last_error}")
@@ -385,35 +387,37 @@ Formatting Guidelines:
 
     except Exception as e:
         logger.error(f"Error calling Gemini API: {e}", exc_info=True)
-        yield f"\n[AI Error: {str(e)}]"
+        yield "\n[AI unavailable: The provider could not complete the request.]"
+    finally:
+        if client is not None:
+            client.close()
 
 def _generate_single_prompt(prompt: str, db: Optional[Session] = None) -> str:
     """Helper to run a prompt through the model fallback chain synchronously."""
-    if not init_gemini(db):
+    client = create_gemini_client(db)
+    if client is None:
         raise Exception("Gemini API is not configured or initialized.")
         
     _, active_model = get_gemini_config(db)
     configured_model = active_model or MODEL_FALLBACK_CHAIN[0]
     chain = [configured_model] + [m for m in MODEL_FALLBACK_CHAIN if m != configured_model]
     
-    contents = [{"role": "user", "parts": [prompt]}]
+    contents = prompt
     last_err = None
     
-    for model_name in chain:
-        try:
-            model = genai.GenerativeModel(model_name)
-            res = model.generate_content(contents, stream=False)
-            if res and res.text:
-                return res.text
-        except Exception as e:
-            last_err = e
-            if _is_quota_error(e) or _is_model_error(e):
-                continue
-            raise e
+    with client:
+        for model_name in chain:
+            try:
+                res = client.models.generate_content(model=model_name, contents=contents)
+                if res and res.text:
+                    return res.text
+            except Exception as e:
+                last_err = e
+                if _is_quota_error(e) or _is_model_error(e):
+                    continue
+                raise
             
-    raise Exception(f"All models failed. Last error: {last_err}")
-            
-    raise Exception(f"All models failed. Last error: {last_err}")
+    raise RuntimeError("Gemini could not generate a response with the configured models.") from last_err
 
 def diagnose_repair_ticket(device_brand: str, device_model: str, issue_description: str, db: Session) -> Dict[str, Any]:
     """Uses AI to diagnose device issues, recommend parts from inventory, and estimate labor cost."""
@@ -460,12 +464,12 @@ REQUIRED JSON OUTPUT FORMAT:
             "urgency": "Medium"
         }
 
-def forecast_inventory_restock(db: Session) -> Dict[str, Any]:
+def forecast_inventory_restock(db: Session, request: Request) -> Dict[str, Any]:
     """Analyzes low stock items and generates an AI restock strategy."""
-    low_stock = db.query(InventoryItem).filter(
+    low_stock = scope_query(db.query(InventoryItem).filter(
         InventoryItem.is_deleted == False,
         InventoryItem.quantity <= InventoryItem.low_stock_threshold
-    ).all()
+    ), InventoryItem, request).all()
     
     items_data = [
         {
@@ -474,7 +478,8 @@ def forecast_inventory_restock(db: Session) -> Dict[str, Any]:
             "current_stock": item.quantity,
             "threshold": item.low_stock_threshold,
             "cost": float(item.cost_price or 0),
-            "supplier": item.supplier or "Unknown"
+            "supplier": item.supplier.name if item.supplier else "Unknown",
+            "suggested_order_qty": max(5, (item.low_stock_threshold or 0) * 2 - (item.quantity or 0))
         }
         for item in low_stock
     ]
@@ -510,13 +515,13 @@ REQUIRED JSON OUTPUT FORMAT:
     except Exception:
         return {
             "summary": "Low stock items detected requiring reorder.",
-            "total_estimated_restock_cost": sum(item["cost"] * 10 for item in items_data),
+            "total_estimated_restock_cost": sum(item["cost"] * item["suggested_order_qty"] for item in items_data),
             "action_items": [
                 {
                     "item_name": item["name"],
                     "sku": item["sku"],
-                    "suggested_order_qty": max(5, item["threshold"] * 2 - item["current_stock"]),
-                    "estimated_cost": item["cost"] * 10,
+                    "suggested_order_qty": item["suggested_order_qty"],
+                    "estimated_cost": item["cost"] * item["suggested_order_qty"],
                     "priority": "High" if item["current_stock"] == 0 else "Medium",
                     "reason": "Stock below safety threshold"
                 }
@@ -555,61 +560,40 @@ Guidelines:
             "whatsapp": f"Hello *{customer_name}*,\n\nUpdates regarding your *{message_type.replace('_', ' ')}* are ready.\n\nThank you for choosing *E Store*!"
         }
 
-def forecast_financial_trends(db: Session) -> Dict[str, Any]:
+def forecast_financial_trends(db: Session, request: Request) -> Dict[str, Any]:
     """Analyzes historic revenue, labor expenses, and part costs to project next month's expected profit margins and high-margin service categories."""
-    now = utcnow()
-    ninety_days_ago = now - timedelta(days=90)
-    thirty_days_ago = now - timedelta(days=30)
-    
-    # 1. Fetch sales from the past 90 days
-    sales_90d = db.query(Sale).filter(
-        Sale.created_at >= ninety_days_ago,
-        Sale.is_voided == False
-    ).all()
-    
-    total_sales_90d = sum(float(s.total or 0) for s in sales_90d)
-    sales_30d = [s for s in sales_90d if s.created_at >= thirty_days_ago]
-    total_sales_30d = sum(float(s.total or 0) for s in sales_30d)
-    
-    # 2. Fetch sale items for cost & margin analysis
-    sale_ids_90d = [s.id for s in sales_90d]
-    sale_items = db.query(SaleItem).filter(SaleItem.sale_id.in_(sale_ids_90d)).all() if sale_ids_90d else []
-    total_cogs_90d = sum(float(si.unit_cost or 0) * int(si.quantity or 1) for si in sale_items)
-    
-    # 3. Fetch completed repairs in 90 days
-    repairs_90d = db.query(RepairTicket).filter(
-        RepairTicket.created_at >= ninety_days_ago,
-        RepairTicket.is_deleted == False
-    ).all()
-    repair_revenue_90d = sum(float(r.estimated_cost or 0) for r in repairs_90d if r.status in ["completed", "delivered"])
-    
-    # 4. Fetch approved expenses in 90 days
-    expenses_90d = db.query(Expense).filter(
-        Expense.expense_date >= ninety_days_ago,
-        Expense.is_deleted == False,
-        Expense.status.in_(["Approved", "Paid"])
-    ).all()
-    total_expenses_90d = sum(float(e.amount or 0) for e in expenses_90d)
-    
-    # Category expense breakdown
+    today = utcnow().replace(tzinfo=timezone.utc).astimezone(
+        business_zone(db, get_tenant_context(request)[0])
+    ).date()
+
+    def days_ago(count: int) -> str:
+        return (today - timedelta(days=count)).isoformat()
+
+    report = profit_report(db, request, days_ago(89), today.isoformat())
+    totals = report["totals"]
+    last_30_days = sum(day["income"] for day in report["days"] if day["date"] >= days_ago(29))
+    before_that = sum(day["income"] for day in report["days"] if days_ago(59) <= day["date"] < days_ago(29))
+    growth_pct = round((last_30_days - before_that) / before_that * 100, 1) if before_that > 0 else 0.0
+
     expense_categories: Dict[str, float] = {}
-    for exp in expenses_90d:
-        cat = exp.category or "General"
-        expense_categories[cat] = expense_categories.get(cat, 0.0) + float(exp.amount or 0)
+    for expense in report["expenses"]:
+        category = expense["category"] or "General"
+        expense_categories[category] = expense_categories.get(category, 0.0) + expense["amount"]
 
     summary_stats = {
         "period_analyzed_days": 90,
-        "past_30d_revenue": round(total_sales_30d, 2),
-        "past_90d_revenue": round(total_sales_90d, 2),
-        "past_90d_cogs": round(total_cogs_90d, 2),
-        "past_90d_gross_profit": round(total_sales_90d - total_cogs_90d, 2),
-        "past_90d_repair_revenue": round(repair_revenue_90d, 2),
-        "past_90d_operational_expenses": round(total_expenses_90d, 2),
+        "past_30d_revenue": round(last_30_days, 2),
+        "past_90d_revenue": totals["income"],
+        "past_90d_cogs": totals["cost"],
+        "past_90d_tax_collected": totals["tax"],
+        "past_90d_gross_profit": totals["gross_profit"],
+        "past_90d_repair_revenue": totals["repair_income"],
+        "past_90d_operational_expenses": totals["expenses"],
         "expense_category_breakdown": expense_categories
     }
 
     prompt = f"""
-You are the Chief Financial Officer (CFO) and predictive analytics AI for 'I Store / E Store'.
+You are the Chief Financial Officer (CFO) and predictive analytics AI for 'E Store'.
 Analyze these 90-day historic financial metrics and project next month's financial forecast, profit margins, and key recommendations.
 Return ONLY valid JSON without any markdown block wrappers.
 
@@ -647,37 +631,33 @@ REQUIRED JSON OUTPUT FORMAT:
         return result
     except Exception as err:
         logger.error(f"Error in financial forecast AI: {err}")
-        avg_monthly_rev = total_sales_90d / 3.0 if total_sales_90d else 100000.0
-        avg_monthly_cogs = total_cogs_90d / 3.0 if total_cogs_90d else 50000.0
-        avg_monthly_exp = total_expenses_90d / 3.0 if total_expenses_90d else 15000.0
-        proj_net = max(0.0, avg_monthly_rev - avg_monthly_cogs - avg_monthly_exp)
+        # Without the AI service, show the store's own average month and invent nothing.
+        average_income = totals["income"] / 3.0
+        average_profit = totals["profit"] / 3.0
         return {
-            "forecast_summary": "Projected steady performance based on 90-day baseline operations.",
-            "projected_revenue_next_month": round(avg_monthly_rev, 2),
-            "projected_cogs_next_month": round(avg_monthly_cogs, 2),
-            "projected_expenses_next_month": round(avg_monthly_exp, 2),
-            "projected_net_profit_next_month": round(proj_net, 2),
-            "projected_margin_pct": round((proj_net / avg_monthly_rev * 100) if avg_monthly_rev else 0, 1),
-            "revenue_growth_trend": "stable",
-            "growth_rate_pct": 2.5,
-            "high_margin_opportunities": [
-                "Screen & Battery repair services offer the highest gross margin return",
-                "High-velocity fast charger accessories"
-            ],
-            "cost_saving_recommendations": [
-                "Audit recurring utility & vendor overhead",
-                "Consolidate spare part supplier orders for volume discounts"
-            ],
-            "risk_flags": ["Keep an eye on rising inventory holding costs."],
+            "forecast_summary": (
+                "This is the average month from the last 90 days. The AI service gave no answer, so there are no recommendations."
+                if report["days"] else "There are no sales in the last 90 days to forecast from."
+            ),
+            "projected_revenue_next_month": round(average_income, 2),
+            "projected_cogs_next_month": round(totals["cost"] / 3.0, 2),
+            "projected_expenses_next_month": round(totals["expenses"] / 3.0, 2),
+            "projected_net_profit_next_month": round(average_profit, 2),
+            "projected_margin_pct": round(average_profit / average_income * 100, 1) if average_income > 0 else 0.0,
+            "revenue_growth_trend": "positive" if growth_pct > 2 else "declining" if growth_pct < -2 else "stable",
+            "growth_rate_pct": growth_pct,
+            "high_margin_opportunities": [],
+            "cost_saving_recommendations": [],
+            "risk_flags": [],
             "historic_stats": summary_stats
         }
 
-def analyze_repair_sla_risks(db: Session) -> Dict[str, Any]:
+def analyze_repair_sla_risks(db: Session, *, request, use_ai: bool = True) -> Dict[str, Any]:
     """Monitors open repair tickets and predicts SLA breaches, bottlenecks, and missing parts risks."""
     now = utcnow()
     
     # 1. Fetch active repair tickets
-    active_repairs = db.query(RepairTicket).filter(
+    active_repairs = scope_query(db.query(RepairTicket), RepairTicket, request).filter(
         RepairTicket.is_deleted == False,
         RepairTicket.status.notin_(["completed", "delivered", "cancelled"])
     ).all()
@@ -718,7 +698,7 @@ def analyze_repair_sla_risks(db: Session) -> Dict[str, Any]:
         }
 
     prompt = f"""
-You are the Repair Operations and SLA Dispatcher AI for 'I Store / E Store'.
+You are the Repair Operations and SLA Dispatcher AI for 'E Store'.
 Evaluate these active repair tickets for SLA breach risk (standard SLA target: 24h for Urgent, 48h for High, 72h for Normal/Low).
 Identify which tickets are at Risk or Breached, why, and what specific action is needed.
 Return ONLY valid JSON without any markdown code wrappers.
@@ -738,7 +718,7 @@ REQUIRED JSON OUTPUT FORMAT:
       "ticket_no": "REP-1042",
       "device": "iPhone 13 Pro",
       "status": "waiting_for_parts",
-      "technician": "Ashan Perera",
+      "technician": "Name of the technician, or Unassigned",
       "risk_level": "Critical" | "High" | "Medium",
       "reason": "Waiting for screen part for 54 hours, exceeding 48h SLA target.",
       "recommended_action": "Follow up with supplier immediately or reassign."
@@ -750,39 +730,40 @@ REQUIRED JSON OUTPUT FORMAT:
   ]
 }}
 """
-    try:
-        raw_response = _generate_single_prompt(prompt, db=db)
-        clean_json = raw_response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        return json.loads(clean_json)
-    except Exception as err:
-        logger.error(f"Error in SLA Risk AI: {err}")
-        # Rule-based fallback
-        risks = []
-        for t in tickets_data:
-            age = t["age_hours"]
-            prio = t["priority"]
-            if (prio == "Urgent" and age > 24) or (prio == "High" and age > 48) or age > 72 or t["status"] == "waiting_for_parts":
-                risks.append({
-                    "ticket_no": t["ticket_no"],
-                    "device": t["device"],
-                    "status": t["status"],
-                    "technician": t["technician"],
-                    "risk_level": "Critical" if age > 72 or prio == "Urgent" else "High",
-                    "reason": f"Active for {age}h in '{t['status']}' state.",
-                    "recommended_action": "Prioritize diagnosis and part assignment."
-                })
-        return {
-            "summary": f"{len(risks)} of {len(tickets_data)} active repair tickets require managerial attention to prevent SLA breaches.",
-            "total_active_jobs": len(tickets_data),
-            "critical_risk_count": sum(1 for r in risks if r["risk_level"] == "Critical"),
-            "moderate_risk_count": sum(1 for r in risks if r["risk_level"] != "Critical"),
-            "sla_health_score": max(20, 100 - len(risks) * 12),
-            "risk_tickets": risks,
-            "action_recommendations": [
-                "Reassign stagnant jobs to available technicians.",
-                "Expedite delayed replacement parts from suppliers."
-            ]
-        }
+    if use_ai:
+        try:
+            raw_response = _generate_single_prompt(prompt, db=db)
+            clean_json = raw_response.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+            return json.loads(clean_json)
+        except Exception as err:
+            logger.error(f"Error in SLA Risk AI: {err}")
+    # Rule-based fallback
+    risks = []
+    for t in tickets_data:
+        age = t["age_hours"]
+        prio = t["priority"]
+        if (prio == "Urgent" and age > 24) or (prio == "High" and age > 48) or age > 72 or t["status"] == "waiting_for_parts":
+            risks.append({
+                "ticket_no": t["ticket_no"],
+                "device": t["device"],
+                "status": t["status"],
+                "technician": t["technician"],
+                "risk_level": "Critical" if age > 72 or prio == "Urgent" else "High",
+                "reason": f"Active for {age}h in '{t['status']}' state.",
+                "recommended_action": "Prioritize diagnosis and part assignment."
+            })
+    return {
+        "summary": f"{len(risks)} of {len(tickets_data)} active repair tickets require managerial attention to prevent SLA breaches.",
+        "total_active_jobs": len(tickets_data),
+        "critical_risk_count": sum(1 for r in risks if r["risk_level"] == "Critical"),
+        "moderate_risk_count": sum(1 for r in risks if r["risk_level"] != "Critical"),
+        "sla_health_score": max(20, 100 - len(risks) * 12),
+        "risk_tickets": risks,
+        "action_recommendations": [
+            "Reassign stagnant jobs to available technicians.",
+            "Expedite delayed replacement parts from suppliers."
+        ]
+    }
 
 
 def answer_customer_whatsapp_inquiry(
@@ -799,13 +780,12 @@ def answer_customer_whatsapp_inquiry(
     with multi-turn conversation memory, Singlish/multilingual support, and
     live entity lookups (inventory, repair tickets, digital bills).
     """
-    import urllib.parse
-    from app.services.supabase_pos_sync import generate_invoice_token
+    from app.services.portal_links import CUSTOMER_PORTAL_BASE_URL, invoice_link, repair_link
 
-    store_name = store_info.get("store_name", "I-Store")
-    store_phone = store_info.get("store_phone", "+94 77 123 4567")
-    store_addr = store_info.get("store_address", "Colombo, Sri Lanka")
-    portal_base = "https://i-store-customer-portal-one.vercel.app"
+    store_name = store_info.get("store_name", "E Store")
+    store_phone = store_info.get("store_phone") or "not set, say the team will confirm"
+    store_addr = store_info.get("store_address") or "not set, say the team will confirm"
+    portal_base = CUSTOMER_PORTAL_BASE_URL
 
     clean_phone = customer_phone.replace("+", "").strip()
     phone_variants = [clean_phone]
@@ -881,17 +861,7 @@ def answer_customer_whatsapp_inquiry(
             est_cost = float(active_repair.estimated_cost or 0)
             adv_paid = float(active_repair.advance_payment or 0)
             bal_due = float(active_repair.outstanding_balance or (est_cost - adv_paid))
-            repair_url = (
-                f"{portal_base}/repair/{t_no}"
-                f"?model={urllib.parse.quote(dev_model)}"
-                f"&issue={urllib.parse.quote(issue_desc)}"
-                f"&status={urllib.parse.quote(status_label)}"
-                f"&est={est_cost:.2f}"
-                f"&adv={adv_paid:.2f}"
-                f"&bal={bal_due:.2f}"
-                f"&name={urllib.parse.quote(customer_name)}"
-                f"&phone={clean_phone}"
-            )
+            repair_url = repair_link(t_no)
             repair_context_str = (
                 f"Ticket #{t_no} | Device: {dev_model} | Status: {status_label} | Issue: {issue_desc} | "
                 f"Est. Cost: LKR {est_cost:,.2f} | Balance Due: LKR {bal_due:,.2f} | Live Tracking URL: {repair_url}"
@@ -910,13 +880,8 @@ def answer_customer_whatsapp_inquiry(
             ).order_by(Sale.created_at.desc()).first()
         if latest_sale:
             inv_no = getattr(latest_sale, "invoice_no", None) or f"INV-2026-{latest_sale.id:06d}"
-            token = generate_invoice_token(inv_no)
             total_amt = float(getattr(latest_sale, "total", 0) or 0)
-            bill_url = (
-                f"{portal_base}/invoice/{inv_no}?token={token}"
-                f"&name={urllib.parse.quote(customer_name)}"
-                f"&total={total_amt:.2f}&phone={clean_phone}"
-            )
+            bill_url = invoice_link(inv_no)
             invoice_context_str = f"Invoice #{inv_no} | Total: LKR {total_amt:,.2f} | Bill URL: {bill_url}"
     except Exception as e:
         logger.debug(f"Could not load latest sale: {e}")
@@ -997,7 +962,7 @@ LIVE STORE INFORMATION:
 - Store Name: {store_name}
 - Address: {store_addr}
 - Hotline / WhatsApp: {store_phone}
-- Business Hours: Monday – Sunday: 9:00 AM – 8:00 PM
+- Business Hours: {store_info.get("store_hours") or "not set, say the team will confirm"}
 - Customer Web Portal: {portal_base}
 
 VERIFIED STORE POLICIES & KNOWLEDGE BASE:
@@ -1079,7 +1044,8 @@ def analyze_device_image_with_vision(
     Uses Gemini Vision to analyze device condition/damage or receipts sent via WhatsApp.
     Enforces strict non-definitive diagnostic guardrails.
     """
-    if not init_gemini(db):
+    client = create_gemini_client(db)
+    if client is None:
         return (
             "📷 *Image Received*\n\n"
             "Thank you for sharing the photo! Our technical team has received it.\n"
@@ -1087,7 +1053,7 @@ def analyze_device_image_with_vision(
         )
 
     prompt = f"""
-You are an expert electronics repair assistant for 'I-Store'.
+You are an expert electronics repair assistant for 'E Store'.
 Analyze this customer photo of a smartphone, tablet, device part, or receipt.
 
 CUSTOMER NOTE: "{customer_prompt or 'Customer sent this device image for inspection.'}"
@@ -1100,19 +1066,15 @@ MANDATORY SAFETY RULES:
 5. Format in concise WhatsApp style with emojis and bold text.
 """
     try:
-        import google.generativeai as genai
-        key, model_name = get_gemini_config(db)
-        model = genai.GenerativeModel(model_name or "gemini-2.0-flash")
-        
-        image_part = {
-            "mime_type": mime_type,
-            "data": image_base64
-        }
-        res = model.generate_content([prompt, image_part], stream=False)
+        _, model_name = get_gemini_config(db)
+        image = types.Part.from_bytes(mime_type=mime_type, data=base64.b64decode(image_base64.split(",")[-1]))
+        res = client.models.generate_content(model=model_name, contents=[prompt, image])
         if res and res.text:
             return res.text.strip()
     except Exception as e:
-        logger.warning(f"Gemini Vision analysis error: {e}")
+        logger.warning("Gemini Vision analysis failed (%s)", type(e).__name__)
+    finally:
+        client.close()
 
     return (
         "📷 *Image Received*\n\n"

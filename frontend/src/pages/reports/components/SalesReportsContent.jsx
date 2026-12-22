@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   BarChart3,
@@ -33,7 +33,7 @@ import { parseUtcIso, parseLocalDate } from "../../../lib/dateParser";
 const MONEY_LOCALE = "en-LK";
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const HOUR_LABEL = new Intl.DateTimeFormat("en-US", { hour: "numeric" });
-const PIE_COLORS = ["#38bdf8", "#6366f1", "#14b8a6", "#f59e0b", "#f97316", "#a78bfa", "#22c55e"];
+const PIE_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
 const SUB_REPORT_TABS = [
   { key: "daily", label: "Daily Report" },
   { key: "weekly", label: "Weekly Report" },
@@ -147,7 +147,7 @@ function pct(part, total) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -159,7 +159,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -196,6 +196,8 @@ export default function SalesReportsContent({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [invoiceTypeFilter, setInvoiceTypeFilter] = useState("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const salesGroup = searchParams.get("group");
   const pageSize = 12;
 
   useEffect(() => {
@@ -250,6 +252,10 @@ export default function SalesReportsContent({
         const hasProduct = (row.lines || []).some((line) => String(line.item_id ?? line.item_name) === productFilter);
         if (!hasProduct) return false;
       }
+      if (salesGroup === "product" || salesGroup === "spare_part") {
+        if (!(row.lines || []).some((line) => (line.line_type || "product") === salesGroup)
+          && !(salesGroup === "product" && !(row.lines || []).length)) return false;
+      }
       if (categoryFilter !== "all") {
         const hasCategory = (row.lines || []).some((line) => (line.category || "Unknown") === categoryFilter);
         if (!hasCategory) return false;
@@ -276,6 +282,7 @@ export default function SalesReportsContent({
     dateTo,
     employeeFilter,
     invoiceTypeFilter,
+    salesGroup,
     paymentFilter,
     productFilter,
     query,
@@ -284,7 +291,7 @@ export default function SalesReportsContent({
 
   useEffect(() => {
     setPage(1);
-  }, [employeeFilter, productFilter, categoryFilter, paymentFilter, invoiceTypeFilter, query, dateFrom, dateTo]);
+  }, [employeeFilter, productFilter, categoryFilter, paymentFilter, invoiceTypeFilter, salesGroup, query, dateFrom, dateTo]);
 
   const analytics = useMemo(() => {
     const netRows = filteredRows.filter((row) => !row.is_voided);
@@ -636,21 +643,21 @@ export default function SalesReportsContent({
       return (
         <SectionCard title="Custom Range Summary" subtitle={`From ${dateFrom} to ${dateTo}`}>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Invoices</p>
-              <p className="mt-1 text-2xl font-black text-white">{analytics.invoiceCount.toLocaleString()}</p>
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Invoices</p>
+              <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{analytics.invoiceCount.toLocaleString()}</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Revenue</p>
-              <p className="mt-1 text-2xl font-black text-white">{money(analytics.salesAmount)}</p>
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Revenue</p>
+              <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{money(analytics.salesAmount)}</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Discounts</p>
-              <p className="mt-1 text-2xl font-black text-amber-300">{money(analytics.discountTotal)}</p>
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Discounts</p>
+              <p className="mt-1 text-2xl font-black text-amber-700 dark:text-amber-300">{money(analytics.discountTotal)}</p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Tax Collected</p>
-              <p className="mt-1 text-2xl font-black text-emerald-300">{money(analytics.taxTotal)}</p>
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Tax Collected</p>
+              <p className="mt-1 text-2xl font-black text-emerald-700 dark:text-emerald-300">{money(analytics.taxTotal)}</p>
             </div>
           </div>
         </SectionCard>
@@ -730,7 +737,7 @@ export default function SalesReportsContent({
                     <div className="w-24 h-8">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={trendRows}>
-                          <Line type="monotone" dataKey="qty" stroke="#38bdf8" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="qty" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
@@ -856,6 +863,15 @@ export default function SalesReportsContent({
             ))}
           </Select>
 
+          {["product", "spare_part"].includes(salesGroup) && (
+            <Button size="sm" variant="secondary" onClick={() => setSearchParams((previous) => {
+              const next = new URLSearchParams(previous);
+              next.delete("group");
+              return next;
+            }, { replace: true })}>
+              Invoices with {salesGroup === "product" ? "products" : "spare parts"} · Clear
+            </Button>
+          )}
           <Select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="field !py-2 !px-3 !text-xs">
             <option value="all">All Categories</option>
             {filterOptions.categories.map((category) => (
@@ -892,7 +908,12 @@ export default function SalesReportsContent({
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
         <KpiCard title="Total Sales Amount" value={money(analytics.salesAmount)} icon={<DollarSign size={18} />} />
-        <KpiCard title="Number of Invoices" value={analytics.invoiceCount.toLocaleString()} icon={<Receipt size={18} />} tone="indigo" />
+        <div className="space-y-1">
+          <KpiCard title="Number of Invoices" value={analytics.invoiceCount.toLocaleString()} icon={<Receipt size={18} />} tone="indigo" />
+          <Button size="sm" variant="ghost" onClick={() => document.getElementById("sales-invoice-summary")?.focus()}>
+            View matching invoices
+          </Button>
+        </div>
         <KpiCard title="Average Invoice Value" value={money(analytics.avgInvoiceValue)} icon={<BarChart3 size={18} />} tone="sky" />
         <KpiCard title="Discount Amount Given" value={money(analytics.discountTotal)} icon={<Tag size={18} />} tone="amber" />
         <KpiCard title="Total Tax Collected" value={money(analytics.taxTotal)} icon={<ShoppingCart size={18} />} tone="green" />
@@ -900,17 +921,17 @@ export default function SalesReportsContent({
 
       <SectionCard title="Payment Channel Split">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Cash Sales</p>
-            <p className="mt-1 text-2xl font-black text-white">{money(analytics.cashTotal)}</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Cash Sales</p>
+            <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{money(analytics.cashTotal)}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Card Sales</p>
-            <p className="mt-1 text-2xl font-black text-white">{money(analytics.cardTotal)}</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Card Sales</p>
+            <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{money(analytics.cardTotal)}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Credit Sales</p>
-            <p className="mt-1 text-2xl font-black text-white">{money(analytics.creditTotal)}</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Credit Sales</p>
+            <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{money(analytics.creditTotal)}</p>
           </div>
         </div>
       </SectionCard>
@@ -924,13 +945,13 @@ export default function SalesReportsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="total" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="total" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-4" title="Category-wise Sales" subtitle="Revenue split by category">
+        <SectionCard className="xl:col-span-4" title="Revenue Share by Category">
           <div className="h-[220px]">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -946,11 +967,11 @@ export default function SalesReportsContent({
           <div className="space-y-1.5">
             {analytics.categoryPie.slice(0, 5).map((row, index) => (
               <div key={row.name} className="flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2 text-slate-300">
+                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PIE_COLORS[index % PIE_COLORS.length] }} />
                   <span>{row.name}</span>
                 </div>
-                <span className="font-bold text-white">{money(row.value)}</span>
+                <span className="font-bold text-slate-900 dark:text-white">{money(row.value)}</span>
               </div>
             ))}
           </div>
@@ -966,7 +987,7 @@ export default function SalesReportsContent({
                 <XAxis dataKey="cashier" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="revenue" fill="#6366f1" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="revenue" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -980,9 +1001,9 @@ export default function SalesReportsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} />
-                <Area type="monotone" dataKey="cash" stackId="payment" stroke="#22c55e" fill="rgba(34,197,94,0.3)" />
-                <Area type="monotone" dataKey="card" stackId="payment" stroke="#38bdf8" fill="rgba(56,189,248,0.28)" />
-                <Area type="monotone" dataKey="credit" stackId="payment" stroke="#f59e0b" fill="rgba(245,158,11,0.25)" />
+                <Area type="monotone" dataKey="cash" stackId="payment" stroke="var(--chart-3)" fill="rgba(34,197,94,0.3)" />
+                <Area type="monotone" dataKey="card" stackId="payment" stroke="var(--chart-1)" fill="rgba(56,189,248,0.28)" />
+                <Area type="monotone" dataKey="credit" stackId="payment" stroke="var(--chart-4)" fill="rgba(245,158,11,0.25)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -993,12 +1014,12 @@ export default function SalesReportsContent({
         <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 xl:grid-cols-12 gap-2">
           {analytics.hourMap.map((hour) => {
             const intensity = hour.revenue / analytics.maxHourRevenue;
-            const bg = `rgba(56, 189, 248, ${0.14 + intensity * 0.68})`;
+            const bg = `rgba(99, 102, 241, ${0.08 + intensity * 0.42})`;
             return (
               <div key={hour.hour} className="rounded-lg border border-white/10 p-2" style={{ backgroundColor: bg }}>
-                <p className="text-[11px] font-bold text-white">{hour.label}</p>
-                <p className="text-[10px] text-slate-200">{hour.invoices} invoices</p>
-                <p className="text-[10px] text-slate-100">{money(hour.revenue)}</p>
+                <p className="text-[11px] font-bold text-slate-900 dark:text-white">{hour.label}</p>
+                <p className="text-[11px] text-slate-900 dark:text-white">{hour.invoices} invoices</p>
+                <p className="text-[11px] text-slate-900 dark:text-white">{money(hour.revenue)}</p>
               </div>
             );
           })}
@@ -1021,8 +1042,9 @@ export default function SalesReportsContent({
 
       {renderTabContent()}
 
+      <div id="sales-invoice-summary" tabIndex={-1} />
       <SectionCard title="Invoice Summary" subtitle="Detailed invoice table with pagination">
-        <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
           <Table>
             <thead>
               <tr>
@@ -1043,7 +1065,7 @@ export default function SalesReportsContent({
             <tbody>
               {pagedRows.length === 0 && (
                 <tr>
-                  <td colSpan={12} className="py-6 text-slate-400">
+                  <td colSpan={12} className="py-6 text-slate-500 dark:text-slate-400">
                     No invoices match the filters.
                   </td>
                 </tr>
@@ -1076,7 +1098,7 @@ export default function SalesReportsContent({
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Showing {fromRow} to {toRow} of {filteredRows.length} invoices
           </p>
           <div className="flex items-center gap-2">
@@ -1095,13 +1117,13 @@ export default function SalesReportsContent({
         <SectionCard title="Sales Alerts" subtitle="Auto-flagged risk signals">
           <div className="space-y-2">
             {analytics.zeroSalesDays.length > 0 && (
-              <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-amber-100 text-sm flex items-center gap-2">
+              <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-100 text-sm flex items-center gap-2">
                 <AlertTriangle size={14} />
                 Zero-sales days detected: {analytics.zeroSalesDays.length} day(s) in selected range.
               </div>
             )}
             {analytics.cancelledRows.length > 0 && (
-              <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-rose-100 text-sm flex items-center gap-2">
+              <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-rose-800 dark:text-rose-100 text-sm flex items-center gap-2">
                 <Users size={14} />
                 Cancelled invoices logged: {analytics.cancelledRows.length} invoice(s).
               </div>

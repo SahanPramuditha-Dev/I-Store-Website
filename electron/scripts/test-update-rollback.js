@@ -2,7 +2,7 @@
 /**
  * test-update-rollback.js
  * ========================
- * End-to-end smoke test for the iStore update-backup-rollback workflow.
+ * End-to-end smoke test for the E Store update-backup-rollback workflow.
  * 
  * Validates:
  * - Database backup creation before update
@@ -217,7 +217,7 @@ function verifyUpdateLog() {
 
 async function runTests() {
   log("\n========================================");
-  log("iStore Update-Rollback Smoke Test");
+  log("E Store Update-Rollback Smoke Test");
   log("========================================\n");
   
   try {

@@ -5,7 +5,7 @@ Cashier Shift Management, Register Float Balancing, Midday Cash Drops,
 Interim X-Readings, and Automated End-of-Day (EOD) Z-Report Reconciliation.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 from typing import Optional, Dict, Any, List
@@ -16,10 +16,11 @@ from sqlalchemy import desc, and_
 
 from app.database import get_db
 from app.auth import get_current_user, require_permission
-from app.core.tenant_guard import scope_query, stamp_tenant
-from app.models import CashReconciliation, Sale, User, AppSetting
-from app.utils.time import utcnow, format_iso_utc
+from app.core.tenant_guard import get_tenant_context, scope_query, stamp_tenant
+from app.models import CashReconciliation, Sale, User, AppSetting, InvoicePayment, RefundPayment, Return
+from app.utils.time import business_zone, utcnow, format_iso_utc
 from app.utils.whatsapp_helper import resolve_store_variables, normalize_sri_lankan_phone, log_and_send_whatsapp
+from app.services.daily_summary_service import owner_phone
 from app.services.domain_audit_service import record_domain_audit
 
 router = APIRouter(prefix="/shifts", tags=["shifts"])
@@ -81,7 +82,7 @@ def calculate_active_shift_sales(db: Session, cashier_id: Optional[int], start_t
     cash_tx_count = 0
 
     for s in sales:
-        method = str(s.payment_method or "Cash").lower()
+        method = str(s.payment_method or "Cash").lower().replace(" ", "_")
         tot = float(s.total or 0)
         discounts_total += float(s.discount_amount or 0)
         tax_total += float(s.tax_amount or 0)
@@ -418,16 +419,15 @@ def close_register_shift(
 
     # Format Automated Executive WhatsApp EOD Z-Report
     cashier_name = _resolve_user_name(shift.cashier)
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+    now_str = utcnow().replace(tzinfo=timezone.utc).astimezone(
+        business_zone(db, get_tenant_context(request)[0])
+    ).strftime("%d %b %Y, %I:%M %p")
 
     # Fetch store settings
     store_setting = db.query(AppSetting).filter(AppSetting.key == "store_name").first()
-    owner_phone_setting = db.query(AppSetting).filter(
-        AppSetting.key.in_(["store_owner_phone", "business_phone", "admin_phone", "contact_phone"])
-    ).first()
 
-    store_title = store_setting.value if store_setting and store_setting.value else "I-Store Retail"
-    owner_phone = owner_phone_setting.value if owner_phone_setting and owner_phone_setting.value else "0764158980"
+    store_title = store_setting.value if store_setting and store_setting.value else "E Store Retail"
+    report_phone = owner_phone(db, request)
 
     diff_str = "✓ Perfectly Balanced" if abs(difference) < 1.0 else f"{'+' if difference > 0 else '-'}LKR {abs(difference):,.2f} ({status_label})"
 
@@ -452,12 +452,14 @@ def close_register_shift(
         f"Total Invoices: *{sales_metrics['total_transactions']}* | Voids: *{sales_metrics['voided_transactions_count']}*\n"
     )
 
-    if bool(payload.send_whatsapp_report):
+    if payload.send_whatsapp_report and not report_phone:
+        logger.warning("Shift report not sent: no owner or store phone number is saved")
+    elif payload.send_whatsapp_report:
         try:
             background_tasks.add_task(
                 log_and_send_whatsapp,
                 event_type="EOD_Z_REPORT",
-                phone=owner_phone,
+                phone=report_phone,
                 variables={"z_report": z_report_msg, "message": z_report_msg}
             )
             shift.z_report_dispatched = True
@@ -495,12 +497,28 @@ def close_register_shift(
 @router.get("/history", dependencies=[Depends(require_permission("financial_audit.view"))])
 def get_shift_history(
     request: Request,
-    limit: int = Query(default=30),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    closed_only: bool = False,
+    cashier: str | None = None,
+    closed_from: datetime | None = None,
+    closed_before: datetime | None = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
     """Returns past shift reconciliation records."""
-    shifts = scope_query(db.query(CashReconciliation), CashReconciliation, request).order_by(desc(CashReconciliation.id)).limit(limit).all()
+    query = scope_query(db.query(CashReconciliation), CashReconciliation, request, branch_scoped=True)
+    if closed_only:
+        query = query.filter(CashReconciliation.status == "Closed")
+    if cashier:
+        query = query.filter(CashReconciliation.cashier.has(
+            User.username.icontains(cashier, autoescape=True) | User.full_name.icontains(cashier, autoescape=True)
+        ))
+    if closed_from:
+        query = query.filter(CashReconciliation.updated_at >= closed_from.astimezone(timezone.utc).replace(tzinfo=None))
+    if closed_before:
+        query = query.filter(CashReconciliation.updated_at < closed_before.astimezone(timezone.utc).replace(tzinfo=None))
+    shifts = query.order_by(desc(CashReconciliation.id)).offset(offset).limit(limit).all()
     results = []
     for s in shifts:
         cashier_name = _resolve_user_name(s.cashier)
@@ -510,6 +528,7 @@ def get_shift_history(
             "shift_name": s.shift,
             "cashier_name": cashier_name,
             "opening_float": float(s.opening_float or 0),
+            "closing_float": float(s.closing_float or 0),
             "cash_drops_total": float(s.cash_drops_total or 0),
             "cash_ins_total": float(s.cash_ins_total or 0),
             "system_cash_total": float(s.system_cash_total or 0),
@@ -522,3 +541,43 @@ def get_shift_history(
             "notes": s.notes
         })
     return results
+
+
+@router.get("/history/{shift_id}/transactions", dependencies=[Depends(require_permission("financial_audit.view"))])
+def get_shift_transactions(
+    shift_id: int, request: Request, db: Session = Depends(get_db),
+    limit: int = Query(default=25, ge=1, le=100), offset: int = Query(default=0, ge=0),
+):
+    shift = scope_query(db.query(CashReconciliation), CashReconciliation, request, branch_scoped=True).filter(
+        CashReconciliation.id == shift_id, CashReconciliation.status == "Closed",
+    ).first()
+    if not shift:
+        raise HTTPException(404, "Closed shift not found")
+    payments = scope_query(
+        db.query(InvoicePayment, Sale).join(Sale, InvoicePayment.invoice_id == Sale.id),
+        Sale, request, branch_scoped=True,
+    ).filter(
+        Sale.branch_id == shift.branch_id,
+        InvoicePayment.received_by == shift.cashier_id,
+        InvoicePayment.created_at.between(shift.created_at, shift.updated_at),
+    ).order_by(InvoicePayment.created_at.desc(), InvoicePayment.id.desc()).offset(offset).limit(limit).all()
+    refunds = scope_query(
+        db.query(RefundPayment, Return.original_invoice_id).join(Return, RefundPayment.return_id == Return.id),
+        RefundPayment, request, branch_scoped=True,
+    ).filter(
+        RefundPayment.branch_id == shift.branch_id,
+        RefundPayment.paid_by == shift.cashier_id,
+        RefundPayment.paid_at.between(shift.created_at, shift.updated_at),
+        RefundPayment.refund_status == "paid",
+    ).order_by(RefundPayment.paid_at.desc(), RefundPayment.id.desc()).offset(offset).limit(limit).all()
+    return {
+        "payments": [{
+            "id": payment.id, "invoice_id": sale.id, "reference": sale.invoice_no,
+            "amount": payment.amount, "method": payment.payment_method,
+            "type": payment.payment_type, "at": format_iso_utc(payment.created_at),
+        } for payment, sale in payments],
+        "refunds": [{
+            "id": refund.id, "invoice_id": sale_id, "reference": refund.refund_number,
+            "amount": refund.refund_amount, "method": refund.refund_method, "at": format_iso_utc(refund.paid_at),
+        } for refund, sale_id in refunds],
+    }

@@ -1,6 +1,6 @@
 # Auto-Update & Database Safety System
 
-This document explains the architecture, execution flow, backup mechanisms, schema migrations, and CI/CD publishing instructions for the I-Store Electron Desktop Host auto-updater.
+This document explains the architecture, execution flow, backup mechanisms, schema migrations, and CI/CD publishing instructions for the E Store Electron Desktop Host auto-updater.
 
 ---
 

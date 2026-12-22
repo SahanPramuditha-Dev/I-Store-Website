@@ -27,7 +27,7 @@ const ALLOWED_INVOKE = new Set([
   "license:status", "license:activate", "license:getFingerprint",
   "updater:check", "updater:download", "updater:install", "updater:setOperationsActive", "updater:getVersion", "updater:getState",
   "updater:snooze", "updater:getUpdateLog",
-  "app:getAutoLaunch", "app:setAutoLaunch", "app:setExitGuard", "app:getBackendIdentity", "terminal:hardwareStatus",
+  "app:getAutoLaunch", "app:setAutoLaunch", "app:setExitGuard", "app:getBackendIdentity", "terminal:hardwareStatus", "terminal:printDocument",
   "whatsapp:start", "whatsapp:stop", "whatsapp:status",
 ]);
 
@@ -41,7 +41,11 @@ function safeInvoke(channel, ...args) {
   return ipcRenderer.invoke(channel, ...args);
 }
 
+const backendPortArg = process.argv.find((arg) => /^--estore-backend-port=\d+$/.test(arg));
+const backendPort = Number(backendPortArg?.split("=")[1]);
+
 contextBridge.exposeInMainWorld("istore", {
+  backendUrl: backendPort > 0 && backendPort <= 65535 ? `http://127.0.0.1:${backendPort}` : null,
   // ── Local DB ─────────────────────────────────────────────────────────
   db: {
     select:    (table, where, params)    => safeInvoke("db:select",    table, where, params),
@@ -103,6 +107,7 @@ contextBridge.exposeInMainWorld("istore", {
   terminal: {
     setExitGuard: (state) => safeInvoke("app:setExitGuard", state),
     getHardwareStatus: () => safeInvoke("terminal:hardwareStatus"),
+    printDocument: (job) => safeInvoke("terminal:printDocument", job),
   },
   desktop: {
     getBackendIdentity: () => safeInvoke("app:getBackendIdentity"),

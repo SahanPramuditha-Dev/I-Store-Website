@@ -51,9 +51,9 @@ function validate(data) {
 
 function RowToggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -64,10 +64,10 @@ function RowToggle({ label, checked, onChange, hint }) {
 function NumberField({ label, value, onChange, suffix }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <div className="flex gap-2">
         <Input type="number" value={Number(value || 0)} onChange={(e) => onChange(Number(e.target.value || 0))} />
-        {suffix ? <span className="px-3 py-2 rounded-lg border border-white/10 bg-white/5 text-xs text-slate-300 grid place-items-center">{suffix}</span> : null}
+        {suffix ? <span className="px-3 py-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-xs text-token-text-secondary dark:text-slate-300 grid place-items-center">{suffix}</span> : null}
       </div>
     </label>
   );
@@ -169,7 +169,7 @@ export default function BackupDataSettingsPanel({
                   <Badge tone={healthy ? "green" : dbHealth?.status === "degraded" ? "amber" : "red"}>
                     {healthLoading ? "Checking" : (dbHealth?.status || "Unknown")}
                   </Badge>
-                  <p className="mt-2 text-xs text-slate-400">
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                     {healthy ? "Integrity and foreign-key checks passed." : (dbHealth?.message || "Review the diagnostics below.")}
                   </p>
                 </div>
@@ -188,14 +188,14 @@ export default function BackupDataSettingsPanel({
                   ["Foreign Keys", dbHealth?.foreign_key_violations ?? "-"],
                   ["Schema", migrations?.status || "unavailable"],
                 ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div key={label} className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-200">{value}</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-700 dark:text-slate-200">{value}</p>
                   </div>
                 ))}
               </div>
               {migrations?.pending && (
-                <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
                   The database is not stamped at the current migration head. Automatic migrations are {dbHealth?.automatic_migrations ? "enabled" : "disabled"}; baseline the installation before changing this setting.
                 </div>
               )}
@@ -229,7 +229,7 @@ export default function BackupDataSettingsPanel({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <RowToggle label="Enable automatic backup" checked={data.auto_backup.enable_automatic_backup} onChange={(v) => updatePath("auto_backup.enable_automatic_backup", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup frequency</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Backup frequency</span>
             <Select value={data.auto_backup.backup_frequency || "Daily"} onChange={(e) => updatePath("auto_backup.backup_frequency", e.target.value)}>
               <option>Daily</option>
               <option>Weekly</option>
@@ -237,11 +237,11 @@ export default function BackupDataSettingsPanel({
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup time</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Backup time</span>
             <Input type="time" value={data.auto_backup.backup_time || "02:00"} onChange={(e) => updatePath("auto_backup.backup_time", e.target.value)} />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup storage</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Backup storage</span>
             <Select value={data.auto_backup.backup_storage || "Local"} onChange={(e) => updatePath("auto_backup.backup_storage", e.target.value)}>
               <option>Local</option>
               <option>Cloud</option>
@@ -249,14 +249,14 @@ export default function BackupDataSettingsPanel({
             </Select>
           </label>
           <label className="flex flex-col gap-1.5 md:col-span-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Local backup path</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Local backup path</span>
             <Input value={data.auto_backup.local_backup_path || ""} onChange={(e) => updatePath("auto_backup.local_backup_path", e.target.value)} />
           </label>
           <NumberField label="Retention period" value={data.auto_backup.backup_retention_days} onChange={(v) => updatePath("auto_backup.backup_retention_days", v)} suffix="days" />
           <RowToggle label="Compress backup files" checked={data.auto_backup.compress_backup_files} onChange={(v) => updatePath("auto_backup.compress_backup_files", v)} />
           <RowToggle label="Encrypt backup files" checked={data.auto_backup.encrypt_backup_files} onChange={(v) => updatePath("auto_backup.encrypt_backup_files", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Encryption password</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Encryption password</span>
             <Input type="password" value={data.auto_backup.encryption_password || ""} onChange={(e) => updatePath("auto_backup.encryption_password", e.target.value)} />
             <span className="text-[10px] text-slate-500">Optional. Leave blank if encryption passphrase is managed from server environment.</span>
           </label>
@@ -280,7 +280,7 @@ export default function BackupDataSettingsPanel({
             </Button>
           </div>
           <p className="text-xs text-slate-500">Last backup: {data.manual_backup.last_backup_label || "Not yet created"}</p>
-          <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+          <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
             <Table className="text-xs">
               <thead>
                 <tr>
@@ -321,10 +321,10 @@ export default function BackupDataSettingsPanel({
       render: () => (
         <div className="space-y-3">
           <SectionCard title="Restore Controls" subtitle="Safety-first restore workflow">
-            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-200">
+            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-800 dark:text-rose-200">
               Restoring will overwrite current live data. A backup of current state should be created before restore.
             </div>
-            <label className="flex items-center gap-2 text-sm text-slate-200 mt-3">
+            <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200 mt-3">
               <input type="checkbox" checked={restoreChecked} onChange={(e) => setRestoreChecked(e.target.checked)} />
               I understand this action cannot be undone
             </label>
@@ -362,7 +362,7 @@ export default function BackupDataSettingsPanel({
             <RowToggle label="Audit Logs" checked={data.data_export.audit_logs} onChange={(v) => updatePath("data_export.audit_logs", v)} />
           </div>
           <label className="flex flex-col gap-1.5 max-w-sm">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Export format</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Export format</span>
             <Select value={data.data_export.format || "CSV"} onChange={(e) => updatePath("data_export.format", e.target.value)}>
               <option>CSV</option>
               <option>JSON</option>
@@ -384,13 +384,13 @@ export default function BackupDataSettingsPanel({
       render: ({ data, updatePath }) => (
         <div className="space-y-3">
           <div className="rounded-xl border border-rose-400/35 bg-rose-600/10 p-3">
-            <p className="text-sm font-semibold text-rose-200">Danger Zone - Manager/Owner only</p>
-            <p className="text-xs text-rose-300 mt-1">Type CONFIRM to unlock destructive actions.</p>
+            <p className="text-sm font-semibold text-rose-700 dark:text-rose-200">Danger Zone - Manager/Owner only</p>
+            <p className="text-xs text-rose-700 dark:text-rose-300 mt-1">Type CONFIRM to unlock destructive actions.</p>
             <Input value={dangerConfirm} onChange={(e) => setDangerConfirm(e.target.value)} className="mt-2" />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Clear old audit logs</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Clear old audit logs</span>
               <Select value={data.data_cleanup.clear_old_audit_logs_older_than || "1 year"} onChange={(e) => updatePath("data_cleanup.clear_old_audit_logs_older_than", e.target.value)}>
                 <option>6 months</option>
                 <option>1 year</option>
@@ -433,16 +433,16 @@ export default function BackupDataSettingsPanel({
   const sidePreview = ({ data }) => (
     <SectionCard title="Backup Summary">
       <div className="space-y-2 text-xs">
-        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
-          <span className="text-slate-300">Storage</span>
+        <div className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
+          <span className="text-slate-700 dark:text-slate-300">Storage</span>
           <Badge tone="indigo">{data.auto_backup.backup_storage || "Local"}</Badge>
         </div>
-        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
-          <span className="text-slate-300">Frequency</span>
+        <div className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
+          <span className="text-slate-700 dark:text-slate-300">Frequency</span>
           <Badge tone="green">{data.auto_backup.backup_frequency || "Daily"}</Badge>
         </div>
-        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
-          <span className="text-slate-300">Encryption</span>
+        <div className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
+          <span className="text-slate-700 dark:text-slate-300">Encryption</span>
           <Badge tone={data.auto_backup.encrypt_backup_files ? "amber" : "slate"}>{data.auto_backup.encrypt_backup_files ? "Enabled" : "Disabled"}</Badge>
         </div>
       </div>

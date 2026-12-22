@@ -1,13 +1,10 @@
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { DropdownPanel } from "./Dropdown";
+import SidebarNav from "./SidebarNav";
+import { NAV_SECTIONS, findNavPage } from "../config/navigation";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  LayoutDashboard,
   Wrench,
-  ClipboardList,
   Boxes,
-  ShoppingCart,
-  Truck,
-  Users,
-  BarChart3,
   Settings,
   Database,
   LogOut,
@@ -15,98 +12,35 @@ import {
   Search,
   Moon,
   Sun,
-  Barcode,
-  History,
   ShieldCheck,
   Shield,
-  Printer,
-  Search as SearchIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
-  RotateCcw,
   Wallet,
   RefreshCw,
-  MessageSquare,
   X,
   CheckCheck,
   ExternalLink,
-  AlertTriangle,
-  ShieldAlert,
-  Clock,
-  Sparkles,
   Building2,
   Store,
   ChevronDown,
+  Zap,
   Check,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFetch } from "../hooks/useFetch";
 import { useCachedQuery } from "../hooks/useCachedQuery";
-import { canAccessPath, clearAuthState, getAuthValue, loadPermissions } from "../lib/rbac";
+import { canAccessPath, clearAuthState, getAuthValue, loadPermissions, roleToLabel } from "../lib/rbac";
+import { setDateDisplay } from "../lib/dateLocale";
 import { normalizeRepairStatus, isRepairDelivered } from "../lib/repairStatus";
 import api from "../lib/api";
 import { useStoreProfile } from "../hooks/useStoreProfile";
 import { useCapabilities } from "../context/CapabilityContext";
-import { Button, WorkstationNotice } from "./UI";
+import { Button, WorkstationNotice, WorkspaceHeadingContext, WorkspaceActionsContext } from "./UI";
 import AIAssistant from "./ai/AIAssistant";
+import { switchThemeWithRipple } from "../lib/themeTransition";
 import TerminalOnboardingModal from "./TerminalOnboardingModal";
-
-const navGroups = [
-  {
-    label: "Core Workspace",
-    items: [
-      ["/dashboard", "Dashboard", LayoutDashboard],
-      ["/pos", "POS / Billing", ShoppingCart],
-      ["/search", "Search Hub", SearchIcon],
-    ],
-  },
-  {
-    label: "Store Operations",
-    items: [
-      ["/repairs", "Repair Management", Wrench],
-      ["/inventory/batches", "Batches & Expiry", Clock],
-      ["/inventory/products", "Inventory", Boxes],
-      ["/returns", "Returns & Refunds", RotateCcw],
-      ["/warranty", "Warranty", Shield],
-      ["/reservations", "Reservations", ClipboardList],
-    ],
-  },
-  {
-    label: "Finance & Purchasing",
-    items: [
-      ["/purchase", "Purchasing", Truck],
-      ["/advances", "Advance Payments", Wallet],
-      ["/expenses", "Expenses", Wallet],
-      ["/financials", "Financial Audit", ShieldCheck],
-    ],
-  },
-  {
-    label: "Customer Management",
-    items: [
-      ["/customers", "Customers", Users],
-    ],
-  },
-  {
-    label: "Tools & Reports",
-    items: [
-      ["/reports", "Reports", BarChart3],
-      ["/barcodes", "Labels", Barcode],
-      ["/print-center", "Print Center", Printer],
-    ],
-  },
-  {
-    label: "System Administration",
-    items: [
-      ["/permissions", "Permissions", Shield],
-      ["/audit", "Audit Trail", History],
-      ["/notifications", "Notifications", Bell],
-      ["/whatsapp", "WhatsApp Hub", MessageSquare],
-      ["/backup", "Backup", Database],
-      ["/settings", "Settings", Settings],
-    ],
-  },
-];
 
 function initials(name) {
   const s = (name || "").trim();
@@ -131,12 +65,12 @@ function formatRelativeTime(dateStr) {
 function getNotificationCategoryIcon(source, type) {
   const s = String(source || "").toLowerCase();
   const t = String(type || "").toLowerCase();
-  if (s === "backup" || t.includes("backup")) return <Database size={13} className="text-purple-400 shrink-0" />;
-  if (s === "inventory" || t.includes("stock")) return <Boxes size={13} className="text-amber-400 shrink-0" />;
-  if (s === "repairs" || t.includes("repair")) return <Wrench size={13} className="text-blue-400 shrink-0" />;
-  if (s === "pos" || t.includes("balance") || t.includes("payment")) return <Wallet size={13} className="text-emerald-400 shrink-0" />;
-  if (s === "warranty" || t.includes("warranty")) return <Shield size={13} className="text-cyan-400 shrink-0" />;
-  return <Bell size={13} className="text-slate-400 shrink-0" />;
+  if (s === "backup" || t.includes("backup")) return <Database size={13} className="text-purple-700 dark:text-purple-400 shrink-0" />;
+  if (s === "inventory" || t.includes("stock")) return <Boxes size={13} className="text-amber-700 dark:text-amber-400 shrink-0" />;
+  if (s === "repairs" || t.includes("repair")) return <Wrench size={13} className="text-blue-700 dark:text-blue-400 shrink-0" />;
+  if (s === "pos" || t.includes("balance") || t.includes("payment")) return <Wallet size={13} className="text-emerald-700 dark:text-emerald-400 shrink-0" />;
+  if (s === "warranty" || t.includes("warranty")) return <Shield size={13} className="text-cyan-700 dark:text-cyan-400 shrink-0" />;
+  return <Bell size={13} className="text-slate-500 dark:text-slate-400 shrink-0" />;
 }
 
 function getNotificationAction(item) {
@@ -172,45 +106,67 @@ export default function Layout() {
   const location = useLocation();
   const workspaceRef = useRef(null);
   const n = useNavigate();
-  const [dark, setDark] = useState(() => (localStorage.getItem("theme") ?? "dark") === "dark");
-  const [collapsed, setCollapsed] = useState(false);
+  const [dark, setDark] = useState(() => (localStorage.getItem("theme") ?? "light") === "dark");
+  const [lowResource, setLowResource] = useState(() => localStorage.getItem("estore.lowResource") === "true");
+  const [collapsed, setCollapsed] = useState(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === "undefined" ? 1920 : window.innerWidth));
   const [showNotifications, setShowNotifications] = useState(false);
   const [notificationTab, setNotificationTab] = useState("all"); // "all" | "unread" | "critical"
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
-  const [isOnline, setIsOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [backendStatus, setBackendStatus] = useState({ available: true });
   const [checkingBackend, setCheckingBackend] = useState(false);
-  const [queueLength, setQueueLength] = useState(0);
+  const [backupStatus, setBackupStatus] = useState("");
+
+  const checkLastBackup = async () => {
+    setBackupStatus("Checking backup…");
+    try {
+      const { data } = await api.get("/backup/last");
+      setBackupStatus(data?.last_backup_at ? `Backup ${formatRelativeTime(data.last_backup_at)}` : "No backup recorded");
+    } catch {
+      setBackupStatus("Backup status unavailable");
+    }
+  };
   const [tenantContext, setTenantContext] = useState(null);
   const [showBranchDropdown, setShowBranchDropdown] = useState(false);
   const [isSwitchingBranch, setIsSwitchingBranch] = useState(false);
-  const { data: repairs } = useCachedQuery("repairs", () => api.get("/repairs").then((res) => res.data));
-  const { data: dashboardData } = useFetch("/dashboard");
-  const { data: apiNotifications, refresh: refreshNotifications } = useFetch("/notifications");
+  const { data: repairs } = useCachedQuery("repairs", () => api.get("/repairs").then((res) => res.data), { enabled: !lowResource });
+  const { data: dashboardData } = useFetch(location.pathname === "/dashboard" ? "/dashboard" : null);
+  const { data: apiNotifications, refresh: refreshNotifications } = useFetch("/notifications", { enabled: !lowResource || showNotifications });
   const { identity } = useStoreProfile();
 
   useEffect(() => {
     // Let the authenticated workspace finish its initial render before
     // starting Chromium for WhatsApp. This avoids a memory spike exactly at
     // sign-in on busy POS workstations.
-    if (!window.istore?.whatsapp?.start) return undefined;
+    if (lowResource || !window.istore?.whatsapp?.start) return undefined;
     const timer = window.setTimeout(() => {
       window.istore.whatsapp.start().catch(() => {});
     }, 8000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [lowResource]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("low-resource", lowResource);
+    localStorage.setItem("estore.lowResource", String(lowResource));
+    return () => document.documentElement.classList.remove("low-resource");
+  }, [lowResource]);
 
   const fetchTenantContext = useCallback(() => {
     api.get("/settings/tenant/context")
-      .then((res) => setTenantContext(res.data))
+      .then((res) => {
+        setDateDisplay(res.data);
+        setTenantContext(res.data);
+      })
       .catch((_err) => {});
   }, []);
 
   useEffect(() => {
     fetchTenantContext();
+    // A new shop name or date format shows at once after saving Settings.
+    window.addEventListener("estore:settings-saved", fetchTenantContext);
+    return () => window.removeEventListener("estore:settings-saved", fetchTenantContext);
   }, [fetchTenantContext]);
 
   const handleSwitchBranch = async (branchId) => {
@@ -234,11 +190,11 @@ export default function Layout() {
     if (rows.length > 0) {
       return rows.filter((r) => normalizeRepairStatus(r.status) === "pending").length;
     }
-    if (dashboardData?.repair_stats?.pending !== undefined) {
+    if (location.pathname === "/dashboard" && dashboardData?.repair_stats?.pending !== undefined) {
       return Number(dashboardData.repair_stats.pending || 0);
     }
     return 0;
-  }, [repairs, dashboardData]);
+  }, [repairs, dashboardData, location.pathname]);
 
   const notifications = useMemo(() => {
     const list = Array.isArray(apiNotifications) ? apiNotifications : [];
@@ -269,50 +225,42 @@ export default function Layout() {
     localStorage.setItem("theme", dark ? "dark" : "light");
   }, [dark]);
 
-  useEffect(() => {
-    const updateQueue = () => {
-      try {
-        const q = JSON.parse(localStorage.getItem("istore_sync_events_queue")) || [];
-        setQueueLength(q.length);
-      } catch {
-        setQueueLength(0);
-      }
-    };
-    updateQueue();
-    const interval = setInterval(updateQueue, 2000);
-    return () => clearInterval(interval);
-  }, []);
-
   const { hasCapability, hasEntitlement } = useCapabilities();
 
   const canOpenPath = useCallback((to) => {
-    const path = String(to || "");
+    const path = String(to || "").split("?")[0];
+    const isRepairPath = /^\/(repairs?|r)(?:\/|$)/.test(path);
     if (!canAccessPath(path, permissions)) return false;
-    if ((path.startsWith("/pos") || path.startsWith("/invoice")) && !hasEntitlement("core_pos")) return false;
+    if ((path.startsWith("/pos") || path.startsWith("/sales") || path.startsWith("/invoice")) && !hasEntitlement("core_pos")) return false;
     if ((path.startsWith("/inventory") || path.startsWith("/purchase") || path.startsWith("/barcodes")) && !hasEntitlement("inventory")) return false;
-    if ((path.startsWith("/repairs") || path.startsWith("/repair") || path.startsWith("/r") || path.startsWith("/warranty")) && !hasEntitlement("repairs")) return false;
+    if ((isRepairPath || path.startsWith("/warranty")) && !hasEntitlement("repairs")) return false;
     if (path.startsWith("/whatsapp") && !hasEntitlement("smart_sms")) return false;
-    if ((path.startsWith("/repairs") || path.startsWith("/repair") || path.startsWith("/r")) && !hasCapability("repairs_management")) return false;
+    if (isRepairPath && !hasCapability("repairs_management")) return false;
     if (path.startsWith("/warranty") && !hasCapability("warranty_management")) return false;
     if (path.startsWith("/inventory/serials") && !hasCapability("serial_tracking") && !hasCapability("imei_tracking")) return false;
     if (path.startsWith("/inventory/batches") && !hasCapability("batch_tracking") && !hasCapability("expiry_tracking")) return false;
     return true;
   }, [permissions, hasCapability, hasEntitlement]);
 
-  const visibleNavGroups = useMemo(
-    () =>
-      navGroups
-        .map((group) => ({
-          ...group,
-          items: group.items.filter(([to]) => {
-            return canOpenPath(to);
-          }),
-        }))
-        .filter((group) => group.items.length > 0),
-    [canOpenPath]
-  );
-  const visibleFlatNav = visibleNavGroups.flatMap((g) => g.items);
-  const crumb = visibleFlatNav.find(([to]) => location.pathname.startsWith(to))?.[1] ?? "Dashboard";
+  const visibleNavSections = useMemo(() => {
+    const allowed = (page) =>
+      canOpenPath(page.to) && (!page.capability || page.capability.some((name) => hasCapability(name)));
+    return NAV_SECTIONS
+      .map((section) => ({
+        ...section,
+        items: section.items
+          .map((item) => (item.children ? { ...item, children: item.children.filter(allowed) } : item))
+          .filter((item) => (item.children ? item.children.length > 0 : allowed(item))),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [canOpenPath, hasCapability]);
+  const [pageHeading, setPageHeading] = useState("");
+  const [topbarActionsEl, setTopbarActionsEl] = useState(null);
+  const currentPage = findNavPage(location.pathname, location.search);
+  const parentTitle = currentPage?.item.children ? currentPage.item.label : "";
+  const workspaceTitle = currentPage && location.pathname === currentPage.to.split("?")[0]
+    ? currentPage.label
+    : pageHeading || currentPage?.label;
   const navigateIfAllowed = useCallback(
     (to) => {
       if (canOpenPath(to)) {
@@ -331,43 +279,45 @@ export default function Layout() {
     workspaceRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, [location.pathname]);
   const activeTenantName = localStorage.getItem("istore_active_tenant");
-  const shopName = tenantContext?.organization?.name || (activeTenantName && activeTenantName !== "undefined" ? activeTenantName : null) || identity?.shopName || "E-Store";
-  const softwareName = identity?.softwareName || "E-Store";
+  const shopName = tenantContext?.organization?.name || (activeTenantName && activeTenantName !== "undefined" ? activeTenantName : null) || identity?.shopName || "E Store";
+  const softwareName = identity?.softwareName || "E Store";
   const brandInitials = initials(shopName);
-  const displayName = localStorage.getItem("username") || "Store Admin";
-  const roleLabel = localStorage.getItem("login_role_label") || localStorage.getItem("login_role") || "Staff";
+  const displayName = tenantContext?.user?.full_name || getAuthValue("full_name") || getAuthValue("username") || "Signed in";
+  const roleLabel = roleToLabel(tenantContext?.user?.role || getAuthValue("login_role") || "staff");
   const commands = useMemo(
     () =>
       [
         { id: "open-pos", label: "Open POS", hint: "F2", to: "/pos" },
-        hasCapability("repairs_management") && hasEntitlement("repairs") && { id: "create-repair", label: "Create Repair", hint: "Ctrl+R", to: "/repairs" },
+        hasCapability("repairs_management") && hasEntitlement("repairs") && { id: "create-repair", label: "Create Repair", hint: "Ctrl+R", to: "/repairs?create=1" },
         hasCapability("imei_tracking") && { id: "search-imei", label: "Search IMEI", hint: "Ctrl+I", to: "/search?focus=imei" },
         { id: "open-customer", label: "Open Customers", hint: "F3", to: "/customers" },
-        { id: "open-invoice", label: "Open Invoices", hint: "F4", to: "/pos" },
+        { id: "open-invoice", label: "Find Invoice", hint: "F4", to: "/search?focus=invoice" },
         { id: "open-advances", label: "Open Advance Payments", hint: "ADV", to: "/advances" },
         { id: "open-notifications", label: "Open Notifications", hint: "ALERT", to: "/notifications" },
         { id: "open-print-center", label: "Open Print Center", hint: "PRINT", to: "/print-center" },
         { id: "search-hub", label: "Open Search Hub", hint: "Ctrl+K", to: "/search" },
+        ...visibleNavSections.flatMap((section) => section.items).flatMap((item) =>
+          (item.children || [item]).map((page) => ({
+            id: `page-${page.to}`, label: page.label, hint: item.children ? item.label : "Page", to: page.to,
+          }))),
       ]
         .filter(Boolean)
         .filter((command) => canOpenPath(command.to))
         .map((command) => ({ ...command, action: () => navigateIfAllowed(command.to) })),
-    [canOpenPath, navigateIfAllowed, hasCapability, hasEntitlement]
+    [canOpenPath, navigateIfAllowed, hasCapability, hasEntitlement, visibleNavSections]
   );
   const filteredCommands = useMemo(() => {
     const query = String(commandQuery || "").trim().toLowerCase();
     if (!query) return commands;
     return commands.filter((row) => row.label.toLowerCase().includes(query) || row.hint.toLowerCase().includes(query));
   }, [commands, commandQuery]);
-  const connectionIssue = !isOnline || backendStatus?.available === false;
+  const connectionIssue = backendStatus?.available === false;
   const refreshBackendStatus = useCallback(async () => {
     setCheckingBackend(true);
     try {
       await api.get("/health", { timeout: 4000 });
-      setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
       setBackendStatus((current) => ({ ...(current || {}), available: true }));
     } catch (error) {
-      setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
       setBackendStatus((current) => ({
         ...(current || {}),
         available: false,
@@ -376,17 +326,6 @@ export default function Layout() {
     } finally {
       setCheckingBackend(false);
     }
-  }, []);
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
   }, []);
 
   useEffect(() => {
@@ -401,7 +340,7 @@ export default function Layout() {
       const ctrl = event.ctrlKey || event.metaKey;
       if (ctrl && key.toLowerCase() === "k") {
         event.preventDefault();
-        setShowCommandPalette(true);
+        if (!document.getElementById("search-hub-query")) setShowCommandPalette(true);
         return;
       }
       if (key === "Escape") {
@@ -417,24 +356,25 @@ export default function Layout() {
         navigateIfAllowed("/customers");
       } else if (key === "F4") {
         event.preventDefault();
-        navigateIfAllowed("/pos");
+        navigateIfAllowed("/search?focus=invoice");
       } else if (ctrl && key.toLowerCase() === "r") {
         event.preventDefault();
-        navigateIfAllowed("/repairs");
+        if (hasCapability("repairs_management") && hasEntitlement("repairs")) {
+          navigateIfAllowed("/repairs?create=1");
+        }
       } else if (ctrl && key.toLowerCase() === "i") {
         event.preventDefault();
-        navigateIfAllowed("/search?focus=invoice");
+        if (hasCapability("imei_tracking")) navigateIfAllowed("/search?focus=imei");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigateIfAllowed]);
+  }, [navigateIfAllowed, hasCapability, hasEntitlement]);
 
   const isMobileShell = viewportWidth < 760;
   const autoCompactSidebar = viewportWidth < 1600;
-  const forceIconSidebar = viewportWidth < 1320;
-  const sidebarCollapsed = !isMobileShell && (collapsed || forceIconSidebar);
-  const sidebarWidthClass = isMobileShell ? "w-[min(286px,86vw)]" : sidebarCollapsed ? "w-[72px]" : autoCompactSidebar ? "w-[224px]" : "w-[286px]";
+  const sidebarCollapsed = !isMobileShell && (collapsed ?? (viewportWidth < 1320));
+  const sidebarWidthClass = isMobileShell ? "w-[min(286px,86vw)]" : sidebarCollapsed ? "w-[72px]" : autoCompactSidebar ? "w-[236px]" : "w-[264px]";
   const showFullSidebarText = !sidebarCollapsed;
 
   return (
@@ -449,6 +389,8 @@ export default function Layout() {
           />
         ) : null}
         <aside
+          id="workspace-sidebar"
+          inert={isMobileShell && !mobileSidebarOpen ? "" : undefined}
           className={`dashboard-sidebar ${sidebarWidthClass} ${
             isMobileShell
               ? `fixed inset-y-0 left-0 z-50 ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"}`
@@ -457,15 +399,15 @@ export default function Layout() {
         >
           <div className={`dashboard-brand px-1 mb-3.5 pb-3 border-b border-[var(--sidebar-border)] flex items-center ${sidebarCollapsed ? "justify-center" : "justify-between"} gap-2.5`}>
             {showFullSidebarText && (
-              <div className="flex items-center gap-2.5">
-                <div className="dashboard-brand-mark h-9 w-9 rounded-xl grid place-items-center text-white font-extrabold text-sm shadow-sm shrink-0">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="dashboard-brand-mark h-9 w-9 rounded-xl grid place-items-center text-slate-900 dark:text-white font-extrabold text-sm shadow-sm shrink-0">
                   {brandInitials}
                 </div>
                 <div className="min-w-0">
-                  <h1 className="text-base font-extrabold text-[var(--app-text)] leading-tight truncate">{shopName}</h1>
+                  <p className="text-base font-extrabold text-[var(--app-text)] leading-tight truncate">{shopName}</p>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <img src={`${import.meta.env.BASE_URL}nexusis-icon.svg`} alt="NEXUSIS" className="w-3 h-3 object-contain dark:invert opacity-75 shrink-0" />
-                    <span className="text-[9.5px] font-semibold tracking-wider text-slate-400 dark:text-slate-500 uppercase truncate">
+                    <span className="text-[9.5px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase truncate">
                       A NEXUSIS Product
                     </span>
                   </div>
@@ -473,71 +415,35 @@ export default function Layout() {
               </div>
             )}
             {sidebarCollapsed && (
-              <div className="dashboard-brand-mark h-9 w-9 rounded-xl grid place-items-center text-white font-extrabold text-sm shadow-sm relative group cursor-pointer" title={`${shopName} — A NEXUSIS Product`}>
+              <div className="dashboard-brand-mark h-9 w-9 rounded-xl grid place-items-center text-slate-900 dark:text-white font-extrabold text-sm shadow-sm relative" title={`${shopName} — A NEXUSIS Product`}>
                 {brandInitials}
                 <img src={`${import.meta.env.BASE_URL}nexusis-icon.svg`} alt="NEXUSIS" className="absolute -bottom-1 -right-1 w-3.5 h-3.5 object-contain bg-slate-900 rounded-full p-0.5 border border-slate-700 dark:invert" />
               </div>
             )}
           </div>
 
-          <nav className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden pr-1 custom-scrollbar">
-            {visibleNavGroups.map((group) => (
-              <div key={group.label} className="space-y-0.5">
-                {showFullSidebarText && (
-                  <div className="dashboard-group-label px-2.5 pt-1.5 pb-1 text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500 select-none">
-                    {group.label}
-                  </div>
-                )}
-                {sidebarCollapsed && <div className="mx-2 my-2 h-px bg-white/10" />}
-                <div className="space-y-0.5">
-                  {group.items.map(([to, label, Icon]) => (
-                    <NavLink
-                      key={to}
-                      to={to}
-                      title={sidebarCollapsed ? label : ""}
-                      className={({ isActive }) =>
-                        `dashboard-nav-link group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-all outline-none focus:outline-none focus:ring-0 select-none ${
-                          sidebarCollapsed ? "justify-center" : ""
-                        } ${isActive ? "is-active" : ""}`
-                      }
-                      onClick={() => {
-                        if (isMobileShell) setMobileSidebarOpen(false);
-                      }}
-                    >
-                      <Icon size={17} className="shrink-0 opacity-80 group-hover:opacity-100 transition-opacity" />
-                      {showFullSidebarText && <span className="truncate text-xs font-medium">{label}</span>}
-                      {showFullSidebarText && to === "/repairs" && pendingRepairs > 0 && (
-                        <span className="dashboard-nav-badge ml-auto">{pendingRepairs}</span>
-                      )}
-                      {sidebarCollapsed && to === "/repairs" && pendingRepairs > 0 && (
-                        <div className="absolute right-2 top-2 h-2 w-2 rounded-full border border-[var(--sidebar-bg)] bg-rose-500" />
-                      )}
-                    </NavLink>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
+          <SidebarNav
+            sections={visibleNavSections}
+            collapsed={sidebarCollapsed}
+            badges={{ repairs: pendingRepairs }}
+            onExpand={() => setCollapsed(false)}
+            onNavigate={() => {
+              if (isMobileShell) setMobileSidebarOpen(false);
+            }}
+          />
 
-          <div className="mt-auto border-t border-[var(--sidebar-border)] pt-2.5">
-            {showFullSidebarText ? (
-              <div className="dashboard-user-card mb-1.5 flex items-center gap-2.5 rounded-xl border px-2.5 py-2">
-                <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/20 bg-indigo-600 text-xs font-bold text-white shadow-sm">
-                  {initials(displayName)}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-[var(--app-text)] truncate leading-tight">{displayName}</p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate leading-tight mt-0.5">{roleLabel}</p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex justify-center mb-1.5">
-                <div className="grid h-8 w-8 place-items-center rounded-lg border border-white/20 bg-indigo-600 text-xs font-bold text-white shadow-sm">
-                  {initials(displayName)}
-                </div>
+          <div className={`dashboard-user-card mt-2 flex shrink-0 items-center gap-2 rounded-xl border p-1.5 ${sidebarCollapsed ? "flex-col" : ""}`}>
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-600 text-xs font-bold text-white" title={sidebarCollapsed ? `${displayName} · ${roleLabel}` : undefined}>
+              {initials(displayName)}
+            </div>
+            {showFullSidebarText && (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-[var(--app-text)]">{displayName}</p>
+                <p className="truncate text-[11px] text-[var(--sidebar-text)]">{roleLabel}</p>
               </div>
             )}
             <button
+              type="button"
               onClick={async () => {
                 try {
                   const sessionId = getAuthValue("session_id");
@@ -548,69 +454,65 @@ export default function Layout() {
                 clearAuthState();
                 n("/login");
               }}
-              className="dashboard-logout-btn w-full rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--sidebar-text)] transition flex items-center justify-center gap-2"
-              title="Lock this workstation and return to the sign-in screen"
+              className="dashboard-logout-btn inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--sidebar-text)]"
+              title="Lock POS"
+              aria-label="Lock POS"
             >
-              <LogOut size={16} />
+              <LogOut size={16} aria-hidden="true" />
               {showFullSidebarText && <span>Lock POS</span>}
             </button>
-
-            {/* NEXUSIS Master Brand Footer Signature */}
-            {showFullSidebarText && (
-              <div className="mt-2.5 pt-2 border-t border-slate-200/50 dark:border-slate-800/60 flex flex-col items-center gap-1 opacity-70 hover:opacity-100 transition-opacity">
-                <img src={`${import.meta.env.BASE_URL}nexusis-lockup.svg`} alt="NEXUSIS" className="h-3.5 w-auto object-contain dark:invert" />
-                <p className="text-[8.5px] text-slate-400 dark:text-slate-500 text-center font-medium leading-tight">
-                  &copy; {new Date().getFullYear()} NEXUSIS. All rights reserved.
-                </p>
-              </div>
-            )}
           </div>
         </aside>
 
         <main className="dashboard-main relative flex h-full min-w-0 min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-0">
-          <div className="dashboard-topbar flex shrink-0 items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="dashboard-topbar flex shrink-0 items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
               <button
                 onClick={() => {
                   if (isMobileShell) {
                     setMobileSidebarOpen(true);
                   } else {
-                    setCollapsed(!collapsed);
+                    setCollapsed(!sidebarCollapsed);
                   }
                 }}
                 className="dashboard-icon-btn inline-grid"
+                aria-controls="workspace-sidebar"
+                aria-expanded={isMobileShell ? mobileSidebarOpen : !sidebarCollapsed}
                 title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 aria-label={isMobileShell ? "Open navigation" : sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               >
                 {isMobileShell ? <Menu size={19} /> : sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
               </button>
-              <div className="min-w-0 flex items-center gap-2">
-                <div className="hidden sm:block">
-                  <p className="dashboard-crumb text-xs text-slate-400">
-                    {shopName} / <span className="font-semibold text-[var(--app-text)]">{crumb}</span>
-                  </p>
-                  <p className="truncate text-base font-bold text-[var(--app-text)]">{crumb}</p>
-                </div>
+              <div className="min-w-0 flex-1 flex items-center gap-2.5 overflow-hidden">
+                {workspaceTitle && (
+                  <h1 className="es-page-title">
+                    {parentTitle && <span className="es-page-parent">{parentTitle}</span>}
+                    {workspaceTitle}
+                  </h1>
+                )}
 
                 {/* Organization & Branch Context Pill */}
                 {tenantContext && (
-                  <div className="relative ml-2 sm:ml-4">
+                  <div className="relative hidden shrink-0 lg:block">
                     <button
+                      type="button"
                       onClick={() => tenantContext.can_switch_branches && setShowBranchDropdown((v) => !v)}
                       disabled={!tenantContext.can_switch_branches}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
+                      aria-haspopup={tenantContext.can_switch_branches ? "menu" : undefined}
+                      aria-expanded={tenantContext.can_switch_branches ? showBranchDropdown : undefined}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
                         tenantContext.can_switch_branches
                           ? "bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800 dark:bg-slate-800/80 dark:hover:bg-slate-800 dark:border-slate-700/80 dark:text-slate-200 cursor-pointer shadow-sm active:scale-95"
                           : "bg-slate-100 border-slate-300 text-slate-700 dark:bg-slate-900/60 dark:border-slate-800 dark:text-slate-400 cursor-default"
                       }`}
-                      title={tenantContext.can_switch_branches ? "Click to switch branch" : "Assigned Branch"}
+                      title={tenantContext.can_switch_branches ? "Switch branch" : "Assigned branch"}
                     >
                       <Building2 size={13} className="text-blue-600 dark:text-blue-400 shrink-0" />
                       <span className="max-w-[120px] md:max-w-[160px] truncate">
                         {tenantContext.active_branch?.name || "Main Branch"}
                       </span>
-                      {tenantContext.can_switch_branches && tenantContext.is_multi_branch_enabled && (
-                        <ChevronDown size={13} className={`text-slate-500 dark:text-slate-400 transition-transform ${showBranchDropdown ? "rotate-180" : ""}`} />
+                      {tenantContext.can_switch_branches && (
+                        <ChevronDown size={13} aria-hidden="true" className={`shrink-0 text-slate-500 dark:text-slate-400 transition-transform ${showBranchDropdown ? "rotate-180" : ""}`} />
                       )}
                     </button>
 
@@ -618,7 +520,7 @@ export default function Layout() {
                     {showBranchDropdown && tenantContext.can_switch_branches && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setShowBranchDropdown(false)} />
-                        <div className="absolute left-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+                        <DropdownPanel className="absolute left-0 mt-2 w-64 overflow-auto p-2 z-50">
                           <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-slate-800 mb-1.5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Organization</p>
                             <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{tenantContext.organization?.name}</p>
@@ -646,7 +548,7 @@ export default function Layout() {
                                   }`}
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <Store size={14} className={isCurrent ? "text-blue-600 dark:text-blue-400 shrink-0" : "text-slate-400 dark:text-slate-500 shrink-0"} />
+                                    <Store size={14} className={isCurrent ? "text-blue-600 dark:text-blue-400 shrink-0" : "text-slate-500 dark:text-slate-400 shrink-0"} />
                                     <div className="min-w-0">
                                       <p className="truncate leading-tight font-semibold">{branch.name}</p>
                                       <p className="text-[10px] text-slate-500 font-mono leading-tight">{branch.code}</p>
@@ -657,7 +559,7 @@ export default function Layout() {
                               );
                             })}
                           </div>
-                        </div>
+                        </DropdownPanel>
                       </>
                     )}
                   </div>
@@ -665,64 +567,83 @@ export default function Layout() {
               </div>
             </div>
             <div className="flex min-w-0 shrink-0 items-center justify-end gap-2 xl:gap-3">
-              <div className="dashboard-search relative hidden max-w-full md:block md:w-[260px] xl:w-[340px] 2xl:w-[380px]">
-                <Search size={14} className="absolute left-3 top-[11px] text-slate-400" />
-                <input
-                  onClick={() => setShowCommandPalette(true)}
-                  className="w-full rounded-xl pl-9 pr-16 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
-                  placeholder="Command palette: search, repairs, customers..."
-                  readOnly
-                />
-                <span className="dashboard-keycap">Ctrl + K</span>
-              </div>
-              {!isOnline && (
-                <div
-                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider animate-pulse"
-                  title="Network connectivity is unavailable"
-                >
-                  Offline
-                </div>
+              <div ref={setTopbarActionsEl} className="workspace-topbar-slot hidden lg:flex items-center gap-2" />
+              {location.pathname === "/search" ? (
+                <Button size="sm" variant="secondary" onClick={() => document.getElementById("search-hub-query")?.focus()} aria-label="Focus Search Hub">
+                  <Search size={14} aria-hidden="true" /> Ctrl + K
+                </Button>
+              ) : (
+              <button
+                type="button"
+                onClick={() => setShowCommandPalette(true)}
+                aria-label="Search workspace (Ctrl+K)"
+                className="dashboard-search-trigger hidden md:inline-flex items-center justify-between gap-3 h-9 md:w-[210px] lg:w-[200px] xl:w-[220px] 2xl:w-[340px] rounded-xl border border-slate-200 bg-slate-50/80 px-3 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 dark:border-white/[0.08] dark:bg-surface-input dark:text-slate-400 dark:hover:border-white/[0.16] dark:hover:text-slate-200"
+              >
+                <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                  <Search size={14} className="shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                  <span className="truncate">Search workspace…</span>
+                </span>
+                <kbd className="hidden xl:inline-block shrink-0 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:border-white/[0.09] dark:bg-surface-elevated dark:text-slate-400">
+                  Ctrl&nbsp;+&nbsp;K
+                </kbd>
+              </button>
               )}
-              {queueLength > 0 && (
-                <div
-                  className="rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider animate-pulse"
-                  title="Offline events pending synchronization"
+              {canOpenPath("/backup") && location.pathname === "/pos" && (
+                <button
+                  type="button"
+                  className="dashboard-icon-btn"
+                  aria-label="Check last successful backup"
+                  title={backupStatus || "Check last successful backup"}
+                  onClick={checkLastBackup}
                 >
-                  Pending Sync: {queueLength}
-                </div>
+                  <Database size={16} />
+                  <span className="sr-only" aria-live="polite">{backupStatus}</span>
+                </button>
               )}
-              {backendStatus && !backendStatus.available && (
-                <div
-                  className="rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider animate-pulse"
-                  title="Backend service disconnected"
-                >
-                  Backend Down
-                </div>
-              )}
+              <AIAssistant />
               {notificationsAllowed ? (
                 <button
+                  type="button"
                   onClick={() => setShowNotifications((v) => !v)}
                   className="dashboard-icon-btn relative"
+                  aria-label={unreadNotifCount > 0 ? `Notifications (${unreadNotifCount} unread)` : "Notifications"}
+                  aria-expanded={showNotifications}
+                  aria-haspopup="dialog"
                   title={unreadNotifCount > 0 ? `${unreadNotifCount} active alert${unreadNotifCount > 1 ? "s" : ""}` : "Notifications"}
                 >
-                  <Bell size={18} />
+                  <Bell size={18} aria-hidden="true" />
                   {unreadNotifCount > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white shadow-sm ring-2 ring-white dark:ring-slate-900 animate-in zoom-in-50">
+                    <span className="absolute -top-1 -right-1 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-rose-500 px-1 text-xs font-bold tabular-nums text-white shadow-sm ring-2 ring-white dark:ring-slate-900">
                       {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
                     </span>
                   )}
                 </button>
               ) : null}
+              {window.istore?.desktop && (
+                <button
+                  type="button"
+                  className="dashboard-icon-btn"
+                  aria-label="Low-resource mode"
+                  aria-pressed={lowResource}
+                  title="Low-resource mode. Skips WhatsApp auto-start on the next launch."
+                  onClick={() => setLowResource((enabled) => !enabled)}
+                >
+                  <Zap size={18} aria-hidden="true" className={lowResource ? "text-amber-500" : undefined} />
+                </button>
+              )}
               <button
+                type="button"
                 className="dashboard-icon-btn"
-                title={dark ? "Switch to light" : "Switch to dark"}
-                onClick={() => setDark((d) => !d)}
+                aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+                title={dark ? "Switch to light mode" : "Switch to dark mode"}
+                onClick={(event) => switchThemeWithRipple(event.currentTarget, () => setDark((previous) => !previous))}
               >
-                {dark ? <Moon size={18} /> : <Sun size={18} />}
+                {dark ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}
               </button>
               <button
                 type="button"
                 onClick={() => navigateIfAllowed("/settings")}
+                aria-label={settingsAllowed ? "Open account settings" : "Settings unavailable for this role"}
                 title={settingsAllowed ? "Open account settings" : "Settings unavailable for this role"}
                 disabled={!settingsAllowed}
                 className="dashboard-avatar-btn"
@@ -739,13 +660,18 @@ export default function Layout() {
                 className="fixed inset-0 z-[9990]"
                 onClick={() => setShowNotifications(false)}
               />
-              <div className="dashboard-notifications animate-in fade-in slide-in-from-top-2 fixed sm:absolute right-3 sm:right-5 top-16 sm:top-20 z-[9995] w-[calc(100vw-1.5rem)] sm:w-[420px] max-h-[calc(100vh-5.5rem)] rounded-2xl p-0 shadow-2xl flex flex-col overflow-hidden border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl">
+              <div
+                role="dialog"
+                aria-label="Alerts and notifications"
+                onKeyDown={(e) => { if (e.key === "Escape") setShowNotifications(false); }}
+                className="dashboard-notifications app-modal-panel fixed sm:absolute right-3 sm:right-5 top-16 sm:top-[4.5rem] z-[9995] w-[calc(100vw-1.5rem)] sm:w-[460px] max-h-[calc(100vh-5.5rem)] rounded-2xl p-0 shadow-2xl flex flex-col overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111520]"
+              >
                 {/* Header */}
-                <div className="px-4 py-3 border-b border-slate-200 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-50/90 dark:bg-slate-950/60">
+                <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-slate-50/90 dark:bg-white/[0.02]">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-800 dark:text-slate-200">Alerts & Notifications</h4>
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Alerts & Notifications</h4>
                     {unreadNotifCount > 0 && (
-                      <span className="whitespace-nowrap inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 font-mono border border-rose-500/20 shrink-0">
+                      <span className="whitespace-nowrap inline-flex items-center text-[11px] font-semibold tabular-nums px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 shrink-0">
                         {unreadNotifCount} new
                       </span>
                     )}
@@ -758,10 +684,10 @@ export default function Layout() {
                           await api.put("/notifications/read-all").catch(() => {});
                           refreshNotifications?.();
                         }}
-                        className="text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-300 flex items-center gap-1 transition"
+                        className="text-xs font-medium text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-300 flex items-center gap-1 transition-colors"
                         title="Mark all as read"
                       >
-                        <CheckCheck size={12} /> Mark Read
+                        <CheckCheck size={13} aria-hidden="true" /> Mark all read
                       </button>
                     )}
                     {notificationsAllowed ? (
@@ -771,18 +697,19 @@ export default function Layout() {
                           setShowNotifications(false);
                           navigateIfAllowed("/notifications");
                         }}
-                        className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5"
+                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5"
                       >
-                        Center <ExternalLink size={10} />
+                        All <ExternalLink size={11} aria-hidden="true" />
                       </button>
                     ) : null}
                     <button
                       type="button"
                       onClick={() => setShowNotifications(false)}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition"
+                      aria-label="Close notifications"
+                      className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
                       title="Close"
                     >
-                      <X size={14} />
+                      <X size={15} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -842,6 +769,10 @@ export default function Layout() {
                       }
                       return true;
                     })
+                    .sort((a, b) => {
+                      const priority = (item) => Number(!item.is_read && ["critical", "danger"].includes(String(item.severity).toLowerCase()));
+                      return priority(b) - priority(a);
+                    })
                     .map((item) => {
                       const severity = String(item.severity || "info").toLowerCase();
                       const isCritical = severity === "critical" || severity === "danger";
@@ -877,13 +808,13 @@ export default function Layout() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               {getNotificationCategoryIcon(item.source_module, item.type)}
-                              <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">
-                                {item.title}
+                              <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight break-words">
+                                {isCritical && item.source_module === "inventory" ? item.title?.replace(/^Low Stock:/i, "Out of stock:") : item.title}
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               {relTime && (
-                                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                                   {relTime}
                                 </span>
                               )}
@@ -906,7 +837,7 @@ export default function Layout() {
                           </p>
 
                           <div className="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60 dark:border-white/5">
-                            <span className="text-[9px] font-mono font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                            <span className="text-[9px] font-mono font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                               {item.source_module || "system"}
                             </span>
                             <div className="flex items-center gap-1.5">
@@ -952,7 +883,7 @@ export default function Layout() {
                         <ShieldCheck size={20} />
                       </div>
                       <p className="text-xs font-bold text-slate-700 dark:text-slate-300">All Clear!</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">No active alerts requiring attention.</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">No active alerts requiring attention.</p>
                     </div>
                   )}
                 </div>
@@ -962,28 +893,42 @@ export default function Layout() {
 
           {showCommandPalette && (
             <div
-              className="fixed inset-0 z-[100] flex items-start justify-center bg-black/60 p-4 sm:pt-24 backdrop-blur-sm animate-fade-in"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Command palette"
+              className="app-modal-backdrop fixed inset-0 z-[10060] flex items-start justify-center bg-black/60 p-4 sm:pt-24 backdrop-blur-sm"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setShowCommandPalette(false);
+                  setCommandQuery("");
+                }
+              }}
               onClick={() => {
                 setShowCommandPalette(false);
                 setCommandQuery("");
               }}
             >
               <div
-                className="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-slate-900 dark:text-slate-100 shadow-2xl"
+                className="app-modal-panel w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-[#111520] dark:text-slate-100 shadow-2xl"
                 onClick={(event) => event.stopPropagation()}
               >
-                <div className="border-b border-slate-200 dark:border-white/10 p-3.5 flex items-center gap-2.5">
-                  <Search size={18} className="text-slate-400 shrink-0" />
+                <div className="border-b border-slate-200 dark:border-white/[0.08] p-3.5 flex items-center gap-2.5">
+                  <Search size={17} className="text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
                   <input
                     autoFocus
+                    aria-label="Search commands or pages"
+                    name="command-palette-search"
+                    autoComplete="off"
                     value={commandQuery}
                     onChange={(event) => setCommandQuery(event.target.value)}
-                    placeholder="Type a command or jump to page..."
-                    className="w-full bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 placeholder-slate-400 outline-none"
+                    placeholder="Type a command or jump to page…"
+                    className="w-full bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
                   />
-                  <span className="dashboard-keycap text-[10px]">ESC</span>
+                  <kbd className="shrink-0 rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-400">
+                    ESC
+                  </kbd>
                 </div>
-                <div className="max-h-[calc(80vh-64px)] overflow-y-auto p-2">
+                <div className="max-h-[calc(80vh-64px)] overflow-y-auto overscroll-contain p-2">
                   {filteredCommands.map((row) => (
                     <button
                       key={row.id}
@@ -993,14 +938,16 @@ export default function Layout() {
                         setShowCommandPalette(false);
                         setCommandQuery("");
                       }}
-                      className="mb-1 flex w-full items-center justify-between rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-medium text-slate-700 dark:text-slate-200 transition hover:border-indigo-400/40 hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                      className="mb-1 flex w-full items-center justify-between rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors hover:border-indigo-400/35 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
                     >
-                      <span className="text-slate-800 dark:text-slate-100">{row.label}</span>
-                      <span className="rounded-md border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{row.hint}</span>
+                      <span className="truncate text-slate-800 dark:text-slate-100">{row.label}</span>
+                      <span className="shrink-0 rounded-md border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {row.hint}
+                      </span>
                     </button>
                   ))}
                   {filteredCommands.length === 0 && (
-                    <p className="p-4 text-center text-sm text-slate-500">No commands match your search.</p>
+                    <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">No commands match your search.</p>
                   )}
                 </div>
               </div>
@@ -1009,19 +956,15 @@ export default function Layout() {
 
           {connectionIssue ? (
             <WorkstationNotice
-              tone={!isOnline ? "red" : "amber"}
-              title={!isOnline ? "Offline mode active" : "Backend service unavailable"}
-              text={
-                !isOnline
-                  ? "Network connectivity is unavailable. Keep this workstation open, but verify checkout, backup, restore, and print actions before committing work."
-                  : "The local service is not responding. Existing screens may stay visible, but saves, checkout, reports, backups, and printing can fail until it reconnects."
-              }
+              tone="amber"
+              title="Store service unavailable"
+              text="Checkout, saves and printing may fail until the store service reconnects."
               className="mb-2 shrink-0 rounded-xl px-3 py-2"
               right={
                 <Button
                   type="button"
                   size="sm"
-                  variant={!isOnline ? "danger" : "warning"}
+                  variant="warning"
                   onClick={refreshBackendStatus}
                   disabled={checkingBackend}
                   className="min-h-9 shrink-0"
@@ -1034,10 +977,13 @@ export default function Layout() {
           ) : null}
 
           <div ref={workspaceRef} className="app-workspace-host min-h-0 min-w-0 flex-1 w-full max-w-none overflow-x-hidden overflow-y-auto custom-scrollbar px-3 sm:px-4 pb-3 sm:pb-4 pt-2 sm:pt-2.5">
-            <Outlet />
+            <WorkspaceHeadingContext.Provider value={setPageHeading}>
+              <WorkspaceActionsContext.Provider value={topbarActionsEl}>
+                <Outlet context={{ canOpenPath }} />
+              </WorkspaceActionsContext.Provider>
+            </WorkspaceHeadingContext.Provider>
           </div>
         </main>
-        <AIAssistant />
         <TerminalOnboardingModal />
       </div>
     </div>

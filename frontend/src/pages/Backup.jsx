@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useFetch } from "../hooks/useFetch";
+import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
 import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, Input, KpiCard, Loading, PageHeader, SectionCard, Select, SensitiveActionIndicators, WorkstationNotice } from "../components/UI";
 import { AlertTriangle, CheckCircle2, Cloud, Database, Download, FileCheck, HardDrive, RefreshCw, RotateCcw, Server, ShieldCheck, ShieldAlert, Upload, XCircle } from "lucide-react";
 import { useFeedback } from "../components/FeedbackProvider";
 import usePermissionUI from "../hooks/usePermissionUI";
 
-const BACKUP_SECTIONS = [
-  { id: "history", label: "Local Backups" },
-  { id: "cloud", label: "Cloud Backups (3-2-1)" },
-  { id: "restore", label: "Restore Requests" },
-  { id: "policy", label: "Backup Policy" },
-  { id: "diagnostics", label: "3-2-1 Diagnostics" },
-  { id: "danger", label: "Danger Zone" },
-];
+const BACKUP_SECTIONS = ["history", "cloud", "restore", "policy", "diagnostics", "danger"];
 
 const DEFAULT_BACKUP_SETTINGS = {
   auto_backup: {
@@ -140,6 +134,7 @@ export default function Backup() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [lastAt, setLastAt] = useState(null);
   const [lastVerifiedAt, setLastVerifiedAt] = useState(null);
+  const [lastRehearsalAt, setLastRehearsalAt] = useState(null);
   const [schedulerStatus, setSchedulerStatus] = useState(null);
   const [, setSchedulerLoading] = useState(false);
   const [restoreRequests, setRestoreRequests] = useState([]);
@@ -155,7 +150,7 @@ export default function Backup() {
   const [dangerConfirm, setDangerConfirm] = useState("");
   const [cleanupDryRun, setCleanupDryRun] = useState(true);
   const [cleanupResult, setCleanupResult] = useState(null);
-  const [activeSection, setActiveSection] = useState("history");
+  const [activeSection, setActiveSection] = usePageTab(BACKUP_SECTIONS);
   const [testRestoreModal, setTestRestoreModal] = useState(null);
   const [testingRestore, setTestingRestore] = useState(false);
 
@@ -195,6 +190,7 @@ export default function Backup() {
       const res = await api.get("/backup/last");
       setLastAt(res.data?.last_backup_at || null);
       setLastVerifiedAt(res.data?.last_verified_backup_at || null);
+      setLastRehearsalAt(res.data?.last_restore_rehearsal_at || null);
     } catch {
       setLastAt(null);
       setLastVerifiedAt(null);
@@ -340,6 +336,7 @@ export default function Backup() {
     try {
       const res = await api.post(`/backup/test-restore/${encodeURIComponent(filename)}`);
       setTestRestoreModal(res.data);
+      if (res.data?.restorable) setLastRehearsalAt(res.data.tested_at);
       if (res.data?.restorable) {
         toast(`Integrity & schema verified for ${filename}`, "success");
       } else {
@@ -357,6 +354,7 @@ export default function Backup() {
     try {
       const res = await api.post("/backup/cloud/test-restore", { blob_name: blobName });
       setTestRestoreModal(res.data);
+      if (res.data?.restorable) setLastRehearsalAt(res.data.tested_at);
       if (res.data?.restorable) {
         toast(`Cloud backup verified restorable: ${blobName}`, "success");
       } else {
@@ -513,58 +511,58 @@ export default function Backup() {
         action={
           <>
             <Button size="sm" variant="secondary" onClick={refreshBackups}>
-              <RefreshCw size={13} /> Refresh Status
+              <RefreshCw size={13} /> Refresh
             </Button>
+            {activeSection === "policy" && <Button size="sm" variant="secondary" onClick={saveBackupSettings} disabled={settingsPermission.disabled || settingsSaving || settingsLoading} title={settingsPermission.reason || undefined}>
+              <Database size={13} /> {settingsSaving ? "Saving…" : "Save Policy"}
+            </Button>}
             <Button size="sm" onClick={createBackup} disabled={createPermission.disabled || backupBusy} title={createPermission.reason || undefined}>
-              <HardDrive size={13} /> {backupBusy ? "Creating..." : "Backup Now"}
-            </Button>
-            <Button size="sm" onClick={saveBackupSettings} disabled={settingsPermission.disabled || settingsSaving || settingsLoading} title={settingsPermission.reason || undefined}>
-              <Database size={13} /> {settingsSaving ? "Saving..." : "Save Policy"}
+              <HardDrive size={13} /> {backupBusy ? "Creating…" : "Backup Now"}
             </Button>
           </>
         }
       />
 
       {/* 3-2-1 Enterprise Health Dashboard Banner */}
-      <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 p-5 text-white shadow-xl dark:border-white/10">
+      <div className="rounded-2xl border border-slate-200 bg-surface-card dark:bg-gradient-to-r dark:from-slate-900 dark:via-slate-800 dark:to-indigo-950 p-5 dark:border-white/10">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5">
-              <span className="text-xs font-black uppercase tracking-widest text-slate-400">Recovery Status</span>
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider ${overallHealth.tone === "green" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" : overallHealth.tone === "amber" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "bg-rose-500/20 text-rose-300 border border-rose-500/30"}`}>
+              <span className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Recovery Status</span>
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider ${overallHealth.tone === "green" ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30" : overallHealth.tone === "amber" ? "bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30" : "bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-500/30"}`}>
                 {overallHealth.tone === "green" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
                 {overallHealth.label}
               </span>
             </div>
-            <p className="text-sm font-semibold text-slate-200">{overallHealth.desc}</p>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{overallHealth.desc}</p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-              <span className="text-[10px] font-bold uppercase text-slate-400">Local Copy</span>
-              <p className="mt-0.5 text-xs font-black text-emerald-400">
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3">
+              <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Local Copy</span>
+              <p className="mt-0.5 text-xs font-black text-emerald-700 dark:text-emerald-400">
                 {files.length > 0 ? `VERIFIED (${files.length})` : "NO BACKUPS"}
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-              <span className="text-[10px] font-bold uppercase text-slate-400">Cloud Offsite</span>
-              <p className={`mt-0.5 text-xs font-black ${schedulerStatus?.cloud_backup_status === "verified" ? "text-emerald-400" : schedulerStatus?.cloud_backup_enabled ? "text-amber-400" : "text-slate-400"}`}>
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3">
+              <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Cloud Offsite</span>
+              <p className={`mt-0.5 text-xs font-black ${schedulerStatus?.cloud_backup_status === "verified" ? "text-emerald-700 dark:text-emerald-400" : schedulerStatus?.cloud_backup_enabled ? "text-amber-700 dark:text-amber-400" : "text-slate-500 dark:text-slate-400"}`}>
                 {schedulerStatus?.cloud_backup_status === "verified" ? `VERIFIED (${cloudBackups.length})` : schedulerStatus?.cloud_backup_enabled ? "PENDING SYNC" : "NOT CONFIGURED"}
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-              <span className="text-[10px] font-bold uppercase text-slate-400">Last Verified</span>
-              <p className="mt-0.5 text-xs font-bold text-slate-200">
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3">
+              <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Last Verified</span>
+              <p className="mt-0.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                 {lastVerifiedAt ? `${daysSince(lastVerifiedAt)}d ago` : "Never"}
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-              <span className="text-[10px] font-bold uppercase text-slate-400">Next Scheduled</span>
-              <p className="mt-0.5 text-xs font-bold text-indigo-300">
-                {schedulerStatus?.next_run_time ? new Date(schedulerStatus.next_run_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Active"}
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3">
+              <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Next Scheduled</span>
+              <p className="mt-0.5 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                {schedulerStatus?.next_run_time ? new Date(schedulerStatus.next_run_time).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : schedulerStatus?.enabled ? "Starts with the app" : "Off"}
               </p>
             </div>
           </div>
@@ -578,38 +576,18 @@ export default function Backup() {
         right={<div className="flex flex-wrap items-center gap-2"><SensitiveActionIndicators items={["approval", "owner", "audit"]} /><Badge tone={pendingRestoreRequests.length ? "amber" : "green"}>{pendingRestoreRequests.length} pending restore request(s)</Badge></div>}
       />
 
-      <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        <KpiCard tone="sky" title="Local Snapshots" value={String(stats.total)} icon={<Database size={17} />} />
-        <KpiCard tone="amber" title="Auto Scheduled" value={String(stats.auto)} icon={<RotateCcw size={17} />} />
-        <KpiCard tone="violet" title="Manual Snapshots" value={String(stats.manual)} icon={<HardDrive size={17} />} />
-        <KpiCard tone="indigo" title="Cloud Copies" value={String(cloudBackups.length)} icon={<Cloud size={17} />} />
-        <KpiCard tone={latestTone} title="Last Verified" value={lastVerifiedAt ? new Date(lastVerifiedAt).toLocaleDateString() : "None"} hint={lastVerifiedAt ? new Date(lastVerifiedAt).toLocaleTimeString() : "Run backup today"} icon={<FileCheck size={17} />} />
-        <KpiCard tone={schedulerStatus?.enabled ? "green" : "red"} title="Scheduler" value={schedulerStatus?.enabled ? "Active" : "Inactive"} hint={schedulerStatus?.schedule || "23:59 daily"} icon={<ShieldCheck size={17} />} />
-      </div>
-
-      {/* Tab Navigation */}
-      <div className="app-tab-strip flex shrink-0 flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/60 p-2 shadow-sm">
-        {BACKUP_SECTIONS.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            onClick={() => setActiveSection(section.id)}
-            className={`rounded-lg border px-3 py-2 text-[11px] font-black uppercase tracking-wider transition ${
-              activeSection === section.id
-                ? "border-indigo-400/40 bg-indigo-500/20 text-indigo-700 dark:text-indigo-100"
-                : "border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white"
-            }`}
-          >
-            {section.label}
-          </button>
-        ))}
+      <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard tone="sky" title="Local Snapshots" value={String(stats.total)} hint={`${stats.auto} scheduled · ${stats.manual} manual`} icon={<Database size={17} />} />
+        <KpiCard tone="indigo" title="Cloud Copies" value={String(cloudBackups.length)} hint={schedulerStatus?.cloud_backup_enabled ? "Offsite R2 enabled" : "Local only"} icon={<Cloud size={17} />} />
+        <KpiCard tone={latestTone} title="Last Verified" value={lastVerifiedAt ? new Date(lastVerifiedAt).toLocaleDateString() : "None"} hint={lastRehearsalAt ? `Rehearsal ${new Date(lastRehearsalAt).toLocaleDateString()}` : "Run test restore"} icon={<FileCheck size={17} />} />
+        <KpiCard tone={schedulerStatus?.enabled ? "green" : "red"} title="Scheduler" value={schedulerStatus?.enabled ? "Active" : "Inactive"} hint={schedulerStatus?.schedule || "Checking the schedule"} icon={<ShieldCheck size={17} />} />
       </div>
 
       {/* Main Tab Content */}
       <div className="min-h-0 pr-1">
         <div className="grid grid-cols-12 gap-4 2xl:gap-6">
           {/* TAB: Local Backup History */}
-          <div className={`${activeSection === "history" ? "col-span-12 xl:col-span-8" : "hidden"}`}>
+          <div className={`${activeSection === "history" ? "col-span-12 2xl:col-span-8" : "hidden"}`}>
             <div className="bg-white dark:bg-slate-900/60 backdrop-blur-md border border-slate-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-2xl">
               <div className="p-5 border-b border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-black/20 flex items-center justify-between">
                 <h2 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400 flex items-center gap-2">
@@ -617,14 +595,14 @@ export default function Backup() {
                 </h2>
                 <Badge tone="indigo">{files.length} snapshot(s)</Badge>
               </div>
-              <AppTableShell minWidth={700} className="rounded-none border-0" aria-label="Backup archive history">
+              <AppTableShell minWidth={560} className="rounded-none border-0" aria-label="Backup archive history">
                 <AppTableHead>
                   <tr>
-                    <th className="px-6 py-4 font-bold">Snapshot File ID</th>
-                    <th className="px-6 py-4 font-bold">Created At</th>
-                    <th className="px-6 py-4 font-bold">Type</th>
-                    <th className="px-6 py-4 font-bold">Status</th>
-                    <th className="px-6 py-4 text-right font-bold">Actions</th>
+                    <th className="px-3.5 py-3 font-semibold">Snapshot File ID</th>
+                    <th className="px-3.5 py-3 font-semibold whitespace-nowrap">Created At</th>
+                    <th className="px-3.5 py-3 font-semibold">Type</th>
+                    <th className="px-3.5 py-3 font-semibold">Status</th>
+                    <th className="px-3.5 py-3 text-right font-semibold">Actions</th>
                   </tr>
                 </AppTableHead>
                 <tbody>
@@ -636,17 +614,17 @@ export default function Backup() {
                     const isRec = file.includes("recovery") || file.includes("recovered") || file.includes("pre_");
                     return (
                       <tr key={file} className="border-t border-slate-200 dark:border-white/5 hover:bg-slate-100/70 dark:hover:bg-white/[0.02] transition-colors">
-                        <td className="px-6 py-4 font-mono text-xs text-slate-900 dark:text-slate-100 font-bold">{file}</td>
-                        <td className="px-6 py-4 text-xs text-slate-600 dark:text-slate-400">{parseBackupTimestamp(file)}</td>
+                        <td className="px-3.5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100 font-semibold max-w-[190px] truncate" title={file}>{file}</td>
+                        <td className="px-3.5 py-3 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">{parseBackupTimestamp(file)}</td>
                         <td className="px-6 py-4">
                           <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full border ${isManual ? "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20" : isAuto ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20" : isRec ? "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20" : "bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-500/20"}`}>
                             {isManual ? "Manual" : isAuto ? "Scheduled" : isRec ? "Safety Snapshot" : "Snapshot"}
                           </span>
                         </td>
-                        <td className="px-6 py-4">
+                        <td className="px-3.5 py-3">
                           <Badge tone={rowStatus.tone}>{rowStatus.label}</Badge>
                         </td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="px-3.5 py-3 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             <Button size="sm" variant="secondary" onClick={() => runTestRestore(file)} disabled={testingRestore} title="Run non-destructive test restore and integrity check">
                               <FileCheck size={13} /> Test
@@ -673,7 +651,7 @@ export default function Backup() {
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/5 pb-4">
                 <div>
                   <h2 className="text-sm font-black uppercase tracking-widest text-slate-700 dark:text-slate-200 flex items-center gap-2">
-                    <Cloud size={16} className="text-indigo-400" /> Offsite Cloud Backups (Firebase / Google Cloud Storage)
+                    <Cloud size={16} className="text-indigo-700 dark:text-indigo-400" /> Offsite Cloud Backups (Firebase / Google Cloud Storage)
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Tier-3 Offsite Protection: Automated sync with sha256 checksum and metadata validation.</p>
                 </div>
@@ -843,12 +821,12 @@ export default function Backup() {
           <div className={`${activeSection === "diagnostics" ? "col-span-12" : "hidden"}`}>
             <div className="bg-white dark:bg-slate-900/60 backdrop-blur-md border border-slate-200 dark:border-white/10 rounded-2xl p-6 shadow-2xl space-y-6">
               <h3 className="text-sm font-black uppercase tracking-widest text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                <ShieldCheck size={16} className="text-emerald-400" /> 3-2-1 Disaster Recovery Diagnostics
+                <ShieldCheck size={16} className="text-emerald-700 dark:text-emerald-400" /> 3-2-1 Disaster Recovery Diagnostics
               </h3>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-4 space-y-2">
-                  <span className="text-xs font-bold uppercase text-slate-400">Copy 1: Live Production Database</span>
+                  <span className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">Copy 1: Live Production Database</span>
                   <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-sm">
                     <CheckCircle2 size={16} /> Online (WAL Mode)
                   </div>
@@ -856,7 +834,7 @@ export default function Backup() {
                 </div>
 
                 <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-4 space-y-2">
-                  <span className="text-xs font-bold uppercase text-slate-400">Copy 2: Verified Local Archive</span>
+                  <span className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">Copy 2: Verified Local Archive</span>
                   <div className={`flex items-center gap-2 font-bold text-sm ${files.length > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                     {files.length > 0 ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
                     {files.length > 0 ? `${files.length} Verified Checkpoints` : "No Local Backups"}
@@ -865,7 +843,7 @@ export default function Backup() {
                 </div>
 
                 <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-4 space-y-2">
-                  <span className="text-xs font-bold uppercase text-slate-400">Copy 3: Offsite Cloud Storage</span>
+                  <span className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">Copy 3: Offsite Cloud Storage</span>
                   <div className={`flex items-center gap-2 font-bold text-sm ${schedulerStatus?.cloud_backup_status === "verified" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
                     {schedulerStatus?.cloud_backup_status === "verified" ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
                     {schedulerStatus?.cloud_backup_status === "verified" ? "Cloud Sync Active" : "Not Configured / Disabled"}
@@ -887,7 +865,7 @@ export default function Backup() {
               </div>
 
               {errors.length > 0 ? (
-                <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-xs text-rose-200 mb-4">
+                <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 mb-4">
                   {errors.map((msg, idx) => <p key={`${msg}-${idx}`}>{msg}</p>)}
                 </div>
               ) : null}
@@ -897,7 +875,7 @@ export default function Backup() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <ToggleRow label="Enable automatic backup" checked={backupSettings.auto_backup.enable_automatic_backup} onChange={(v) => updateSetting("auto_backup.enable_automatic_backup", v)} />
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup frequency</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Backup frequency</span>
                       <Select value={backupSettings.auto_backup.backup_frequency || "Daily"} onChange={(e) => updateSetting("auto_backup.backup_frequency", e.target.value)}>
                         <option>Daily</option>
                         <option>Weekly</option>
@@ -906,11 +884,11 @@ export default function Backup() {
                       </Select>
                     </label>
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup time</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Backup time</span>
                       <Input type="time" value={backupSettings.auto_backup.backup_time || "02:00"} onChange={(e) => updateSetting("auto_backup.backup_time", e.target.value)} />
                     </label>
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup storage</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Backup storage</span>
                       <Select value={backupSettings.auto_backup.backup_storage || "Local"} onChange={(e) => updateSetting("auto_backup.backup_storage", e.target.value)}>
                         <option>Local</option>
                         <option>Cloud</option>
@@ -918,17 +896,17 @@ export default function Backup() {
                       </Select>
                     </label>
                     <label className="flex flex-col gap-1.5 md:col-span-2">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Local backup path</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Local backup path</span>
                       <Input value={backupSettings.auto_backup.local_backup_path || ""} onChange={(e) => updateSetting("auto_backup.local_backup_path", e.target.value)} />
                     </label>
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Retention period (days)</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Retention period (days)</span>
                       <Input type="number" value={Number(backupSettings.auto_backup.backup_retention_days || 0)} onChange={(e) => updateSetting("auto_backup.backup_retention_days", Number(e.target.value || 0))} />
                     </label>
                     <ToggleRow label="Compress backup files" checked={backupSettings.auto_backup.compress_backup_files} onChange={(v) => updateSetting("auto_backup.compress_backup_files", v)} />
                     <ToggleRow label="Encrypt backup files" checked={backupSettings.auto_backup.encrypt_backup_files} onChange={(v) => updateSetting("auto_backup.encrypt_backup_files", v)} />
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Encryption password</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Encryption password</span>
                       <Input type="password" value={backupSettings.auto_backup.encryption_password || ""} onChange={(e) => updateSetting("auto_backup.encryption_password", e.target.value)} />
                     </label>
                     <ToggleRow label="Notify on backup success" checked={backupSettings.auto_backup.notify_on_backup_success} onChange={(v) => updateSetting("auto_backup.notify_on_backup_success", v)} />
@@ -949,7 +927,7 @@ export default function Backup() {
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2 items-end">
                       <label className="flex flex-col gap-1.5">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Export format</span>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Export format</span>
                         <Select value={backupSettings.data_export.format || "CSV"} onChange={(e) => updateSetting("data_export.format", e.target.value)}>
                           <option>CSV</option>
                           <option>JSON</option>
@@ -969,9 +947,9 @@ export default function Backup() {
                     className={activeSection === "danger" ? "border-rose-500/40 bg-rose-950/30" : "hidden"}
                     right={<SensitiveActionIndicators items={["owner", "audit", "confirmation"]} />}
                   >
-                    <div className="mb-3 rounded-xl border border-rose-400/35 bg-rose-600/10 p-3 text-xs text-rose-100">
+                    <div className="mb-3 rounded-xl border border-rose-400/35 bg-rose-600/10 p-3 text-xs text-rose-800 dark:text-rose-100">
                       <div className="flex items-start gap-2">
-                        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-rose-300" />
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-rose-700 dark:text-rose-300" />
                         <div>
                           <p className="font-black uppercase tracking-widest">Isolated destructive workflow</p>
                           <p className="mt-1 text-rose-200/90">These actions stay separated from backup creation. Latest verified backup metadata is permanently protected.</p>
@@ -979,13 +957,13 @@ export default function Backup() {
                       </div>
                     </div>
                     <div className="rounded-xl border border-rose-400/35 bg-rose-600/10 p-3">
-                      <p className="text-sm font-semibold text-rose-200">Manager/Owner only</p>
-                      <p className="text-xs text-rose-300 mt-1">Type CONFIRM to unlock cleanup actions.</p>
+                      <p className="text-sm font-semibold text-rose-700 dark:text-rose-200">Manager/Owner only</p>
+                      <p className="text-xs text-rose-700 dark:text-rose-300 mt-1">Type CONFIRM to unlock cleanup actions.</p>
                       <Input className="mt-2" value={dangerConfirm} onChange={(e) => setDangerConfirm(e.target.value)} />
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">
                       <label className="flex flex-col gap-1.5">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Clear old audit logs</span>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Clear old audit logs</span>
                         <Select value={backupSettings.data_cleanup.clear_old_audit_logs_older_than || "1 year"} onChange={(e) => updateSetting("data_cleanup.clear_old_audit_logs_older_than", e.target.value)}>
                           <option>6 months</option>
                           <option>1 year</option>
@@ -998,8 +976,8 @@ export default function Backup() {
                       <ToggleRow label="Dry run only" checked={cleanupDryRun} onChange={setCleanupDryRun} />
                     </div>
                     {cleanupResult ? (
-                      <div className="mt-3 rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-                        <p className="font-black uppercase tracking-widest text-slate-400">{cleanupResult.dry_run ? "Dry Run Result" : "Execution Result"}</p>
+                      <div className="mt-3 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+                        <p className="font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{cleanupResult.dry_run ? "Dry Run Result" : "Execution Result"}</p>
                         {Object.entries(cleanupResult.targets || {}).map(([key, value]) => (
                           <p key={key} className="mt-1">
                             {key.replaceAll("_", " ")}: checked {value.checked ?? 0}, removed {value.removed ?? 0}

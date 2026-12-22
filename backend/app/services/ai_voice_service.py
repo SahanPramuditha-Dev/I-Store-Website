@@ -1,7 +1,7 @@
 """
 ai_voice_service.py
 ===================
-I-Store ERP — WhatsApp Voice Note (Audio) Speech-to-Text Service.
+E Store ERP — WhatsApp Voice Note (Audio) Speech-to-Text Service.
 Transcribes voice messages (.ogg, .opus, .mp3, .wav, .m4a) sent via WhatsApp using Gemini Audio.
 Supports English, Sinhala, Tamil, and Singlish speech.
 """
@@ -11,7 +11,7 @@ import base64
 from typing import Optional, Dict, Any
 from sqlalchemy.orm import Session
 
-from app.services.ai_service import get_gemini_config, init_gemini, MODEL_FALLBACK_CHAIN
+from app.services.ai_service import get_gemini_config, create_gemini_client, MODEL_FALLBACK_CHAIN
 
 logger = logging.getLogger("istore.ai_voice")
 
@@ -27,7 +27,8 @@ def transcribe_voice_message_with_gemini(
     if not audio_base64:
         return None
 
-    if not init_gemini(db):
+    client = create_gemini_client(db)
+    if client is None:
         logger.warning("Gemini not initialized for voice transcription.")
         return None
 
@@ -42,23 +43,19 @@ Guidelines:
 """
 
     try:
-        import google.generativeai as genai
-        key, configured_model = get_gemini_config(db)
+        from google.genai import types
+        _, configured_model = get_gemini_config(db)
         
         # Priority models that support audio
-        audio_model_chain = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
+        audio_model_chain = list(MODEL_FALLBACK_CHAIN)
         if configured_model and configured_model not in audio_model_chain:
             audio_model_chain.insert(0, configured_model)
 
-        audio_part = {
-            "mime_type": mime_type,
-            "data": audio_base64
-        }
+        audio_part = types.Part.from_bytes(mime_type=mime_type, data=base64.b64decode(audio_base64.split(",")[-1]))
 
         for model_name in audio_model_chain:
             try:
-                model = genai.GenerativeModel(model_name)
-                res = model.generate_content([prompt, audio_part], stream=False)
+                res = client.models.generate_content(model=model_name, contents=[prompt, audio_part])
                 if res and res.text:
                     text = res.text.strip().removeprefix("```").removesuffix("```").strip()
                     if "UNINTELLIGIBLE_AUDIO" in text:
@@ -69,6 +66,8 @@ Guidelines:
                 continue
 
     except Exception as e:
-        logger.error(f"Voice note transcription error: {e}")
+        logger.error("Voice note transcription failed (%s)", type(e).__name__)
+    finally:
+        client.close()
 
     return None

@@ -28,7 +28,7 @@ def _save(db, key, row, value):
     row.value = json.dumps(value, sort_keys=True)
 
 
-def _snapshot(db, sale, customer, store):
+def build_bill_snapshot(db, sale, customer, store):
     legacy_refund = db.query(func.coalesce(func.sum(ReturnRecord.refund_amount), 0)).filter(
         ReturnRecord.original_sale_id == sale.id, ReturnRecord.organization_id == sale.organization_id,
         ReturnRecord.is_deleted.is_(False), ReturnRecord.decision_status == "Refunded").scalar()
@@ -96,7 +96,7 @@ def reconcile_customer_bills(db, batch_size=50):
             elif sale.is_deleted or not phone or sale.invoice_status == "draft":
                 continue
             else:
-                payload = _snapshot(db, sale, customer, store)
+                payload = build_bill_snapshot(db, sale, customer, store)
             payload.pop("sourceVersion", None)
             fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             if old.get("fingerprint") == fingerprint:

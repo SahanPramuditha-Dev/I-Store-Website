@@ -134,3 +134,36 @@ def test_process_outbox_dead_letter_on_max_retries():
         assert saved.retry_count == 5
     finally:
         db.close()
+
+def test_staff_retry_is_branch_scoped_and_only_advances_a_scheduled_retry():
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.routers.sync_router import schedule_sync_retry, staff_sync_records
+
+    with TestingSessionLocal() as db:
+        next_attempt = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=5)
+        visible = SyncOutbox(
+            entity_type="invoice", entity_id="INV-1", action="UPSERT", payload="{}",
+            status="failed", retry_count=1, next_retry_at=next_attempt,
+            organization_id=1, branch_id=10,
+        )
+        other_branch = SyncOutbox(
+            entity_type="invoice", entity_id="INV-2", action="UPSERT", payload="{}",
+            status="failed", retry_count=1, next_retry_at=next_attempt,
+            organization_id=1, branch_id=20,
+        )
+        db.add_all([visible, other_branch])
+        db.commit()
+        user = SimpleNamespace(organization_id=1, branch_id=10)
+
+        records = staff_sync_records(status="failed", limit=25, offset=0, db=db, user=user)
+        assert [record["id"] for record in records["records"]] == [visible.id]
+        assert "payload" not in records["records"][0]
+
+        with pytest.raises(HTTPException, match="scheduled retry"):
+            schedule_sync_retry(other_branch.id, db, user)
+        assert schedule_sync_retry(visible.id, db, user) == {"status": "scheduled"}
+        assert visible.next_retry_at is None
+        assert visible.retry_count == 1
+        with pytest.raises(HTTPException, match="scheduled retry"):
+            schedule_sync_retry(visible.id, db, user)

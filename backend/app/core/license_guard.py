@@ -2,7 +2,7 @@
 license_guard.py
 ================
 Enterprise Ed25519 License Verification Engine & FastAPI Security Guard.
-Validates digitally signed license tokens issued by the central E-Store Control Center.
+Validates digitally signed license tokens issued by the central E Store Control Center.
 Guarantees cryptographic authenticity, machine hardware binding, and offline grace-period compliance.
 """
 
@@ -33,6 +33,12 @@ logger = logging.getLogger("istore.license_guard")
 ESTORE_PUBLIC_KEY_B64 = os.getenv("ESTORE_PUBLIC_KEY_B64", "")
 LICENSE_CACHE_FILE = os.getenv("LICENSE_CACHE_FILE", "database/license_cache.json")
 ALLOW_DEV_LICENSE_BYPASS = os.getenv("ALLOW_DEV_LICENSE_BYPASS", "false").lower() in ("true", "1", "yes")
+
+# The owner's master key opens one terminal for up to 7 days (see electron/master-access.js, which makes the signed pass).
+# Only the public half is here, so the source does not reveal the master key.
+MASTER_PUBLIC_KEY_B64 = "4FThN6/pSmmfbQRMIC9+C7MMBa0QRSJJGow8J8Jlbic="
+MASTER_KEY_ID = "estore-master-access"
+MASTER_PASS_DAYS = 7
 
 # Open endpoints exempted from license enforcement
 EXEMPT_ROUTES = {
@@ -146,7 +152,39 @@ def _resolve_license_cache_path() -> Path:
     return candidates[0]
 
 
+def _verify_master_pass(token: Dict[str, Any]) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    refused = (False, "The 7-day unlock has ended or belongs to another machine", None)
+    try:
+        payload = token["payload"]
+        load_public_key_from_b64(MASTER_PUBLIC_KEY_B64).verify(base64.b64decode(token["signature"]), canonicalize_bytes(payload))
+        start = datetime.fromisoformat(payload["issued_at"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
+        machine = os.getenv("ESTORE_MACHINE_FINGERPRINT", "")
+        now = datetime.now(timezone.utc)
+        if (
+            not machine or payload.get("machine_fingerprint") != machine
+            or end - start > timedelta(days=MASTER_PASS_DAYS)
+            or not start - timedelta(minutes=5) <= now < end
+        ):
+            return refused
+        return True, f"Unlocked with the master key until {payload['expires_at']}", payload
+    except (InvalidSignature, KeyError, TypeError, ValueError, AttributeError):
+        return refused
+
+
 def get_cached_license() -> Optional[Dict[str, Any]]:
+    """The license on this machine, or a valid 7-day unlock when that license is missing or no longer valid."""
+    license_token = _read_license_file()
+    if license_token and verify_license_token(license_token)[0]:
+        return license_token
+    try:
+        master_pass = json.loads((_resolve_license_cache_path().parent / "master_access.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return license_token
+    return master_pass if _verify_master_pass(master_pass)[0] else license_token
+
+
+def _read_license_file() -> Optional[Dict[str, Any]]:
     """Retrieves cached signed license token from local disk or memory."""
     target_path = _resolve_license_cache_path()
     if target_path.exists():
@@ -193,7 +231,8 @@ def clear_cached_license() -> bool:
     for p in [
         Path(__file__).resolve().parents[3] / "database" / "license_cache.json",
         Path(__file__).resolve().parents[2] / "database" / "license_cache.json",
-        _resolve_license_cache_path()
+        _resolve_license_cache_path(),
+        _resolve_license_cache_path().parent / "master_access.json",
     ]:
         try:
             if p.exists():
@@ -222,6 +261,9 @@ def verify_license_token(
 
     if not payload or not signature:
         return False, "Incomplete license token structure (missing payload or signature)", None
+
+    if public_key is None and isinstance(payload, dict) and payload.get("key_id") == MASTER_KEY_ID:
+        return _verify_master_pass(token_data)
 
     # 1. Resolve Public Key
     if public_key is None:
@@ -318,7 +360,7 @@ async def require_active_license(request: Request) -> Dict[str, Any]:
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={
                 "error": "LICENSE_REQUIRED",
-                "message": "No valid E-Store license found. Please activate your system via the SaaS Control Center.",
+                "message": "No valid E Store license found. Please activate your system via the SaaS Control Center.",
                 "activation_url": "/saas/license/activate"
             }
         )

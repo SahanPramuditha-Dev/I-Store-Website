@@ -1,5 +1,5 @@
 """
-Supabase Sync Service for I-Store POS
+Supabase Sync Service for E Store POS
 Automatically pushes POS billing checkout invoices, customer profiles,
 warranty items, and repair tickets to the Cloud Customer Portal (Supabase).
 Implements the Transactional Outbox Pattern for non-blocking local POS execution
@@ -104,7 +104,7 @@ def sync_checkout_invoice_to_cloud(
     """
     token = generate_invoice_token(invoice_id)
     resolved_store_id = str(store_id).strip().lower().replace(" ", "-") if store_id else "default"
-    display_shop_name = shop_name or "I-Store"
+    display_shop_name = shop_name or "E Store"
     loyalty_points = int(float(total or 0) // max(1, loyalty_rate or 1000)) if enable_loyalty else 0
 
     invoice_payload = {

@@ -1,8 +1,8 @@
-from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, BackgroundTasks
 from fastapi.responses import HTMLResponse
+from app.core.tenant_guard import scope_query
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
@@ -29,6 +29,16 @@ from app.schemas import (
     ReturnStoreCreditCreateIn,
     StoreCreditUseIn,
 )
+from app.services.till_returns_service import (
+    day_bounds,
+    is_till_refund,
+    serialize_till_refund,
+    serialize_till_return,
+    till_damaged_stock,
+    till_exchanges,
+    till_return_records,
+)
+from app.utils.time import format_iso_utc, utcnow
 from app.services.returns_management_service import (
     DAMAGED_ACTIONS,
     REFUND_METHODS,
@@ -67,6 +77,11 @@ from app.services.returns_management_service import (
 )
 
 router = APIRouter(tags=["returns"])
+
+
+def _plain(value):
+    """A query value, or None when the function is called directly without one."""
+    return None if value is None or hasattr(value, "default") else str(value).strip() or None
 
 
 def _tenant_query(query, model, user):
@@ -114,12 +129,13 @@ def _serialize_store_credit(row: StoreCredit) -> dict[str, Any]:
         "id": row.id,
         "credit_number": row.credit_number,
         "customer_id": row.customer_id,
+        "customer_name": row.customer.name if getattr(row, "customer", None) else None,
         "return_id": row.return_id,
         "amount": float(row.amount or 0),
         "remaining_amount": float(row.remaining_amount or 0),
         "status": row.status,
-        "expiry_date": row.expiry_date.isoformat() if row.expiry_date else None,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "expiry_date": format_iso_utc(row.expiry_date),
+        "created_at": format_iso_utc(row.created_at),
         "created_by": row.created_by,
     }
 
@@ -128,7 +144,10 @@ def _serialize_refund(row: RefundPayment) -> dict[str, Any]:
     return {
         "id": row.id,
         "refund_number": row.refund_number,
+        "source": "case",
         "return_id": row.return_id,
+        "return_number": row.return_case.return_number if row.return_case else None,
+        "customer_name": row.customer.name if row.customer else None,
         "original_payment_id": row.original_payment_id,
         "customer_id": row.customer_id,
         "refund_amount": float(row.refund_amount or 0),
@@ -136,9 +155,9 @@ def _serialize_refund(row: RefundPayment) -> dict[str, Any]:
         "refund_status": row.refund_status,
         "approved_by": row.approved_by,
         "paid_by": row.paid_by,
-        "paid_at": row.paid_at.isoformat() if row.paid_at else None,
+        "paid_at": format_iso_utc(row.paid_at),
         "notes": row.notes,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": format_iso_utc(row.created_at),
     }
 
 
@@ -146,7 +165,11 @@ def _serialize_exchange(row: ExchangeRecord) -> dict[str, Any]:
     return {
         "id": row.id,
         "exchange_number": row.exchange_number,
+        "source": "case",
         "return_id": row.return_id,
+        "return_number": row.return_case.return_number if row.return_case else None,
+        "old_product_name": row.old_product.name if row.old_product else None,
+        "new_product_name": row.new_product.name if row.new_product else None,
         "old_invoice_item_id": row.old_invoice_item_id,
         "old_product_id": row.old_product_id,
         "new_product_id": row.new_product_id,
@@ -154,7 +177,7 @@ def _serialize_exchange(row: ExchangeRecord) -> dict[str, Any]:
         "price_difference": float(row.price_difference or 0),
         "balance_to_pay": float(row.balance_to_pay or 0),
         "balance_to_refund": float(row.balance_to_refund or 0),
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": format_iso_utc(row.created_at),
         "created_by": row.created_by,
     }
 
@@ -162,13 +185,16 @@ def _serialize_exchange(row: ExchangeRecord) -> dict[str, Any]:
 def _serialize_damaged(row: DamagedStockRecord) -> dict[str, Any]:
     return {
         "id": row.id,
+        "source": "case",
+        "return_number": row.return_item.return_case.return_number if row.return_item and row.return_item.return_case else None,
+        "product_name": row.product.name if row.product else None,
         "return_item_id": row.return_item_id,
         "product_id": row.product_id,
         "serial_id": row.serial_id,
         "quantity": int(row.quantity or 0),
         "damage_reason": row.damage_reason,
         "action": row.action,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": format_iso_utc(row.created_at),
         "created_by": row.created_by,
     }
 
@@ -234,21 +260,27 @@ def returns_report_refunds(
     query = _tenant_query(db.query(RefundPayment), RefundPayment, current_user)
     if method and not hasattr(method, 'default') and str(method).lower() != "all":
         query = query.filter(RefundPayment.refund_method == str(method).strip().lower())
-    if date_from and not hasattr(date_from, 'default'):
-        try:
-            query = query.filter(RefundPayment.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to and not hasattr(date_to, 'default'):
-        try:
-            query = query.filter(RefundPayment.created_at < datetime.fromisoformat(str(date_to)))
-        except Exception:
-            pass
+    first_day, last_day = _plain(date_from), _plain(date_to)
+    start, end = day_bounds(db, current_user.organization_id, first_day, last_day)
+    if start:
+        query = query.filter(RefundPayment.created_at >= start)
+    if end:
+        query = query.filter(RefundPayment.created_at < end)
     bounded_limit = int(limit) if (limit is not None and not hasattr(limit, 'default')) else 5000
     rows = query.order_by(RefundPayment.created_at.desc()).limit(bounded_limit).all()
+    refunds = [_serialize_refund(row) for row in rows]
+    wanted_method = (_plain(method) or "all").lower()
+    refunds += [
+        row
+        for row in map(serialize_till_refund, filter(is_till_refund, till_return_records(
+            db, current_user.organization_id, date_from=first_day, date_to=last_day, limit=bounded_limit,
+        )))
+        if wanted_method in {"all", row["refund_method"]}
+    ]
+    refunds.sort(key=lambda row: row["created_at"] or "", reverse=True)
     return {
-        "total_refunds": round(sum(float(row.refund_amount or 0) for row in rows if row.refund_status == "paid"), 2),
-        "rows": [_serialize_refund(row) for row in rows],
+        "total_refunds": round(sum(row["refund_amount"] for row in refunds if row["refund_status"] == "paid"), 2),
+        "rows": refunds[:bounded_limit],
     }
 
 
@@ -261,23 +293,24 @@ def returns_report_exchanges(
     current_user=Depends(get_current_user),
 ):
     query = _tenant_query(db.query(ExchangeRecord), ExchangeRecord, current_user)
-    if date_from and not hasattr(date_from, 'default'):
-        try:
-            query = query.filter(ExchangeRecord.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to and not hasattr(date_to, 'default'):
-        try:
-            query = query.filter(ExchangeRecord.created_at < datetime.fromisoformat(str(date_to)))
-        except Exception:
-            pass
+    first_day, last_day = _plain(date_from), _plain(date_to)
+    start, end = day_bounds(db, current_user.organization_id, first_day, last_day)
+    if start:
+        query = query.filter(ExchangeRecord.created_at >= start)
+    if end:
+        query = query.filter(ExchangeRecord.created_at < end)
     bounded_limit = int(limit) if (limit is not None and not hasattr(limit, 'default')) else 5000
     rows = query.order_by(ExchangeRecord.created_at.desc()).limit(bounded_limit).all()
+    exchanges = [_serialize_exchange(row) for row in rows]
+    exchanges += till_exchanges(
+        db, current_user.organization_id, date_from=first_day, date_to=last_day, limit=bounded_limit
+    )
+    exchanges.sort(key=lambda row: row["created_at"] or "", reverse=True)
     return {
-        "exchange_count": len(rows),
-        "balance_to_pay_total": round(sum(float(row.balance_to_pay or 0) for row in rows), 2),
-        "balance_to_refund_total": round(sum(float(row.balance_to_refund or 0) for row in rows), 2),
-        "rows": [_serialize_exchange(row) for row in rows],
+        "exchange_count": len(exchanges),
+        "balance_to_pay_total": round(sum(row["balance_to_pay"] for row in exchanges), 2),
+        "balance_to_refund_total": round(sum(row["balance_to_refund"] for row in exchanges), 2),
+        "rows": exchanges[:bounded_limit],
     }
 
 
@@ -295,22 +328,23 @@ def returns_report_damaged_stock(
         .join(ReturnCase, ReturnCase.id == ReturnItem.return_id)
     )
     query = _tenant_query(query, ReturnCase, current_user)
-    if date_from and not hasattr(date_from, 'default'):
-        try:
-            query = query.filter(DamagedStockRecord.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to and not hasattr(date_to, 'default'):
-        try:
-            query = query.filter(DamagedStockRecord.created_at < datetime.fromisoformat(str(date_to)))
-        except Exception:
-            pass
+    first_day, last_day = _plain(date_from), _plain(date_to)
+    start, end = day_bounds(db, current_user.organization_id, first_day, last_day)
+    if start:
+        query = query.filter(DamagedStockRecord.created_at >= start)
+    if end:
+        query = query.filter(DamagedStockRecord.created_at < end)
     bounded_limit = int(limit) if (limit is not None and not hasattr(limit, 'default')) else 5000
     rows = query.order_by(DamagedStockRecord.created_at.desc()).limit(bounded_limit).all()
+    damaged = [_serialize_damaged(row) for row in rows]
+    damaged += till_damaged_stock(
+        db, current_user.organization_id, date_from=first_day, date_to=last_day, limit=bounded_limit
+    )
+    damaged.sort(key=lambda row: row["created_at"] or "", reverse=True)
     return {
-        "damaged_count": len(rows),
-        "loss_quantity": int(sum(int(row.quantity or 0) for row in rows)),
-        "rows": [_serialize_damaged(row) for row in rows],
+        "damaged_count": len(damaged),
+        "loss_quantity": sum(row["quantity"] for row in damaged),
+        "rows": damaged[:bounded_limit],
     }
 
 
@@ -379,7 +413,23 @@ def list_returns(
         limit=_clean_i(limit) or 500,
         organization_id=current_user.organization_id,
     )
-    return [serialize_return_case(db, row, include_items=False) for row in rows]
+    cases = [{**serialize_return_case(db, row, include_items=False), "source": "case"} for row in rows]
+    if _clean_s(inspection_status) or _clean_s(refund_status):
+        return cases
+    till = till_return_records(
+        db,
+        current_user.organization_id,
+        q=_clean_s(q),
+        return_type=_clean_s(return_type),
+        decision_status=_clean_s(decision_status),
+        customer_id=_clean_i(customer_id),
+        date_from=_clean_s(date_from),
+        date_to=_clean_s(date_to),
+        limit=_clean_i(limit) or 500,
+    )
+    merged = cases + [serialize_till_return(row) for row in till]
+    merged.sort(key=lambda row: row["created_at"] or "", reverse=True)
+    return merged[: _clean_i(limit) or 500]
 
 
 @router.post("/returns", dependencies=[Depends(require_permission("returns.create"))])
@@ -467,11 +517,14 @@ def get_return(
 @router.get("/returns/{id}/receipt/html", dependencies=[Depends(require_permission("returns.print"))], response_class=HTMLResponse)
 def print_return_receipt(
     id: int,
+    request: Request,
     paper: str = Query(default="thermal_80"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    row = get_return_case_or_404(db, id, current_user.organization_id)
+    row = scope_query(db.query(ReturnCase), ReturnCase, request, branch_scoped=True).filter(ReturnCase.id == id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Return record not found")
     payload = serialize_return_case(db, row, include_items=True)
     store = get_store_profile_print_data(db)
     return HTMLResponse(render_return_receipt_html(payload, store, thermal=str(paper).lower() != "a4"))
@@ -774,6 +827,37 @@ def create_store_credit_for_return(
     return _serialize_store_credit(credit)
 
 
+@router.get("/store-credits", dependencies=[Depends(require_permission("returns.view"))])
+def list_store_credits(
+    q: str | None = Query(default=None, max_length=100),
+    open_only: bool = Query(default=False),
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    query = _tenant_query(db.query(StoreCredit), StoreCredit, current_user)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        query = query.join(Customer, Customer.id == StoreCredit.customer_id).filter(
+            or_(Customer.name.ilike(like), Customer.phone.ilike(like), StoreCredit.credit_number.ilike(like))
+        )
+    now = utcnow()
+    if open_only:
+        query = query.filter(
+            StoreCredit.status == "active",
+            StoreCredit.remaining_amount > 0,
+            or_(StoreCredit.expiry_date.is_(None), StoreCredit.expiry_date >= now),
+        )
+    rows = query.order_by(StoreCredit.created_at.desc()).limit(int(limit)).all()
+    return [
+        {
+            **_serialize_store_credit(row),
+            "status": "expired" if row.status == "active" and row.expiry_date and row.expiry_date < now else row.status,
+        }
+        for row in rows
+    ]
+
+
 @router.get("/store-credits/customer/{customer_id}", dependencies=[Depends(require_permission("returns.view"))])
 def list_store_credits_by_customer(
     customer_id: int,
@@ -831,18 +915,25 @@ def list_damaged_stock(
         query = query.filter(DamagedStockRecord.product_id == int(product_id))
     if action and action.lower() != "all":
         query = query.filter(DamagedStockRecord.action == str(action).strip().lower())
-    if date_from:
-        try:
-            query = query.filter(DamagedStockRecord.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to:
-        try:
-            query = query.filter(DamagedStockRecord.created_at < datetime.fromisoformat(str(date_to)))
-        except Exception:
-            pass
+    first_day, last_day = _plain(date_from), _plain(date_to)
+    start, end = day_bounds(db, current_user.organization_id, first_day, last_day)
+    if start:
+        query = query.filter(DamagedStockRecord.created_at >= start)
+    if end:
+        query = query.filter(DamagedStockRecord.created_at < end)
     rows = query.order_by(DamagedStockRecord.created_at.desc()).limit(int(limit)).all()
-    return [_serialize_damaged(row) for row in rows]
+    damaged = [_serialize_damaged(row) for row in rows]
+    if (_plain(action) or "all").lower() in {"all", "hold"}:
+        damaged += till_damaged_stock(
+            db,
+            current_user.organization_id,
+            product_id=product_id,
+            date_from=first_day,
+            date_to=last_day,
+            limit=int(limit),
+        )
+        damaged.sort(key=lambda row: row["created_at"] or "", reverse=True)
+    return damaged[: int(limit)]
 
 
 @router.patch("/damaged-stock/{id}/action", dependencies=[Depends(require_permission("returns.approve"))])

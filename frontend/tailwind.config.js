@@ -4,6 +4,15 @@ export default {
   theme: {
     extend: {
       colors: {
+        // The store palette. Existing slate and indigo classes pick these up.
+        slate: {
+          50: '#f8f8fb', 100: '#f1f1f7', 200: '#e2e3ec', 300: '#c9cbd9', 400: '#a0a3c0', 500: '#676b86',
+          600: '#565b73', 700: '#3f4265', 800: '#24264a', 900: '#1b1c38', 950: '#12132a',
+        },
+        indigo: {
+          50: '#f4f3fd', 100: '#eeedfb', 200: '#d6d3f7', 300: '#b7b3fb', 400: '#8f8af5', 500: '#5b52dd',
+          600: '#4338ca', 700: '#372daf', 800: '#2f2796', 900: '#28236f', 950: '#1c1d3f',
+        },
         glass: 'rgba(255,255,255,0.08)',
         brand: {
           DEFAULT: 'var(--brand-primary)',
@@ -31,6 +40,7 @@ export default {
             DEFAULT: 'var(--border-default)',
             subtle: 'var(--border-subtle)',
             strong: 'var(--border-strong)',
+            interactive: 'var(--border-interactive)',
             focus: 'var(--border-focus)',
           },
         },

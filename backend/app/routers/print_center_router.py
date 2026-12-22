@@ -1,14 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_permission
 from app.database import get_db
-from app.models import Customer, InvoicePayment, RepairPartUsage, RepairTicket, Sale, WarrantyRecord
+from app.core.tenant_guard import scope_query
+from app.models import Return as ReturnCase, Customer, InvoicePayment, RepairPartUsage, RepairTicket, Sale, WarrantyRecord
 from app.routers.advance_router import get_advance_payment_receipt
-from app.routers.invoices_router import _invoice_detail, _tenant_query
+from app.routers.invoices_router import _invoice_detail, archived_invoice_html
 from app.routers.labels_router import print_label_document
-from app.routers.returns_router import get_return_case_or_404, serialize_return_case
+from app.routers.returns_router import serialize_return_case
 from app.routers.warranty_router import _serialize_record
 from app.services.print_rendering_service import (
     get_store_profile_print_data,
@@ -32,56 +33,56 @@ DOCUMENTS = {
         "permissions": ["pos.print", "pos.reprint"],
         "reference_label": "Invoice ID",
         "requires_reference": False,
-        "papers": ["thermal_80"],
+        "papers": ["thermal_80", "thermal_58"],
     },
     "invoice": {
         "label": "Invoice",
         "permissions": ["pos.print", "pos.reprint"],
         "reference_label": "Invoice ID",
         "requires_reference": False,
-        "papers": ["a4", "thermal_80"],
+        "papers": ["a4", "thermal_80", "thermal_58"],
     },
     "return_receipt": {
         "label": "Return Receipt",
         "permissions": ["returns.print"],
         "reference_label": "Return ID",
         "requires_reference": True,
-        "papers": ["thermal_80", "a4"],
+        "papers": ["thermal_80", "thermal_58", "a4"],
     },
     "refund_receipt": {
         "label": "Refund Receipt",
         "permissions": ["returns.print"],
         "reference_label": "Return ID",
         "requires_reference": True,
-        "papers": ["thermal_80", "a4"],
+        "papers": ["thermal_80", "thermal_58", "a4"],
     },
     "exchange_receipt": {
         "label": "Exchange Receipt",
         "permissions": ["returns.print"],
         "reference_label": "Return ID",
         "requires_reference": True,
-        "papers": ["thermal_80", "a4"],
+        "papers": ["thermal_80", "thermal_58", "a4"],
     },
     "advance_receipt": {
         "label": "Advance Payment Receipt",
         "permissions": ["advance.view", "pos.print"],
         "reference_label": "Advance ID",
         "requires_reference": True,
-        "papers": ["thermal_80", "a4"],
+        "papers": ["thermal_80", "thermal_58", "a4"],
     },
     "repair_job_card": {
         "label": "Repair Job Card",
         "permissions": ["repairs.print_job_card"],
         "reference_label": "Repair ID",
         "requires_reference": True,
-        "papers": ["a4", "thermal_80"],
+        "papers": ["a4", "thermal_80", "thermal_58"],
     },
     "repair_delivery_receipt": {
         "label": "Repair Delivery Receipt",
         "permissions": ["repairs.print_job_card", "repairs.print"],
         "reference_label": "Repair ID",
         "requires_reference": True,
-        "papers": ["a4", "thermal_80"],
+        "papers": ["a4", "thermal_80", "thermal_58"],
     },
     "warranty_certificate": {
         "label": "Warranty Certificate",
@@ -109,7 +110,7 @@ DOCUMENTS = {
         "permissions": ["pos.print", "pos.reprint"],
         "reference_label": "Payment ID",
         "requires_reference": True,
-        "papers": ["thermal_80", "a4"],
+        "papers": ["thermal_80", "thermal_58", "a4"],
     },
 }
 
@@ -190,7 +191,7 @@ def _payment_payload(db: Session, row: InvoicePayment) -> dict:
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "notes": row.notes,
         "paid_total": to_float(sale.amount_paid) if sale else 0,
-        "balance_due": to_float(sale.balance_due) if sale else 0,
+        "balance_due": row.balance_after,
     }
 
 
@@ -214,10 +215,12 @@ def list_print_center_documents(db: Session = Depends(get_db), user=Depends(get_
 
 @router.get("/render", response_class=HTMLResponse, dependencies=[Depends(require_permission("dashboard.view"))])
 def render_print_center_document(
+    request: Request,
     document_type: str = Query(...),
     reference: str | None = Query(default=None),
     paper: str = Query(default="thermal_80"),
     limit: int = Query(default=32, ge=1, le=100),
+    template: str | None = None,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -229,6 +232,25 @@ def render_print_center_document(
     token = _require_reference(doc, reference)
     store = get_store_profile_print_data(db)
     thermal = str(paper).lower() != "a4"
+    if not template:
+        defaults = (store.get("invoice_receipt_design") or {}).get("default_templates_by_paper")
+        template = defaults.get(paper) if isinstance(defaults, dict) else None
+
+    def render_html(html: str) -> HTMLResponse:
+        if paper == "thermal_58" and doc_key != "warranty_certificate":
+            narrow_layout = """
+<style>
+@page { size: 58mm 200mm; margin: 0; }
+body { box-sizing: border-box; width: 58mm; margin: 0 auto; padding: 0; }
+.wrap, .invoice-container { box-sizing: border-box; width: 100%; max-width: 58mm; padding: 3mm; border: 0; }
+table { table-layout: fixed; }
+th, td { overflow-wrap: anywhere; padding: 2px; }
+img { max-width: 100%; }
+.totals-box { width: 100%; }
+</style>"""
+            html = html.replace("</head>", narrow_layout + "</head>", 1)
+        return HTMLResponse(html)
+
     is_demo_mode = not token  # If no reference provided, use demo mode
 
     # Demo mode: generate sample data
@@ -239,67 +261,76 @@ def render_print_center_document(
             raise HTTPException(status_code=400, detail=f"Demo mode not supported for document type: {document_type}")
 
         if doc_key in {"invoice", "sales_receipt"}:
-            return HTMLResponse(render_invoice_html_from_store(sample_data, store, thermal=(doc_key == "sales_receipt" or thermal), preview=True))
+            return render_html(render_invoice_html_from_store(sample_data, store, thermal=(doc_key == "sales_receipt" or thermal), template=template, preview=True))
         if doc_key in {"return_receipt", "refund_receipt", "exchange_receipt"}:
-            return HTMLResponse(render_return_receipt_html(sample_data, store, thermal=thermal))
+            return render_html(render_return_receipt_html(sample_data, store, thermal=thermal))
         if doc_key == "advance_receipt":
-            return HTMLResponse(render_advance_receipt_html(sample_data, store, thermal=thermal))
+            return render_html(render_advance_receipt_html(sample_data, store, thermal=thermal))
         if doc_key in {"repair_job_card", "repair_delivery_receipt"}:
             repair_parts = sample_data.pop("parts_used", [])
             title = "Repair Delivery Receipt" if doc_key == "repair_delivery_receipt" else "Repair Job Card"
-            return HTMLResponse(render_repair_document_html(sample_data, repair_parts, store, thermal=thermal, title=title))
+            return render_html(render_repair_document_html(sample_data, repair_parts, store, thermal=thermal, title=title))
         if doc_key == "warranty_certificate":
-            return HTMLResponse(render_warranty_certificate_html(sample_data, store))
+            return render_html(render_warranty_certificate_html(sample_data, store))
         if doc_key == "payment_receipt":
-            return HTMLResponse(render_payment_receipt_html(sample_data, store, thermal=thermal))
+            return render_html(render_payment_receipt_html(sample_data, store, thermal=thermal))
         if doc_key in {"barcode_sheet", "product_label"}:
-            return print_label_document(document_type=doc_key, reference=None, paper=paper, limit=limit, db=db, _=user)
+            return print_label_document(request=request, document_type=doc_key, reference=None, paper=paper, limit=limit, db=db, _=user)
         raise HTTPException(status_code=400, detail=f"Unsupported document type: {document_type}")
 
     # Real mode: load actual data from database
     if doc_key in {"invoice", "sales_receipt"}:
         sale = None
         if token.isdigit():
-            sale = _tenant_query(db.query(Sale), Sale, user).filter(Sale.id == int(token)).first()
+            sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(Sale.id == int(token)).first()
         if not sale:
-            sale = _tenant_query(db.query(Sale), Sale, user).filter(Sale.invoice_no == token).first()
+            sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(Sale.invoice_no == token).first()
         if not sale:
             raise HTTPException(status_code=404, detail="Invoice not found")
+        issued_format = "thermal_80" if doc_key == "sales_receipt" and paper == "a4" else paper
+        original = archived_invoice_html(sale, issued_format)
+        if original:
+            return render_html(original)
         invoice = _invoice_detail(db, sale)
-        return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=(doc_key == "sales_receipt" or thermal), preview=False))
+        return render_html(render_invoice_html_from_store(invoice, store, thermal=(doc_key == "sales_receipt" or thermal), template=template, preview=False))
 
     if doc_key in {"return_receipt", "refund_receipt", "exchange_receipt"}:
-        row = get_return_case_or_404(db, _numeric_reference(token, "Return ID"))
-        return HTMLResponse(render_return_receipt_html(serialize_return_case(db, row, include_items=True), store, thermal=thermal))
+        row = scope_query(db.query(ReturnCase), ReturnCase, request, branch_scoped=True).filter(
+            ReturnCase.id == _numeric_reference(token, "Return ID"),
+        ).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Return record not found")
+        return render_html(render_return_receipt_html(serialize_return_case(db, row, include_items=True), store, thermal=thermal))
 
     if doc_key == "advance_receipt":
-        receipt = get_advance_payment_receipt(advance_id=_numeric_reference(token, "Advance ID"), db=db, _=user)
-        return HTMLResponse(render_advance_receipt_html(receipt, store, thermal=thermal))
+        advance_id = _numeric_reference(token, "Advance ID")
+        receipt = get_advance_payment_receipt(advance_id=advance_id, request=request, db=db, _=user)
+        return render_html(render_advance_receipt_html(receipt, store, thermal=thermal))
 
     if doc_key in {"repair_job_card", "repair_delivery_receipt"}:
         repair = None
         if token.isdigit():
-            repair = db.query(RepairTicket).options(joinedload(RepairTicket.customer)).filter(RepairTicket.id == int(token)).first()
+            repair = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).options(joinedload(RepairTicket.customer)).filter(RepairTicket.id == int(token)).first()
         if not repair:
-            repair = db.query(RepairTicket).options(joinedload(RepairTicket.customer)).filter(RepairTicket.ticket_no == token).first()
+            repair = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).options(joinedload(RepairTicket.customer)).filter(RepairTicket.ticket_no == token).first()
         if not repair:
             raise HTTPException(status_code=404, detail="Repair ticket not found")
         title = "Repair Delivery Receipt" if doc_key == "repair_delivery_receipt" else "Repair Job Card"
-        return HTMLResponse(render_repair_document_html(_serialize_repair(repair), _repair_parts(db, repair.id), store, thermal=thermal, title=title))
+        return render_html(render_repair_document_html(_serialize_repair(repair), _repair_parts(db, repair.id), store, thermal=thermal, title=title))
 
     if doc_key == "warranty_certificate":
-        row = db.query(WarrantyRecord).filter(WarrantyRecord.id == _numeric_reference(token, "Warranty Record ID")).first()
+        row = scope_query(db.query(WarrantyRecord), WarrantyRecord, request, branch_scoped=True).filter(WarrantyRecord.id == _numeric_reference(token, "Warranty Record ID")).first()
         if not row:
             raise HTTPException(status_code=404, detail="Warranty record not found")
-        return HTMLResponse(render_warranty_certificate_html(_serialize_record(row), store))
+        return render_html(render_warranty_certificate_html(_serialize_record(row), store))
 
     if doc_key == "payment_receipt":
-        row = db.query(InvoicePayment).filter(InvoicePayment.id == _numeric_reference(token, "Payment ID")).first()
+        row = scope_query(db.query(InvoicePayment).join(Sale, Sale.id == InvoicePayment.invoice_id), Sale, request, branch_scoped=True).filter(InvoicePayment.id == _numeric_reference(token, "Payment ID")).first()
         if not row:
             raise HTTPException(status_code=404, detail="Payment not found")
-        return HTMLResponse(render_payment_receipt_html(_payment_payload(db, row), store, thermal=thermal))
+        return render_html(render_payment_receipt_html(_payment_payload(db, row), store, thermal=thermal))
 
     if doc_key in {"barcode_sheet", "product_label"}:
-        return print_label_document(document_type=doc_key, reference=token or None, paper=paper, limit=limit, db=db, _=user)
+        return print_label_document(request=request, document_type=doc_key, reference=token or None, paper=paper, limit=limit, db=db, _=user)
 
     raise HTTPException(status_code=400, detail=f"Unsupported document type: {document_type}")

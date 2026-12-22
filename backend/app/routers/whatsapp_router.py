@@ -1,7 +1,7 @@
 """
 whatsapp_router.py
 ==================
-I Store ERP — Enterprise WhatsApp Hub & Automation Router (FastAPI).
+E Store ERP — Enterprise WhatsApp Hub & Automation Router (FastAPI).
 
 Endpoints:
   GET  /api/whatsapp/overview
@@ -23,6 +23,7 @@ Endpoints:
 """
 
 import json
+import logging
 import uuid
 import httpx
 from datetime import datetime, timedelta, date
@@ -54,6 +55,7 @@ from app.models import (
     AIOptOut,
     AICSATResponse
 )
+from app.services.shop_details import fill_shop_text, missing_bank_details
 from app.utils.time import format_iso_utc
 from app.utils.whatsapp_helper import (
     DEFAULT_TEMPLATES,
@@ -67,6 +69,8 @@ from app.utils.whatsapp_helper import (
     PipelineTracer,
     dispatch_whatsapp_event,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
 
@@ -88,6 +92,11 @@ class DirectMessageRequest(BaseModel):
     repair_no: Optional[str] = None
     category: Optional[str] = "manual"
     media_url: Optional[str] = None
+
+
+class InvoiceDeliveryRequest(BaseModel):
+    phone: str
+    request_key: str
 
 
 class WebhookAckPayload(BaseModel):
@@ -173,12 +182,25 @@ DEFAULT_AUTOMATION_RULES = [
 ]
 
 DEFAULT_QUICK_REPLIES = [
-    {"shortcut": "/bank", "title": "Bank Account Details", "category": "payments", "content": "🏦 *Bank Transfer Details*\nBank: Commercial Bank PLC\nAccount Name: I-Store Lanka (Pvt) Ltd\nAccount No: 100029384812\nBranch: Colombo 03\n\n_Please send the transfer slip once completed._"},
-    {"shortcut": "/hours", "title": "Store Opening Hours", "category": "general", "content": "⏰ *Store Opening Hours*\n• Monday – Saturday: 9:00 AM – 8:00 PM\n• Sunday: 9:30 AM – 6:00 PM\n• Poya Days & Public Holidays: Open (Special Hours)"},
-    {"shortcut": "/locate", "title": "Store Location & Map", "category": "general", "content": "📍 *Visit Our Store*\nAddress: No. 128, Galle Road, Colombo 03, Sri Lanka.\nGoogle Maps: https://maps.google.com/?q=I-Store+Colombo\nHotline: +94 77 123 4567"},
+    {"shortcut": "/bank", "title": "Bank Account Details", "category": "payments", "content": "🏦 *Bank Transfer Details*\nBank: {{bank_name}}\nAccount Name: {{bank_account_name}}\nAccount No: {{bank_account_number}}\nBranch: {{bank_branch}}\n\n_Please send the transfer slip once completed._"},
+    {"shortcut": "/hours", "title": "Store Opening Hours", "category": "general", "content": "⏰ *Store Opening Hours*\n{{store_hours}}\n\nHotline: {{store_phone}}"},
+    {"shortcut": "/locate", "title": "Store Location & Map", "category": "general", "content": "📍 *Visit Our Store*\nAddress: {{store_address}}\nGoogle Maps: {{store_map}}\nHotline: {{store_phone}}"},
     {"shortcut": "/warranty", "title": "Warranty Policy Terms", "category": "support", "content": "🛡️ *Warranty Policy Summary*\n• Hardware parts: 6 Months to 1 Year manufacturer warranty\n• Repair service: 30 Days service warranty on replaced components\n• Physical, liquid, or burn damage is not covered under warranty terms."},
-    {"shortcut": "/thanks", "title": "Thank You Closing", "category": "support", "content": "🌟 Thank you for reaching out to *I-Store Digital Care*! If you need any further assistance, feel free to text us here. Have a great day!"},
+    {"shortcut": "/thanks", "title": "Thank You Closing", "category": "support", "content": "🌟 Thank you for reaching out to *{{store_name}}*! If you need any further assistance, feel free to text us here. Have a great day!"},
 ]
+
+
+# What older versions saved, with example details that belong to no shop. A reply still equal to one of these was never
+# edited, so it is replaced with the default above, which reads the shop's own details from Settings.
+OLD_QUICK_REPLIES = {
+    "/bank": (
+        "🏦 *Bank Transfer Details*\nBank: Commercial Bank PLC\nAccount Name: E Store Lanka (Pvt) Ltd\nAccount No: 100029384812\nBranch: Colombo 03\n\n_Please send the transfer slip once completed._",
+        "🏦 *Bank Transfer Details*\nBank: Commercial Bank PLC\nAccount Name: I-Store Lanka (Pvt) Ltd\nAccount No: 100029384812\nBranch: Colombo 03\n\n_Please send the transfer slip once completed._",
+    ),
+    "/hours": ("⏰ *Store Opening Hours*\n• Monday – Saturday: 9:00 AM – 8:00 PM\n• Sunday: 9:30 AM – 6:00 PM\n• Poya Days & Public Holidays: Open (Special Hours)",),
+    "/locate": ("📍 *Visit Our Store*\nAddress: No. 128, Galle Road, Colombo 03, Sri Lanka.\nGoogle Maps: https://maps.google.com/?q=E Store+Colombo\nHotline: +94 77 123 4567",),
+    "/thanks": ("🌟 Thank you for reaching out to *E Store Digital Care*! If you need any further assistance, feel free to text us here. Have a great day!",),
+}
 
 
 def _seed_automation_and_quick_replies(db: Session):
@@ -199,7 +221,7 @@ def _seed_automation_and_quick_replies(db: Session):
     # 2. Quick replies
     existing_qr = {qr.shortcut: qr for qr in db.query(WhatsAppQuickReply).all()}
     for qr in DEFAULT_QUICK_REPLIES:
-        if qr["shortcut"] not in existing_qr:
+        if not existing_qr:  # only the first time, so a reply the shop deleted stays deleted
             db.add(WhatsAppQuickReply(
                 id=str(uuid.uuid4()),
                 shortcut=qr["shortcut"],
@@ -207,7 +229,9 @@ def _seed_automation_and_quick_replies(db: Session):
                 content=qr["content"],
                 category=qr["category"]
             ))
-    
+        elif qr["shortcut"] in existing_qr and existing_qr[qr["shortcut"]].content in OLD_QUICK_REPLIES.get(qr["shortcut"], ()):
+            existing_qr[qr["shortcut"]].content = qr["content"]
+
     db.commit()
 
 
@@ -607,6 +631,7 @@ def get_templates(
             "category": tmpl.category or meta.get("category", "sales"),
             "name": tmpl.name or meta.get("name", tmpl.event_type),
             "template_body": tmpl.template_body,
+            "default_body": DEFAULT_TEMPLATES.get(tmpl.event_type),
             "is_active": tmpl.is_active,
             "variables": meta.get("variables", []),
             "description": meta.get("description", ""),
@@ -662,12 +687,16 @@ def get_logs(
     event_type: Optional[str] = Query(None),
     category: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    today: bool = Query(False),
     limit: int = Query(50, le=200),
     offset: int = Query(0),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
     query = db.query(WhatsAppMessageLog)
+    if today:
+        start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        query = query.filter(WhatsAppMessageLog.created_at >= start)
     if status and status.upper() != "ALL":
         query = query.filter(WhatsAppMessageLog.status == status.upper())
     if event_type and event_type.lower() != "all":
@@ -732,6 +761,9 @@ async def retry_failed_log(
     if not log:
         raise HTTPException(status_code=404, detail="Log entry not found.")
 
+    if log.event_type == "portal_receipt_resend":
+        raise HTTPException(409, "Use the invoice's secure receipt delivery history to review or retry this send.")
+
     log.retry_count = (log.retry_count or 0) + 1
     log.pipeline_trace = PipelineTracer.append_step(
         log.pipeline_trace, "MANUAL_RETRY_INITIATED", "OK", f"Retry #{log.retry_count} triggered by user"
@@ -775,16 +807,72 @@ async def send_direct_message(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
+    return await _dispatch_direct_message(payload, db, current_user)
+
+
+@router.post("/invoices/{invoice_id}/send", dependencies=[
+    Depends(require_permission("notifications.create")), Depends(require_permission("pos.view")),
+])
+async def send_invoice_receipt(
+    invoice_id: int, payload: InvoiceDeliveryRequest, request: Request,
+    db: Session = Depends(get_db), current_user=Depends(get_current_user),
+):
+    from app.core.tenant_guard import scope_query
+    from app.models import Sale
+    from app.routers.invoices_router import _invoice_label
+    from app.services.cloudflare_portal_sync import printable_portal_url
+
+    sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(
+        Sale.id == invoice_id, Sale.is_deleted.is_(False),
+    ).first()
+    if not sale or sale.is_voided or sale.is_return or sale.invoice_status == "draft":
+        raise HTTPException(status_code=404, detail="Issued invoice not found")
+    customer = scope_query(db.query(Customer), Customer, request).filter(
+        Customer.id == sale.customer_id, Customer.is_deleted.is_(False),
+    ).first()
+    phone = normalize_sri_lankan_phone(payload.phone)
+    customer_phones = {
+        normalize_sri_lankan_phone(value)
+        for value in (customer.phone, customer.whatsapp_number) if value
+    } if customer else set()
+    if not phone or phone not in customer_phones:
+        raise HTTPException(status_code=422, detail="Use a phone number saved on the invoice customer.")
+    if not payload.request_key.strip() or len(payload.request_key) > 64:
+        raise HTTPException(status_code=400, detail="Invalid delivery request key")
+    log_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"invoice-delivery:{sale.id}:{payload.request_key}"))
+    invoice_no = _invoice_label(sale)
+    message = f"Receipt {invoice_no}\nTotal: LKR {float(sale.total or 0):,.2f}"
+    link = printable_portal_url(db, sale)
+    if link:
+        message += f"\nView your receipt: {link}"
+    return await _dispatch_direct_message(DirectMessageRequest(
+        phone=phone, message=message, customer_id=customer.id,
+        invoice_no=invoice_no, category="invoice",
+    ), db, current_user, log_id=log_id)
+
+
+async def _dispatch_direct_message(payload, db, current_user, *, log_id=None):
     """Sends a direct manual message with pipeline tracing and E.164 normalization."""
     clean_phone = normalize_sri_lankan_phone(payload.phone)
     if not clean_phone:
         raise HTTPException(status_code=400, detail=f"Invalid phone number: '{payload.phone}'")
 
+    def replay(existing):
+        if existing.phone_number != clean_phone:
+            raise HTTPException(status_code=409, detail="Delivery request key already used")
+        if existing.status == "FAILED":
+            raise HTTPException(status_code=409, detail="Previous delivery failed. Check delivery history before sending again.")
+        return {"ok": bool(existing.message_id), "status": existing.status, "message_id": existing.message_id}
+
+    if log_id:
+        existing = db.get(WhatsAppMessageLog, log_id)
+        if existing:
+            return replay(existing)
     trace = PipelineTracer.create_trace("MANUAL_SEND_REQUESTED", f"Direct message to {clean_phone}")
     trace_json = json.dumps(trace)
 
     log_entry = WhatsAppMessageLog(
-        id=str(uuid.uuid4()),
+        id=log_id or str(uuid.uuid4()),
         customer_id=payload.customer_id,
         user_id=current_user.id if hasattr(current_user, "id") else None,
         phone_number=clean_phone,
@@ -799,7 +887,15 @@ async def send_direct_message(
         pipeline_trace=trace_json
     )
     db.add(log_entry)
-    db.commit()
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.get(WhatsAppMessageLog, log_id) if log_id else None
+        if existing:
+            return replay(existing)
+        raise
 
     if payload.media_url:
         res = await whatsapp_provider.send_media(clean_phone, payload.media_url, caption=payload.message, filename="official_receipt_qr.png")
@@ -843,33 +939,27 @@ async def send_direct_message(
 
 @router.post("/send-daily-summary", dependencies=[Depends(require_permission("notifications.create"))])
 async def send_daily_summary(
+    request: Request,
     phone: Optional[str] = Query(default=None, description="Optional target phone; defaults to store owner phone"),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
     """Generates today's Z-Report and dispatches it directly to the store owner via WhatsApp."""
-    from app.services.daily_summary_service import get_daily_business_metrics, format_daily_summary_whatsapp_message
+    from app.services.daily_summary_service import get_daily_business_metrics, format_daily_summary_whatsapp_message, owner_phone
     from app.utils.whatsapp_helper import resolve_store_variables, normalize_sri_lankan_phone
 
     store_info = resolve_store_variables(db)
-    store_name = store_info.get("store_name", "I-Store")
+    store_name = store_info.get("store_name", "E Store")
 
-    target_phone = phone
+    target_phone = phone or owner_phone(db, request)
     if not target_phone:
-        # Check Owner's phone from User table or SecuritySetting
-        owner_user = db.query(User).filter(User.role.in_(["Owner", "owner", "Admin", "admin"])).first()
-        if owner_user and hasattr(owner_user, "phone") and owner_user.phone:
-            target_phone = owner_user.phone
-        elif store_info.get("store_phone"):
-            target_phone = store_info.get("store_phone")
-        else:
-            target_phone = "0764158980"
+        raise HTTPException(status_code=400, detail="Add the owner's phone number to their user account, or the store phone in Settings.")
 
     clean_phone = normalize_sri_lankan_phone(target_phone)
     if not clean_phone:
-        raise HTTPException(status_code=400, detail=f"No valid owner phone number configured ({target_phone}).")
+        raise HTTPException(status_code=400, detail=f"This phone number is not valid: {target_phone}.")
 
-    metrics = get_daily_business_metrics(db)
+    metrics = get_daily_business_metrics(db, request)
     msg_body = format_daily_summary_whatsapp_message(metrics, store_name=store_name)
 
     log_entry = WhatsAppMessageLog(
@@ -1017,13 +1107,17 @@ async def get_quick_replies(
     """Retrieves all canned response snippets for live chat."""
     _seed_automation_and_quick_replies(db)
     items = db.query(WhatsAppQuickReply).order_by(desc(WhatsAppQuickReply.usage_count), WhatsAppQuickReply.shortcut).all()
+    shop = resolve_store_variables(db)
     return {
+        "shop": shop,
         "quick_replies": [
             {
                 "id": q.id,
                 "shortcut": q.shortcut,
                 "title": q.title,
                 "content": q.content,
+                "text": fill_shop_text(q.content, shop),
+                "missing": missing_bank_details(q.content, shop),
                 "category": q.category,
                 "usage_count": q.usage_count,
                 "updated_at": format_iso_utc(q.updated_at)
@@ -1207,18 +1301,12 @@ async def get_away_settings(
     current_user=Depends(get_current_user)
 ):
     """Retrieves after-hours auto-responder configurations."""
+    from app.services.whatsapp_bot_service import away_text
+
     settings = {s.key: s.value for s in db.query(SecuritySetting).all()}
-    default_text = (
-        "🌙 *Hello {{customer_name}}!*\n"
-        "Thank you for contacting *{{store_name}}*.\n\n"
-        "Our store is currently closed. Our business hours are:\n"
-        "⏰ *Mon – Sun: 9:00 AM – 8:00 PM*\n\n"
-        "Your message has been received and our team will get back to you as soon as we open!\n\n"
-        "📞 Hotline: {{store_phone}}"
-    )
     return {
         "enabled": settings.get("whatsapp_away_enabled") == "true",
-        "text": settings.get("whatsapp_away_text") or default_text,
+        "text": away_text(settings.get("whatsapp_away_text")),
         "start_time": settings.get("whatsapp_away_start_time", "09:00"),
         "end_time": settings.get("whatsapp_away_end_time", "20:00"),
         "active_days": settings.get("whatsapp_away_days", "0,1,2,3,4,5,6")

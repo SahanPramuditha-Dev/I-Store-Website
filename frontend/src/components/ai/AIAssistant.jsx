@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   Sparkles,
@@ -657,20 +658,27 @@ export default function AIAssistant() {
 
   return (
     <>
-      {/* Floating Toggle Button */}
+      {/* Opens from the top bar, so it never covers a total or a button on the page */}
       <button
-        className={`ai-assistant-toggle-btn ${isOpen ? "active" : ""}`}
+        type="button"
+        className={`dashboard-icon-btn ai-assistant-toggle-btn ${isOpen ? "active" : ""}`}
         onClick={() => setIsOpen(!isOpen)}
         title="E Store AI Assistant"
         aria-label="Toggle AI Assistant"
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
       >
-        <Sparkles size={20} className="ai-btn-sparkle" />
-        <span className="ai-btn-pulse"></span>
+        <Sparkles size={18} aria-hidden="true" />
       </button>
 
-      {/* Floating Chat Panel */}
-      {isOpen && (
-        <div className={`ai-assistant-panel ${isExpanded ? "expanded" : ""}`}>
+      {/* Chat panel, drawn above the page */}
+      {isOpen && createPortal(
+        <div
+          role="dialog"
+          aria-label="E Store AI Assistant"
+          onKeyDown={(e) => { if (e.key === "Escape") setIsOpen(false); }}
+          className={`ai-assistant-panel ${isExpanded ? "expanded" : ""}`}
+        >
           {/* Header */}
           <div className="ai-assistant-header">
             <div className="ai-assistant-title">
@@ -992,7 +1000,8 @@ export default function AIAssistant() {
               <span>Press <kbd>Enter</kbd> to send, <kbd>Shift+Enter</kbd> for new line</span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

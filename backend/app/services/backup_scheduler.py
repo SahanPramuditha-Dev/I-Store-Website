@@ -10,17 +10,34 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import AppSetting
+from app.models import AppSetting, Organization
 from app.services.backup_service import (
     LAST_BACKUP_KEY,
     LAST_VERIFIED_BACKUP_KEY,
     create_backup,
     is_backup_in_progress,
 )
+from app.services.settings_policy_service import SETTINGS_STATE_KEY
+from app.utils.time import DEFAULT_TIMEZONE, business_zone
 
 logger = logging.getLogger("istore.api")
 
 _scheduler = None
+
+
+def _store_timezone(db: Session) -> str:
+    """The time zone the backup time is typed in: the store's own, unless the server sets one."""
+    if settings.backup_schedule_timezone:
+        return str(settings.backup_schedule_timezone)
+    organization_id = db.query(Organization.id).order_by(Organization.id.asc()).limit(1).scalar()
+    return business_zone(db, organization_id).key
+
+
+def backup_schedule_text(cfg: dict) -> str:
+    """The saved schedule in words, for the Backup page."""
+    if not cfg.get("enabled"):
+        return "Off"
+    return f"{cfg['frequency']} at {cfg['hour']:02d}:{cfg['minute']:02d} ({cfg['timezone']})"
 
 
 def _parse_db_backup_config(db: Session) -> dict:
@@ -29,15 +46,17 @@ def _parse_db_backup_config(db: Session) -> dict:
         "enabled": bool(settings.backup_schedule_enabled),
         "hour": int(settings.backup_schedule_hour),
         "minute": int(settings.backup_schedule_minute),
-        "timezone": str(settings.backup_schedule_timezone or "UTC"),
+        "timezone": DEFAULT_TIMEZONE,
         "frequency": "Daily",
         "retention_days": 90,
     }
     try:
-        row = db.query(AppSetting).filter(AppSetting.key == "backup_data").first()
+        config["timezone"] = _store_timezone(db)
+        row = db.query(AppSetting).filter(AppSetting.key == SETTINGS_STATE_KEY).first()
         if row and row.value:
             data = json.loads(row.value)
-            auto = data.get("auto_backup", {}) if isinstance(data, dict) else {}
+            section = data.get("backup_data") if isinstance(data, dict) else None
+            auto = (section or {}).get("auto_backup") or {}
             if "enable_automatic_backup" in auto:
                 config["enabled"] = bool(auto["enable_automatic_backup"])
             if "backup_time" in auto and isinstance(auto["backup_time"], str) and ":" in auto["backup_time"]:
@@ -46,7 +65,7 @@ def _parse_db_backup_config(db: Session) -> dict:
                 config["minute"] = int(parts[1])
             if "backup_frequency" in auto:
                 config["frequency"] = str(auto["backup_frequency"])
-            if "backup_retention_days" in auto:
+            if auto.get("backup_retention_days"):
                 config["retention_days"] = int(auto["backup_retention_days"])
     except Exception as exc:
         logger.warning(f"Error parsing database backup settings: {exc}")
@@ -106,12 +125,12 @@ def _watchdog_backup_job():
 
 def _build_cron_trigger(cfg: dict) -> CronTrigger:
     try:
-        tz = pytz.timezone(cfg.get("timezone", "UTC"))
+        tz = pytz.timezone(cfg.get("timezone") or DEFAULT_TIMEZONE)
     except Exception:
         tz = pytz.UTC
 
-    hour = cfg.get("hour", 23)
-    minute = cfg.get("minute", 59)
+    hour = cfg.get("hour", 2)
+    minute = cfg.get("minute", 0)
     freq = str(cfg.get("frequency", "Daily")).lower()
 
     if "week" in freq:

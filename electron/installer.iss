@@ -1,12 +1,12 @@
 ; ============================================================
 ;  E Store -- Inno Setup Installer Script
-;  Version: 1.0.0
+;  Version: 1.1.130
 ;  To update the version, change MyAppVersion below,
 ;  then run build-setup.bat to rebuild the installer.
 ; ============================================================
 
 #define MyAppName       "E Store"
-#define MyAppVersion     "1.1.127"
+#define MyAppVersion     "1.1.130"
 #define MyAppPublisher  "E Store"
 #define MyAppURL        "https://github.com/SahanPramuditha-Dev/I-Store-Website"
 #define MyAppExeName    "E Store.exe"
@@ -34,11 +34,11 @@ DefaultGroupName={#MyAppName}
 ; root in the current user's LocalAppData profile.
 PrivilegesRequired=lowest
 CloseApplications=yes
-CloseApplicationsFilter=IStoreBackend.exe
+CloseApplicationsFilter=E Store.exe,IStoreBackend.exe
 
 
 OutputDir=..\dist-electron
-OutputBaseFilename=E-Store-Setup-{#MyAppVersion}
+OutputBaseFilename=E-Store-Legacy-Inno-Setup-{#MyAppVersion}
 
 ; Compression -- lzma2/max balances size vs speed
 Compression=lzma2/max
@@ -76,9 +76,6 @@ Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: st
 [Registry]
 Root: HKCU; Subkey: "Software\{#MyAppName}"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
 
-[InstallDelete]
-Type: filesandordirs; Name: "{app}\userData"
-
 ; -- Run After Install -------------------------------------------------------
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -112,38 +109,19 @@ begin
   end;
 end;
 
-function TerminateProcessByName(const ProcessName: String): Boolean;
-var
-  ResultCode: Integer;
+function CanReplaceFiles(): Boolean;
 begin
-  Result := Exec('taskkill', '/F /IM ' + ProcessName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+  Result := not (IsProcessRunning('IStoreBackend.exe') or IsProcessRunning('E Store.exe'));
+  if not Result then
+    SuppressibleMsgBox('Save your work, exit E Store from the tray, and try again.', mbError, MB_OK, IDOK);
 end;
 
 function InitializeUninstall(): Boolean;
 begin
-  Result := True;
-  if IsProcessRunning('IStoreBackend.exe') or IsProcessRunning('E Store.exe') then
-  begin
-    TerminateProcessByName('IStoreBackend.exe');
-    TerminateProcessByName('E Store.exe');
-  end;
+  Result := CanReplaceFiles();
 end;
 
 function InitializeSetup(): Boolean;
 begin
-  Result := True;
-  if IsProcessRunning('IStoreBackend.exe') then
-  begin
-    if MsgBox('A running instance of E Store was detected and must be closed before continuing installation.' + #13#10#13#10 +
-      'Click Yes to terminate it automatically now, or No to cancel setup.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-    begin
-      if not TerminateProcessByName('IStoreBackend.exe') then
-      begin
-        MsgBox('Failed to terminate IStoreBackend.exe automatically. Please close E Store manually or end IStoreBackend.exe in Task Manager, and then rerun setup.', mbError, MB_OK);
-        Result := False;
-      end;
-    end
-    else
-      Result := False;
-  end;
+  Result := CanReplaceFiles();
 end;

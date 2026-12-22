@@ -10,13 +10,14 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_permission
 from app.config import settings
+from app.core.tenant_guard import scope_query
 from app.database import get_db
 from app.models import (
     ActivityLog,
@@ -669,11 +670,11 @@ def _rows_to_csv_bytes(rows: list[dict[str, Any]]) -> bytes:
     return sio.getvalue().encode("utf-8")
 
 
-def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, list[dict[str, Any]]]:
+def _collect_export_rows(db: Session, req: BackupExportRequest, request: Request) -> dict[str, list[dict[str, Any]]]:
     sheets: dict[str, list[dict[str, Any]]] = {}
 
     if req.products_inventory:
-        items = db.query(InventoryItem).order_by(InventoryItem.id.asc()).all()
+        items = scope_query(db.query(InventoryItem), InventoryItem, request, branch_scoped=True).order_by(InventoryItem.id.asc()).all()
         sheets["Products_Inventory"] = [
             {
                 "id": item.id,
@@ -694,7 +695,7 @@ def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, lis
         ]
 
     if req.customers:
-        customers = db.query(Customer).order_by(Customer.id.asc()).all()
+        customers = scope_query(db.query(Customer), Customer, request, branch_scoped=True).order_by(Customer.id.asc()).all()
         sheets["Customers"] = [
             {
                 "id": c.id,
@@ -708,7 +709,7 @@ def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, lis
         ]
 
     if req.suppliers:
-        suppliers = db.query(Supplier).order_by(Supplier.id.asc()).all()
+        suppliers = scope_query(db.query(Supplier), Supplier, request, branch_scoped=True).order_by(Supplier.id.asc()).all()
         sheets["Suppliers"] = [
             {
                 "id": s.id,
@@ -724,7 +725,7 @@ def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, lis
         ]
 
     if req.sales_invoices:
-        sales = db.query(Sale).options(joinedload(Sale.customer)).order_by(Sale.created_at.desc()).all()
+        sales = scope_query(db.query(Sale), Sale, request, branch_scoped=True).options(joinedload(Sale.customer)).order_by(Sale.created_at.desc()).all()
         sheets["Sales_Invoices"] = [
             {
                 "id": sale.id,
@@ -745,7 +746,7 @@ def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, lis
         ]
 
     if req.repair_jobs:
-        repairs = db.query(RepairTicket).options(joinedload(RepairTicket.customer)).order_by(RepairTicket.created_at.desc()).all()
+        repairs = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).options(joinedload(RepairTicket.customer)).order_by(RepairTicket.created_at.desc()).all()
         sheets["Repair_Jobs"] = [
             {
                 "id": rep.id,
@@ -766,7 +767,7 @@ def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, lis
         ]
 
     if req.expenses:
-        expenses = db.query(Expense).options(joinedload(Expense.supplier)).order_by(Expense.expense_date.desc()).all()
+        expenses = scope_query(db.query(Expense), Expense, request, branch_scoped=True).options(joinedload(Expense.supplier)).order_by(Expense.expense_date.desc()).all()
         sheets["Expenses"] = [
             {
                 "id": row.id,
@@ -792,7 +793,7 @@ def _collect_export_rows(db: Session, req: BackupExportRequest) -> dict[str, lis
         ]
 
     if req.audit_logs:
-        logs = db.query(ActivityLog).options(joinedload(ActivityLog.user)).order_by(ActivityLog.created_at.desc()).limit(5000).all()
+        logs = scope_query(db.query(ActivityLog), ActivityLog, request, branch_scoped=True).options(joinedload(ActivityLog.user)).order_by(ActivityLog.created_at.desc()).limit(5000).all()
         sheets["Audit_Logs"] = [
             {
                 "id": log.id,
@@ -853,8 +854,10 @@ def create_backup_endpoint(is_auto: bool = False, db: Session = Depends(get_db),
 def get_last_backup(db: Session = Depends(get_db), _=Depends(get_current_user)):
     row_last = db.query(AppSetting).filter(AppSetting.key == LAST_BACKUP_KEY).first()
     row_verified = db.query(AppSetting).filter(AppSetting.key == LAST_VERIFIED_BACKUP_KEY).first()
+    rehearsal = db.query(AppSetting).filter_by(key="backup.last_restore_rehearsal_at").first()
     return {
         "last_backup_at": row_last.value if row_last else None,
+        "last_restore_rehearsal_at": rehearsal.value if rehearsal else None,
         "last_verified_backup_at": row_verified.value if row_verified else (row_last.value if row_last else None),
     }
 
@@ -876,9 +879,12 @@ def download_backup_file(filename: str, _=Depends(get_current_user)):
 
 
 @router.post("/test-restore/{filename}", dependencies=[Depends(require_permission("backup.view"))])
-def test_restore_endpoint(filename: str, _=Depends(get_current_user)):
+def test_restore_endpoint(filename: str, db: Session = Depends(get_db), _=Depends(get_current_user)):
     try:
         result = test_restore_backup(filename)
+        if result.get("restorable"):
+            _upsert_setting(db, "backup.last_restore_rehearsal_at", result["tested_at"])
+            db.commit()
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -1294,12 +1300,12 @@ def restore_backup_endpoint(filename: str, db: Session = Depends(get_db), user: 
 
 
 @router.post("/export-data", dependencies=[Depends(require_permission("backup.export"))])
-def export_system_data(payload: BackupExportRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def export_system_data(payload: BackupExportRequest, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     fmt = str(payload.format or "CSV").strip().lower()
     if fmt not in {"csv", "excel", "json"}:
         raise HTTPException(status_code=400, detail="format must be one of: CSV, Excel, JSON")
 
-    datasets = _collect_export_rows(db, payload)
+    datasets = _collect_export_rows(db, payload, request)
     if not datasets:
         raise HTTPException(status_code=400, detail="No datasets selected for export")
 
@@ -1348,9 +1354,12 @@ def export_system_data(payload: BackupExportRequest, db: Session = Depends(get_d
 @router.get("/scheduler/status", dependencies=[Depends(require_permission("backup.view"))])
 def get_scheduler_status(db: Session = Depends(get_db), _=Depends(get_current_user)):
     try:
-        from app.services.backup_scheduler import get_scheduler
+        from app.services.backup_scheduler import _parse_db_backup_config, backup_schedule_text, get_scheduler
+        schedule = _parse_db_backup_config(db)
+        schedule_text = backup_schedule_text(schedule)
     except Exception:
         get_scheduler = lambda: None
+        schedule, schedule_text = {"enabled": False}, "Off"
 
     scheduler = get_scheduler()
     job = scheduler.get_job("daily_backup") if scheduler and scheduler.running else None
@@ -1375,7 +1384,7 @@ def get_scheduler_status(db: Session = Depends(get_db), _=Depends(get_current_us
     cloud_status = "verified" if latest_cloud else "not_configured" if not any_cloud_enabled else "upload_failed"
 
     return {
-        "enabled": bool(job is not None or settings.backup_schedule_enabled),
+        "enabled": bool(schedule["enabled"]),
         "scheduler_running": bool(scheduler and scheduler.running),
         "job_name": job.name if job else "Automated Backup Job",
         "job_id": job.id if job else None,
@@ -1389,7 +1398,7 @@ def get_scheduler_status(db: Session = Depends(get_db), _=Depends(get_current_us
         "cloud_providers": {"firebase": cloud_ready, "r2": r2_ready},
         "cloud_backup_status": cloud_status,
         "latest_cloud_backup": latest_cloud,
-        "schedule": f"{settings.backup_schedule_hour:02d}:{settings.backup_schedule_minute:02d} daily ({settings.backup_schedule_timezone})",
+        "schedule": schedule_text,
         "keep_count": settings.backup_keep_local,
     }
 
@@ -1426,7 +1435,7 @@ def list_cloud_backups_endpoint(_=Depends(get_current_user)):
 
 
 @router.post("/cloud/test-restore", dependencies=[Depends(require_permission("backup.view"))])
-def test_restore_cloud_backup_endpoint(payload: dict, _=Depends(get_current_user)):
+def test_restore_cloud_backup_endpoint(payload: dict, db: Session = Depends(get_db), _=Depends(get_current_user)):
     blob_name = payload.get("blob_name")
     provider = str(payload.get("provider") or "firebase").strip().lower()
     if not blob_name:
@@ -1439,6 +1448,9 @@ def test_restore_cloud_backup_endpoint(payload: dict, _=Depends(get_current_user
         if not dl_res.get("success"):
             raise HTTPException(status_code=500, detail=f"Cloud download failed: {dl_res.get('reason')}")
         test_res = test_restore_backup(tmp_path)
+        if test_res.get("restorable"):
+            _upsert_setting(db, "backup.last_restore_rehearsal_at", test_res["tested_at"])
+            db.commit()
         test_res["blob_name"] = blob_name
         test_res["provider"] = provider
         return test_res

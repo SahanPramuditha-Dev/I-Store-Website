@@ -33,8 +33,8 @@ import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../com
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const PIE_COLORS = ["#22c55e", "#f59e0b", "#ef4444"];
-const SERIES_COLORS = ["#38bdf8", "#6366f1", "#14b8a6", "#f59e0b", "#f97316", "#a78bfa", "#22c55e"];
+const PIE_COLORS = ["var(--chart-3)", "var(--chart-4)", "#ef4444"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
 const SUB_REPORT_TABS = [
   { key: "summary", label: "Supplier Summary" },
   { key: "history", label: "Purchase History" },
@@ -155,7 +155,7 @@ function bandTone(band) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -167,7 +167,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -1087,7 +1087,7 @@ export default function SupplierReportsContent({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
         <KpiCard title="Total Suppliers" value={totalSuppliers.toLocaleString()} icon={<Users size={18} />} />
         <KpiCard title="Total Purchased (Period)" value={money(totalPurchased)} icon={<CircleDollarSign size={18} />} tone="indigo" />
-        <KpiCard title="Outstanding to Suppliers" value={money(outstandingToSuppliers)} icon={<HandCoins size={18} />} tone="amber" />
+        <KpiCard title="Total Supplier Balance Due" value={money(outstandingToSuppliers)} icon={<HandCoins size={18} />} tone="amber" />
         <KpiCard title="Top Supplier" value={topSupplier ? `${topSupplier.supplier} (${money(topSupplier.totalPurchased)})` : "-"} icon={<TrendingUp size={18} />} tone="green" />
         <KpiCard title="Avg Purchase Value" value={money(avgPurchaseValue)} icon={<CalendarClock size={18} />} tone="sky" />
         <KpiCard title="Pending Purchase Orders" value={pendingPurchaseOrders.toLocaleString()} icon={<Clock3 size={18} />} tone="red" />
@@ -1102,7 +1102,7 @@ export default function SupplierReportsContent({
                 <XAxis dataKey="supplier" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="totalPurchased" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="totalPurchased" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1131,8 +1131,8 @@ export default function SupplierReportsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} />
-                <Line type="monotone" dataKey="purchaseValue" stroke="#6366f1" strokeWidth={2.5} dot={false} />
-                <Line type="monotone" dataKey="paidValue" stroke="#22c55e" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="purchaseValue" stroke="var(--chart-2)" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="paidValue" stroke="var(--chart-3)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -1162,8 +1162,8 @@ export default function SupplierReportsContent({
               onClick={() => setActiveSubReport(tab.key)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 activeSubReport === tab.key
-                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-100"
-                  : "bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
+                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-800 dark:text-indigo-100"
+                  : "bg-surface-ground dark:bg-white/5 border border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
               {tab.label}
@@ -1174,16 +1174,16 @@ export default function SupplierReportsContent({
       </SectionCard>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-          <div className="inline-flex items-center gap-2 font-bold text-slate-200 mb-1">
+        <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 mb-1">
             <FileWarning size={13} />
             Contract / Variance Data Note
           </div>
           PO line-level ordered quantity is not exposed by this endpoint, so PO-vs-received uses linked receipt
           movements and explicit notes to estimate variance where needed.
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-          <div className="inline-flex items-center gap-2 font-bold text-slate-200 mb-1">
+        <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 mb-1">
             <ShieldCheck size={13} />
             Reliability Scoring
           </div>

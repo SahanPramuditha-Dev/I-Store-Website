@@ -1,12 +1,29 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, DateTime, Date, Boolean, ForeignKey, Text, CheckConstraint, UniqueConstraint, JSON, event
+from sqlalchemy import Column, Integer, String, Float, DateTime, Date, Boolean, ForeignKey, Text, CheckConstraint, Index, UniqueConstraint, JSON, event
 from sqlalchemy.orm import relationship
 from app.database import Base
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class PortalServiceRequest(Base):
+    __tablename__ = "portal_service_requests"
+    __table_args__ = (UniqueConstraint("organization_id", "request_key", name="uq_portal_service_request_key"),)
+
+    id = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    branch_id = Column(Integer, ForeignKey("branches.id"), nullable=False)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False)
+    repair_ticket_id = Column(Integer, ForeignKey("repair_tickets.id", name="fk_portal_requests_repair"), nullable=True)
+    request_key = Column(String(64), nullable=False)
+    kind = Column(String(20), nullable=False)
+    message = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    requested_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
 
 
 class CustomerPortalOtp(Base):
@@ -322,7 +339,7 @@ class InventoryItem(Base, BaseHybridModel):
     image_url = Column(String, nullable=True)
     warranty_days = Column(Integer, default=0)
     sku = Column(String, index=True)
-    barcode = Column(String, nullable=True)
+    barcode = Column(String, index=True, nullable=True)
     quantity = Column(Float, default=0.0)
     damaged_quantity = Column(Float, default=0.0)
     cost_price = Column(Float, default=0)
@@ -453,8 +470,14 @@ class Sale(Base, BaseHybridModel):
     __tablename__ = "sales"
     __table_args__ = (
         UniqueConstraint("organization_id", "invoice_no", name="uq_sale_org_invoice"),
+        Index("ux_sales_checkout_reference", "checkout_reference", unique=True),
     )
     id = Column(Integer, primary_key=True)
+    checkout_reference = Column(String(32), nullable=True)
+    checkout_terminal_id = Column(String(128), nullable=True)
+    issued_print_snapshot = Column(Text, nullable=True)
+    public_link_hash = Column(String(64), nullable=True, unique=True)
+    public_link_expires_at = Column(DateTime, nullable=True)
     invoice_no = Column(String, index=True, nullable=True)
     invoice_type = Column(String, default="product_sale", index=True)  # product_sale | repair_invoice | reservation_invoice | exchange_invoice
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
@@ -619,6 +642,8 @@ class InvoicePayment(Base):
     invoice_id = Column(Integer, ForeignKey("sales.id"), nullable=False, index=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
     amount = Column(Float, default=0)
+    request_key = Column(String(64), nullable=True, unique=True)
+    balance_after = Column(Float, nullable=True)
     payment_method = Column(String, default="cash")
     payment_type = Column(String, default="normal", index=True)  # normal | advance_applied | balance_payment | refund | store_credit
     reference_number = Column(String, nullable=True, index=True)

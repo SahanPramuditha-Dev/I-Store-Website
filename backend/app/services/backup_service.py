@@ -345,7 +345,7 @@ def _verify_checksum(path: Path) -> tuple[bool, str | None, str]:
 def test_restore_backup(filename_or_path: str | Path, passphrase: str | None = None) -> dict[str, Any]:
     """Non-destructively validates that a backup archive can be completely decompressed,
 
-    decrypted, verified with PRAGMA integrity_check, and contains a valid I-Store schema.
+    decrypted, verified with PRAGMA integrity_check, and contains a valid E Store schema.
     NEVER touches or modifies the live production database.
     """
     if isinstance(filename_or_path, Path):

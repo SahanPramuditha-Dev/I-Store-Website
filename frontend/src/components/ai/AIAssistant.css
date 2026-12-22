@@ -1,65 +1,20 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    AI Assistant Floating Widget & Chat System - Ultra Modern Theme
    ========================================================================== */
 
-/* Floating Toggle Button */
-.ai-assistant-toggle-btn {
-  position: fixed;
-  bottom: 18px;
-  right: 18px;
-  z-index: 9999;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #d946ef 100%);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 8px 25px rgba(99, 102, 241, 0.45);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-assistant-toggle-btn:hover {
-  transform: translateY(-2px) scale(1.06);
-  box-shadow: 0 12px 30px rgba(139, 92, 246, 0.6);
-}
-
-.ai-assistant-toggle-btn.active {
-  transform: scale(0.95);
-  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-}
-
-.ai-btn-pulse {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #10b981;
-  border: 2px solid #0f172a;
-  animation: ai-pulse-glow 2s infinite;
-}
-
-@keyframes ai-pulse-glow {
-  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
-  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-}
+/* The button sits in the top bar and uses its icon button look */
+.ai-assistant-toggle-btn { color: var(--brand-primary); }
 
 /* Floating Chat Panel */
 .ai-assistant-panel {
   position: fixed;
-  bottom: 84px;
-  right: 24px;
+  top: 68px;
+  right: 16px;
   z-index: 99999;
   width: 430px;
   height: 590px;
   max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 110px);
+  max-height: calc(100vh - 84px - var(--network-bar-offset, 0px));
   background: rgba(13, 20, 36, 0.95);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
@@ -81,7 +36,7 @@
 @keyframes ai-panel-entry {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.96);
+    transform: translateY(-8px) scale(0.98);
   }
   to {
     opacity: 1;

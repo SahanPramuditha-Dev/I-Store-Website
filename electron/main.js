@@ -19,18 +19,46 @@
 
 const { app, BrowserWindow, shell, ipcMain, Menu, Tray, dialog, powerSaveBlocker } = require("electron");
 const os = require("os");
+const { printDocument } = require("./print-document");
 app.disableHardwareAcceleration();
 const { spawn } = require("child_process");
+const net = require("node:net");
 const fs = require("fs");
 const path = require("path");
 const db   = require("./local-db");
 const syncBridge = require("./sync-bridge");
 const { initAutoUpdater } = require("./updater");
-const { ESTORE_PUBLIC_KEY_B64, loadCachedLicense } = require("./license-manager");
+const { ESTORE_PUBLIC_KEY_B64, getHardwareFingerprint, loadCachedLicense } = require("./license-manager");
 const { getLicensedTenantCode, resolveTenantDataRoot } = require("./tenant-data-root");
 const { createWhatsAppService } = require("./whatsapp-service");
 
 const isDev = process.env.NODE_ENV === "development";
+const { pathToFileURL } = require("node:url");
+const rendererEntry = isDev
+  ? "http://localhost:5173/"
+  : pathToFileURL(path.join(__dirname, "frontend-dist/index.html")).href;
+
+function isRendererUrl(url) {
+  try {
+    const target = new URL(url);
+    if (isDev) return target.origin === new URL(rendererEntry).origin;
+    target.hash = "";
+    target.search = "";
+    return target.href === rendererEntry;
+  } catch {
+    return false;
+  }
+}
+
+function trustedHandler(contents, handler) {
+  return (event, ...args) => {
+    const frame = event.senderFrame;
+    if (event.sender !== contents || !frame || frame !== contents.mainFrame || !isRendererUrl(frame.url)) {
+      throw new Error("Unauthorized desktop IPC sender");
+    }
+    return handler(event, ...args);
+  };
+}
 // Select a startup profile from the actual workstation capacity. A 4 GB POS
 // PC is a low-end Chromium device once Windows, Electron and the local API
 // are running, while a well-equipped terminal should keep the normal profile.
@@ -65,6 +93,8 @@ if (lowMemoryMode) {
   app.commandLine.appendSwitch("disk-cache-size", "33554432");
   app.commandLine.appendSwitch("media-cache-size", "8388608");
 }
+const backendHost = "127.0.0.1";
+let backendPort = 8000;
 let backendProcess = null;
 let backendLogHandle = null;
 let mainWindow = null;
@@ -73,6 +103,7 @@ let trayHintShown = false;
 let exitGuard = { hasCart: false, pendingSync: false, activeShift: false };
 let sleepBlockerId = null;
 let shutdownPromise = null;
+let shutdownComplete = false;
 
 function updateSleepBlocker() {
   const shouldStayAwake = Boolean(exitGuard.activeShift);
@@ -165,6 +196,13 @@ function logDesktopRecoveryEvent(event, detail = "") {
     // Never let diagnostics interfere with checkout or application recovery.
   }
 }
+
+process.on("uncaughtExceptionMonitor", (error, origin) => {
+  logDesktopRecoveryEvent(origin, error.stack || error.message);
+});
+
+let backendRestartTimer;
+let lastBackendRestart = -Infinity;
 
 function getLicensedTenantMetadata() {
   const cached = loadCachedLicense();
@@ -267,16 +305,33 @@ function ensureDataRootMigration(legacyUserData = app.getPath("userData")) {
 }
 
 // ── Local API service ─────────────────────────────────────────────────────
-// The renderer always talks to 127.0.0.1:8000 in Electron. During source
-// development use the repository virtual environment; release builds use the
-// backend executable staged by the release builder.
+function probeBackendPort(port) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen({ host: backendHost, port, exclusive: true }, () => {
+      const selectedPort = server.address().port;
+      server.close((error) => error ? reject(error) : resolve(selectedPort));
+    });
+  });
+}
+
+async function selectBackendPort() {
+  try {
+    return await probeBackendPort(8000);
+  } catch (error) {
+    if (!["EADDRINUSE", "EACCES", "EPERM"].includes(error.code)) throw error;
+    return probeBackendPort(0);
+  }
+}
+
 function startBackend() {
   const executable = app.isPackaged
     ? path.join(process.resourcesPath, "backend", "IStoreBackend.exe")
     : path.join(__dirname, "..", ".venv", "Scripts", "python.exe");
   const args = app.isPackaged
     ? []
-    : ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"];
+    : ["-m", "uvicorn", "app.main:app", "--host", backendHost, "--port", String(backendPort)];
   const cwd = app.isPackaged ? path.dirname(executable) : path.join(__dirname, "..");
   const dataDirectory = resolveDataRoot();
   const databaseDirectory = path.join(dataDirectory, "database");
@@ -295,12 +350,12 @@ function startBackend() {
   if (!fs.existsSync(executable)) {
     console.error(`[main] Local backend executable was not found: ${executable}`);
     fs.appendFileSync(backendLogPath, `[${new Date().toISOString()}] Backend executable not found: ${executable}\n`);
-    return;
+    throw new Error("Local backend executable is missing.");
   }
 
   try {
     backendLogHandle = fs.openSync(backendLogPath, "a");
-    fs.writeSync(backendLogHandle, `\n[${new Date().toISOString()}] Starting backend: ${executable}\n`);
+    fs.writeSync(backendLogHandle, `\n[${new Date().toISOString()}] Starting backend on ${backendHost}:${backendPort}: ${executable}\n`);
   } catch (error) {
     console.error("[main] Failed to open backend log:", error.message);
   }
@@ -308,8 +363,8 @@ function startBackend() {
   const backendEnv = {
     ...process.env,
     PYTHONPATH: app.isPackaged ? process.resourcesPath : path.join(__dirname, "..", "backend"),
-    ISTORE_API_HOST: "127.0.0.1",
-    ISTORE_API_PORT: "8000",
+    ISTORE_API_HOST: backendHost,
+    ISTORE_API_PORT: String(backendPort),
     ISTORE_DESKTOP_INSTANCE_ID: desktopInstanceId,
     ISTORE_UPLOADS_DIR: uploadsDirectory,
     ISTORE_BACKEND_LOG_FILE: path.join(logsDirectory, "backend-api.log"),
@@ -329,6 +384,7 @@ function startBackend() {
     // data below is isolated per licensed tenant.
     LICENSE_CACHE_FILE: path.join(resolveBaseDataRoot(), "license_cache.json"),
     ESTORE_PUBLIC_KEY_B64,
+    ESTORE_MACHINE_FINGERPRINT: getHardwareFingerprint(),
     ISTORE_TENANT_CODE: getLicensedTenantMetadata().tenantCode,
     ISTORE_SHOP_CODE: getLicensedTenantMetadata().shopCode,
     ISTORE_INDUSTRY_CODE: getLicensedTenantMetadata().industryCode,
@@ -338,20 +394,35 @@ function startBackend() {
     // preserving SQLite's Windows path handling in one place.
   };
 
-  backendProcess = spawn(executable, args, {
+  const child = spawn(executable, args, {
     cwd,
     windowsHide: true,
     env: backendEnv,
     stdio: ["ignore", backendLogHandle || "ignore", backendLogHandle || "ignore"],
   });
-  backendProcess.on("error", (error) => console.error("[main] Failed to start local backend:", error.message));
-  backendProcess.on("exit", (code) => {
-    if (!app.isQuitting && code !== 0) console.error(`[main] Local backend exited unexpectedly (${code}).`);
+  backendProcess = child;
+  child.once("error", (error) => logDesktopRecoveryEvent("backend-process-error", error.message));
+  child.once("close", (code, signal) => {
+    if (backendProcess !== child) return;
     backendProcess = null;
+    stopBackend();
+    logDesktopRecoveryEvent("backend-process-closed", String(signal ?? code));
+    if (app.isQuitting || !child.pid || Date.now() - lastBackendRestart < 60_000) return;
+    lastBackendRestart = Date.now();
+    backendRestartTimer = setTimeout(() => {
+      if (app.isQuitting) return;
+      try {
+        logDesktopRecoveryEvent("backend-restart");
+        startBackend();
+      } catch (error) {
+        logDesktopRecoveryEvent("backend-restart-failed", error.message);
+      }
+    }, 1000);
   });
 }
 
 function stopBackend() {
+  clearTimeout(backendRestartTimer);
   if (backendProcess) {
     const pid = backendProcess.pid;
     try {
@@ -376,6 +447,13 @@ function stopBackend() {
 // tenant profile first so stale or differently branded installations cannot
 // cause a valid E Store launch to exit silently.
 const legacyUserDataRoot = app.getPath("userData");
+const baseDataRoot = resolveBaseDataRoot();
+if (process.platform === "win32" && !process.argv.includes("--installer-shutdown") &&
+    [".setup-backup", ".update-safety"].some((suffix) => fs.existsSync(baseDataRoot + suffix))) {
+  dialog.showErrorBox("E Store setup needs to finish",
+    "Setup found a business data backup from an interrupted installation. Run the latest E Store setup again before opening E Store.");
+  process.exit(1);
+}
 const startupDataRoot = resolveDataRoot();
 fs.mkdirSync(startupDataRoot, { recursive: true });
 app.setPath("userData", startupDataRoot);
@@ -386,40 +464,40 @@ if (!gotLock) {
   app.quit();
   process.exit(0);
 }
+if (process.argv.includes("--installer-shutdown")) {
+  app.quit();
+  process.exit(0);
+}
 
 // ── Security: disable navigation to external URLs ─────────────────────────
 app.on("web-contents-created", (_e, contents) => {
-  contents.on("will-navigate", (e, url) => {
-    const parsed = new URL(url);
-    const allow  = parsed.origin === "http://localhost:5173" ||
-                   parsed.protocol === "file:";
-    if (!allow) {
-      e.preventDefault();
-      shell.openExternal(url);   // open in system browser instead
+  function openExternal(url) {
+    try {
+      if (["http:", "https:", "mailto:", "tel:", "sms:"].includes(new URL(url).protocol)) {
+        shell.openExternal(url).catch((error) => console.warn("Could not open external link:", error.message));
+      }
+    } catch {
+      // Ignore malformed navigation targets.
     }
+  }
+
+  contents.on("will-navigate", (event, url) => {
+    if (isRendererUrl(url)) return;
+    event.preventDefault();
+    openExternal(url);
   });
 
-  // Intercept window.open / target="_blank" links.
-  // Allow internal app popups for same-origin routes, but open external links in the default browser.
   contents.setWindowOpenHandler(({ url }) => {
-    try {
-      const openerUrl = contents.getURL();
-      const target = new URL(url);
-      const opener = new URL(openerUrl);
-
-      const isSameOrigin = target.protocol === opener.protocol && target.host === opener.host;
-      const isSameFilePath = target.protocol === "file:" && opener.protocol === "file:" && path.resolve(target.pathname) === path.resolve(opener.pathname);
-
-      if (isSameOrigin || isSameFilePath) {
-        return { action: "allow" };
+    if (isRendererUrl(contents.getURL())) {
+      if (isRendererUrl(url)) return { action: "allow" };
+      // Receipt and label printing writes into a blank child window.
+      if (url === "about:blank" || url === "") {
+        return { action: "allow", overrideBrowserWindowOptions: {
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+        } };
       }
-
-      if (target.protocol === "http:" || target.protocol === "https:" || target.protocol === "mailto:") {
-        shell.openExternal(url);
-      }
-    } catch (_err) {
-      // If URL parsing fails, deny to keep external navigation locked down.
     }
+    openExternal(url);
     return { action: "deny" };
   });
 });
@@ -443,11 +521,13 @@ function createWindow() {
     minWidth:  1024,
     minHeight: 720,
     title: "E Store",
+    icon: path.join(__dirname, app.isPackaged ? "frontend-dist/favicon.png" : "../frontend/public/favicon.png"),
     webPreferences: {
       preload:            path.join(__dirname, "preload.js"),
       contextIsolation:   true,
       nodeIntegration:    false,
-      sandbox:            false,   // required for preload IPC
+      sandbox:            true,
+      additionalArguments: [`--estore-backend-port=${backendPort}`],
       webSecurity:        true,
       // POS fields are codes, prices and names; Chromium's spell-check
       // dictionaries add memory but provide no useful cashier functionality.
@@ -460,13 +540,15 @@ function createWindow() {
 
   // Register IPC handlers
   syncBridge.register({
+    apiBase: `http://${backendHost}:${backendPort}`,
+    wrapHandler: (handler) => trustedHandler(win.webContents, handler),
     onLicenseActivated: () => {
       setTimeout(() => {
         stopBackend();
         db.close();
         app.relaunch();
         app.exit(0);
-      }, 750);
+      }, 2200);
     },
   });
 
@@ -475,14 +557,60 @@ function createWindow() {
   syncBridge.schedulePeriodicSync(win, lowMemoryMode ? 5 * 60 * 1000 : 2 * 60 * 1000);
 
   // Load the frontend
+  const load = isDev ? win.loadURL("http://localhost:5173") : win.loadFile(path.join(__dirname, "frontend-dist/index.html"));
+  load.catch((error) => {
+    if (app.isQuitting || win.isDestroyed() || error.code === "ERR_ABORTED") return;
+    logDesktopRecoveryEvent("renderer-load-failed", error.message);
+    dialog.showErrorBox("E Store could not load", "Close E Store from the notification area and reopen it. If the problem persists, check the desktop recovery log.");
+  });
   if (isDev) {
-    win.loadURL("http://localhost:5173");
     win.webContents.openDevTools();
-  } else {
-    win.loadFile(path.join(__dirname, "frontend-dist/index.html"));
   }
 
   win.once("ready-to-show", () => win.show());
+
+  let rendererUnresponsive = false;
+  let hangTimer;
+  let recoveryPromptOpen = false;
+  const clearHang = () => {
+    rendererUnresponsive = false;
+    clearTimeout(hangTimer);
+  };
+  win.on("unresponsive", () => {
+    if (rendererUnresponsive || app.isQuitting) return;
+    rendererUnresponsive = true;
+    logDesktopRecoveryEvent("renderer-unresponsive");
+    hangTimer = setTimeout(async () => {
+      if (!rendererUnresponsive || recoveryPromptOpen || app.isQuitting ||
+          win.isDestroyed() || !win.isVisible()) return;
+      recoveryPromptOpen = true;
+      try {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          title: "E Store is taking longer than expected",
+          message: "The workspace is still unresponsive.",
+          detail: "Reloading may discard unsaved changes. You can also keep waiting.",
+          buttons: ["Keep waiting", "Reload workspace"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (response === 1 && rendererUnresponsive && !app.isQuitting && !win.isDestroyed()) {
+          clearHang();
+          logDesktopRecoveryEvent("renderer-reload-requested");
+          win.reload();
+        }
+      } catch (error) {
+        logDesktopRecoveryEvent("renderer-recovery-prompt-failed", error.message);
+      } finally {
+        recoveryPromptOpen = false;
+      }
+    }, 10_000);
+  });
+  win.on("responsive", () => {
+    if (rendererUnresponsive) logDesktopRecoveryEvent("renderer-responsive-again");
+    clearHang();
+  });
+  win.webContents.on("render-process-gone", clearHang);
 
   // Dedicated tills benefit from a warm renderer and local API: closing the
   // window hides it to the notification area, while the tray's explicit Exit
@@ -502,38 +630,55 @@ function createWindow() {
   });
 
   win.on("closed", () => {
+    clearHang();
     if (mainWindow === win) mainWindow = null;
   });
 
   // Auto-launch on Windows startup IPC handlers
-  ipcMain.handle("app:getAutoLaunch", () => {
+  ipcMain.removeHandler("app:getAutoLaunch");
+  ipcMain.removeHandler("app:setAutoLaunch");
+  ipcMain.handle("app:getAutoLaunch", trustedHandler(win.webContents, () => {
     return app.getLoginItemSettings().openAtLogin;
-  });
+  }));
 
-  ipcMain.handle("app:setAutoLaunch", (_e, openAtLogin) => {
+  ipcMain.handle("app:setAutoLaunch", trustedHandler(win.webContents, (_e, openAtLogin) => {
+    if (typeof openAtLogin !== "boolean") throw new TypeError("Expected a boolean");
     app.setLoginItemSettings({
       openAtLogin: Boolean(openAtLogin),
       path: app.getPath("exe"),
     });
     return app.getLoginItemSettings().openAtLogin;
-  });
+  }));
 
   return win;
 }
 
 // ── App lifecycle ──────────────────────────────────────────────────────────
 app.whenReady().then(async () => {
+  logDesktopRecoveryEvent("desktop-starting", `v${app.getVersion()} (PID ${process.pid})`);
   ensureDataRootMigration(legacyUserDataRoot);
-  startBackend();
+  try {
+    backendPort = await selectBackendPort();
+    startBackend();
+  } catch (error) {
+    logDesktopRecoveryEvent("backend-startup-failed", error.message);
+  }
   await initDatabase();
   mainWindow = createWindow();
   createTray();
-  initAutoUpdater(mainWindow, { stopBackend });
+  if (!/^(false|0|no|off)$/i.test(process.env.WHATSAPP_ENABLED || "")) {
+    whatsappService.start({ backendUrl: `http://127.0.0.1:${backendPort}` })
+      .then((result) => {
+        if (result.error) logDesktopRecoveryEvent("whatsapp-service-start-failed", result.error);
+      })
+      .catch((error) => logDesktopRecoveryEvent("whatsapp-service-start-failed", error.message));
+  }
+  initAutoUpdater(mainWindow, { stopBackend, getBusyReason: () => (exitGuard.hasCart ? "open-cart" : null), wrapHandler: (handler) => trustedHandler(mainWindow.webContents, handler) });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindow = createWindow();
-      initAutoUpdater(mainWindow);
+      initAutoUpdater(mainWindow, { stopBackend, getBusyReason: () => (exitGuard.hasCart ? "open-cart" : null), wrapHandler: (handler) => trustedHandler(mainWindow.webContents, handler) });
     } else {
       showMainWindow();
     }
@@ -542,11 +687,11 @@ app.whenReady().then(async () => {
   ipcMain.removeHandler("app:setExitGuard");
   ipcMain.removeHandler("app:getBackendIdentity");
   ipcMain.handle("app:getBackendIdentity", (event) => {
-    if (event.sender !== mainWindow?.webContents) return null;
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isRendererUrl(event.senderFrame.url)) return null;
     return { instanceId: desktopInstanceId, tenantCode: getLicensedTenantMetadata().tenantCode };
   });
   ipcMain.handle("app:setExitGuard", (event, nextGuard = {}) => {
-    if (event.sender !== mainWindow?.webContents) return false;
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isRendererUrl(event.senderFrame.url)) return false;
     exitGuard = {
       hasCart: Boolean(nextGuard.hasCart),
       pendingSync: Boolean(nextGuard.pendingSync),
@@ -558,7 +703,7 @@ app.whenReady().then(async () => {
 
   ipcMain.removeHandler("terminal:hardwareStatus");
   ipcMain.handle("terminal:hardwareStatus", async (event) => {
-    if (event.sender !== mainWindow?.webContents) return { available: false, printers: [] };
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isRendererUrl(event.senderFrame.url)) return { available: false, printers: [] };
     try {
       const printers = await event.sender.getPrintersAsync();
       return {
@@ -580,24 +725,33 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.removeHandler("terminal:printDocument");
+  ipcMain.handle("terminal:printDocument", (event, job) =>
+    printDocument(event, job, { mainWindow, isRendererUrl }),
+  );
+
   ipcMain.removeHandler("whatsapp:start");
   ipcMain.handle("whatsapp:start", async (event) => {
-    if (event.sender !== mainWindow?.webContents) return { started: false, error: "Unauthorized renderer" };
-    const result = await whatsappService.start();
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isRendererUrl(event.senderFrame.url)) return { started: false, error: "Unauthorized renderer" };
+    const result = await whatsappService.start({ backendUrl: `http://127.0.0.1:${backendPort}` });
     if (result.error) logDesktopRecoveryEvent("whatsapp-service-start-failed", result.error);
     return result;
   });
   ipcMain.removeHandler("whatsapp:stop");
   ipcMain.handle("whatsapp:stop", async (event) => {
-    if (event.sender !== mainWindow?.webContents) return false;
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isRendererUrl(event.senderFrame.url)) return false;
     await whatsappService.stop();
     return true;
   });
   ipcMain.removeHandler("whatsapp:status");
   ipcMain.handle("whatsapp:status", async (event) => {
-    if (event.sender !== mainWindow?.webContents) return { online: false };
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !isRendererUrl(event.senderFrame.url)) return { online: false };
     return whatsappService.status();
   });
+}).catch((error) => {
+  logDesktopRecoveryEvent("desktop-startup-failed", error.stack || error.message);
+  dialog.showErrorBox("E Store could not start", "Check desktop-recovery.log for the startup error.");
+  app.quit();
 });
 
 app.on("window-all-closed", () => {
@@ -608,8 +762,10 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
-  if (shutdownPromise) return;
+  if (shutdownComplete) return;
   event.preventDefault();
+  if (shutdownPromise) return;
+  logDesktopRecoveryEvent("desktop-shutdown-requested");
   app.isQuitting = true;
   if (sleepBlockerId !== null) {
     powerSaveBlocker.stop(sleepBlockerId);
@@ -623,19 +779,34 @@ app.on("before-quit", (event) => {
   db.close();
   shutdownPromise = whatsappService.stop()
     .catch((error) => logDesktopRecoveryEvent("whatsapp-service-stop-failed", error.message))
-    .finally(() => app.quit());
+    .finally(() => {
+      shutdownComplete = true;
+      app.quit();
+    });
 });
 
-app.on("render-process-gone", (_event, _webContents, details) => {
+let lastRendererRecovery = -Infinity;
+app.on("render-process-gone", (_event, webContents, details) => {
   logDesktopRecoveryEvent("renderer-process-gone", `${details?.reason || "unknown"} (${details?.exitCode ?? "n/a"})`);
-  if (app.isQuitting || _webContents !== mainWindow?.webContents) return;
-  const recoverable = new Set(["crashed", "killed", "oom", "abnormal-exit", "launch-failed"]);
+  if (app.isQuitting || webContents !== mainWindow?.webContents) return;
+  const recoverable = new Set(["crashed", "killed", "oom", "abnormal-exit", "launch-failed", "integrity-failure", "clean-exit"]);
   if (!recoverable.has(details?.reason)) return;
+  if (Date.now() - lastRendererRecovery < 30_000) {
+    dialog.showErrorBox("E Store screen stopped again", "Exit E Store from the notification area and reopen it.");
+    return;
+  }
+  lastRendererRecovery = Date.now();
+  const failedWindow = mainWindow;
+  const wasVisible = !failedWindow.isDestroyed() && failedWindow.isVisible() && !failedWindow.isMinimized();
   setTimeout(() => {
-    if (app.isQuitting) return;
-    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
-    else mainWindow.reload();
-    showMainWindow();
+    if (app.isQuitting || (mainWindow && mainWindow !== failedWindow)) return;
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      mainWindow = createWindow();
+      initAutoUpdater(mainWindow, { stopBackend, getBusyReason: () => (exitGuard.hasCart ? "open-cart" : null), wrapHandler: (handler) => trustedHandler(mainWindow.webContents, handler) });
+    } else {
+      mainWindow.reload();
+    }
+    if (wasVisible) showMainWindow();
     logDesktopRecoveryEvent("renderer-recovery-started", details?.reason || "unknown");
   }, 900);
 });
@@ -644,7 +815,13 @@ app.on("child-process-gone", (_event, details) => {
   logDesktopRecoveryEvent("child-process-gone", `${details?.type || "unknown"}: ${details?.reason || "unknown"}`);
 });
 
-app.on("second-instance", (_e, _argv, _cwd) => {
+app.on("second-instance", (_e, argv, _cwd) => {
+  if (argv.includes("--installer-shutdown")) {
+    if (app.isQuitting) return;
+    showMainWindow();
+    void requestAppExit();
+    return;
+  }
   // Focus existing window when user tries to open a second instance
   showMainWindow();
 });

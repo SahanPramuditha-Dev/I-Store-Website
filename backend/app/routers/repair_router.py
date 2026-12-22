@@ -1,13 +1,16 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
+import os
 from typing import Optional, List, Dict, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, BackgroundTasks
 from fastapi.responses import StreamingResponse
 import io
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.exc import OperationalError
+from time import sleep
 from app.database import get_db
 from app.auth import get_current_user, require_permission
 from app.utils.whatsapp_helper import log_and_send_whatsapp, render_template, DEFAULT_TEMPLATES
@@ -25,11 +28,13 @@ from app.constants import (
     REPAIR_STATUSES,
     normalize_repair_status,
 )
-from app.models import Customer, RepairTicket, InventoryItem, StockMovement, RepairPartUsage, Sale, SaleItem, InvoicePayment, User, WhatsAppTemplate
+from app.models import AppSetting, Customer, RepairTicket, InventoryItem, StockMovement, RepairPartUsage, Sale, SaleItem, InvoicePayment, User, WhatsAppTemplate
 from app.schemas import RepairCancelIn, RepairIn, RepairPartConsumeIn, SaleIn
 from app.services.advance_service import available_advances_query, as_money, sync_repair_advance_totals
 from app.services.numbering_service import next_number
+from app.services.portal_links import repair_link
 from app.services.settings_policy_service import apply_repair_create_policy, enforce_repair_delivery_policy
+from app.services.shop_details import fill_shop_text, shop_details
 from app.services.security_service import get_request_device_info, get_request_ip, record_security_audit
 from app.utils.time import utcnow, format_iso_utc
 from app.services.warranty_service import (
@@ -96,34 +101,9 @@ _validate_status_or_400 = _normalize_status
 
 
 def _get_store_info(db: Session, request: Request | None = None):
-    import os
-    store_name = "I-Store"
-    store_phone = "+94 77 123 4567"
-    store_address = "Colombo, Sri Lanka"
-    store_website = os.getenv("CUSTOMER_PORTAL_URL", "https://i-store-customer-portal-one.vercel.app").rstrip("/")
-
-    try:
-        row = db.query(AppSetting).filter(AppSetting.key == "settings_state_v2").first()
-        if row and row.value:
-            data = json.loads(row.value)
-            profile = data.get("store_profile", {})
-            identity = profile.get("business_identity", {})
-            contact = profile.get("contact_information", {})
-            addr = profile.get("address", {})
-            if identity.get("shop_name"):
-                store_name = identity["shop_name"]
-            if contact.get("primary_phone") or contact.get("whatsapp_number"):
-                store_phone = contact.get("primary_phone") or contact.get("whatsapp_number")
-            if contact.get("website"):
-                store_website = contact["website"].rstrip("/")
-            addr_parts = [addr.get("address_line_1"), addr.get("city"), addr.get("country")]
-            valid_addr = ", ".join([p for p in addr_parts if p])
-            if valid_addr:
-                store_address = valid_addr
-    except Exception:
-        pass
-
-    return store_name, store_phone, store_address, store_website.rstrip("/")
+    shop = shop_details(db)
+    website = os.getenv("CUSTOMER_PORTAL_URL", "https://i-store-customer-portal-one.vercel.app").rstrip("/")
+    return shop["store_name"], shop["store_phone"], shop["store_address"], website
 
 
 def _can_transition(old_status: str | None, new_status: str) -> bool:
@@ -143,6 +123,8 @@ def _serialize_repair(r: RepairTicket) -> dict:
         "device_model": r.device_model,
         "imei": r.imei,
         "issue": r.issue,
+        "condition_notes": r.condition_notes,
+        "accessories": r.accessories,
         "status": _normalize_status(r.status),
         "status_label": REPAIR_STATUS_LABELS.get(_normalize_status(r.status), str(r.status or "").title()),
         "priority": r.priority,
@@ -163,7 +145,7 @@ def _serialize_repair(r: RepairTicket) -> dict:
         "final_sale_id": r.final_sale_id,
         "invoice_no": _invoice_label(r.final_sale) if getattr(r, "final_sale", None) else None,
         "updated_at": format_iso_utc(getattr(r, "updated_at", None)),
-        "customer_name": r.customer.name if r.customer else "Unknown",
+        "customer_name": r.customer.name if r.customer else "Unknown" if r.customer_id else "Walk-in",
         "customer_phone": r.customer.phone if r.customer else "N/A",
     }
 
@@ -178,11 +160,14 @@ def list_repairs(
     technician: str | None = Query(default=None),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
+    repair_id: int | None = None,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     query = db.query(RepairTicket).filter(RepairTicket.is_deleted == False)  # noqa: E712
     query = scope_query(query, RepairTicket, request)
+    if repair_id is not None:
+        query = query.filter(RepairTicket.id == repair_id)
     if status and not hasattr(status, 'default') and str(status).lower() != "all":
         query = query.filter(RepairTicket.status == _normalize_status(status))
     if customer_id is not None and not hasattr(customer_id, 'default'):
@@ -241,12 +226,27 @@ def get_repair_stats(request: Request, db: Session = Depends(get_db), _=Depends(
         "revenue_today": revenue_today
     }
 
+class RepairImage(BaseModel):
+    url: str = Field(max_length=1_400_000, pattern=r"^data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$")
+    caption: str = Field(default="", max_length=160)
+    shared: bool = False
+
+
+class RepairCreateIn(RepairIn):
+    customer_id: int | None = None  # someone who walked in and gave no name
+    photos: list[RepairImage] = Field(default_factory=list, max_length=6)
+
+
 @router.post('', dependencies=[Depends(require_permission("repairs.create"))])
-def create_repair(payload: RepairIn, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db), _=Depends(get_current_user)):
+def create_repair(payload: RepairCreateIn, background_tasks: BackgroundTasks, request: Request, db: Session = Depends(get_db), _=Depends(get_current_user)):
     from app.models import AdvancePayment, RepairHistory
 
+    if payload.advance_payment > 0 and not payload.customer_id:
+        raise HTTPException(status_code=400, detail="Choose a customer before taking a deposit.")
     apply_repair_create_policy(db, payload)
-    payload_data = payload.model_dump()
+    payload_data = payload.model_dump(exclude={"photos"})
+    if payload.photos:
+        payload_data["intake_photos"] = json.dumps([photo.model_dump() for photo in payload.photos])
     payload_data["status"] = _normalize_status(payload_data.get("status") or REPAIR_STATUS_PENDING)
     payload_data["advance_payment"] = float(payload_data.get("advance_payment") or 0)
     payload_data["outstanding_balance"] = max(
@@ -291,20 +291,10 @@ def create_repair(payload: RepairIn, background_tasks: BackgroundTasks, request:
     # Automatically dispatch repair intake notification via WhatsApp microservice
     customer = db.query(Customer).filter(Customer.id == ticket.customer_id).first()
     if customer and (customer.whatsapp_number or customer.phone):
-        import urllib.parse
+        target_phone = customer.whatsapp_number or customer.phone
+        store_name, store_phone, store_address, store_website = _get_store_info(db, request=request)
         _t_label = ticket.ticket_no or f"JOB-{ticket.id:05d}"
-        _t_status = REPAIR_STATUS_LABELS.get(ticket.status, str(ticket.status))
-        tracking_link = (
-            f"{store_website}/repair/{_t_label}"
-            f"?model={urllib.parse.quote(ticket.device_model or 'Device')}"
-            f"&issue={urllib.parse.quote(ticket.issue or 'General Service')}"
-            f"&status={urllib.parse.quote(_t_status)}"
-            f"&adv={float(ticket.advance_payment or 0):.2f}"
-            f"&est={float(ticket.estimated_cost or 0):.2f}"
-            f"&name={urllib.parse.quote(customer.name or 'Customer')}"
-            f"&phone={urllib.parse.quote(target_phone)}"
-            f"&imei={urllib.parse.quote(ticket.imei or '')}"
-        )
+        tracking_link = repair_link(_t_label, store_website)
         background_tasks.add_task(
             log_and_send_whatsapp,
             event_type="repair_intake",
@@ -411,44 +401,54 @@ def update_repair_status(
     current_user=Depends(get_current_user)
 ):
     from app.models import RepairHistory
-    repair = db.query(RepairTicket).filter(RepairTicket.id == repair_id, RepairTicket.is_deleted == False).first()  # noqa: E712
-    if not repair:
-        raise HTTPException(status_code=404, detail="Repair not found")
-    
-    old_status = repair.status
-    new_status = _validate_status_or_400(status)
-    if not _can_transition(old_status, new_status):
-        raise HTTPException(status_code=400, detail=f"Invalid repair status transition: {old_status} -> {new_status}")
+    for attempt in range(3):
+        try:
+            repair = scope_query(db.query(RepairTicket), RepairTicket, request).filter(RepairTicket.id == repair_id, RepairTicket.is_deleted == False).first()  # noqa: E712
+            if not repair:
+                raise HTTPException(status_code=404, detail="Repair not found")
 
-    if new_status == REPAIR_STATUS_DELIVERED:
-        enforce_repair_delivery_policy(db, repair)
+            old_status = repair.status
+            new_status = _validate_status_or_400(status)
+            if not _can_transition(old_status, new_status):
+                raise HTTPException(status_code=400, detail=f"Invalid repair status transition: {old_status} -> {new_status}")
 
-    repair.status = new_status
-    if new_status == REPAIR_STATUS_DELIVERED:
-        repair.delivered_at = utcnow()
-        repair.delivery_status = "delivered"
-    elif new_status == REPAIR_STATUS_COMPLETED:
-        repair.delivery_status = "ready_for_delivery"
-    elif new_status == REPAIR_STATUS_CANCELLED:
-        repair.delivery_status = "cancelled"
+            if new_status == REPAIR_STATUS_DELIVERED:
+                enforce_repair_delivery_policy(db, repair)
 
-    db.add(RepairHistory(
-        repair_id=repair_id, 
-        status=new_status, 
-        note=note if note else f"Status changed from {old_status} to {new_status}"
-    ))
-    generated_warranty = None
-    if new_status == REPAIR_STATUS_DELIVERED:
-        ensure_warranty_defaults(db)
-        customer = db.query(Customer).filter(Customer.id == repair.customer_id).first()
-        generated_warranty = create_repair_warranty_record(
-            db=db,
-            repair=repair,
-            customer=customer,
-            created_by_id=current_user.id if current_user else None,
-        )
+            repair.status = new_status
+            if new_status == REPAIR_STATUS_DELIVERED:
+                repair.delivered_at = utcnow()
+                repair.delivery_status = "delivered"
+            elif new_status == REPAIR_STATUS_COMPLETED:
+                repair.delivery_status = "ready_for_delivery"
+            elif new_status == REPAIR_STATUS_CANCELLED:
+                repair.delivery_status = "cancelled"
 
-    db.commit()
+            db.add(RepairHistory(
+                repair_id=repair_id,
+                status=new_status,
+                note=note if note else f"Status changed from {old_status} to {new_status}"
+            ))
+            generated_warranty = None
+            if new_status == REPAIR_STATUS_DELIVERED:
+                ensure_warranty_defaults(db)
+                customer = db.query(Customer).filter(Customer.id == repair.customer_id).first()
+                generated_warranty = create_repair_warranty_record(
+                    db=db,
+                    repair=repair,
+                    customer=customer,
+                    created_by_id=current_user.id if current_user else None,
+                )
+
+            db.commit()
+            break
+        except OperationalError as error:
+            db.rollback()
+            if db.get_bind().dialect.name != "sqlite" or "database is locked" not in str(error.orig).lower():
+                raise
+            if attempt == 2:
+                raise HTTPException(status_code=503, detail="The repair database is busy. Please try again.") from error
+            sleep(0.15 * (attempt + 1))
     db.refresh(repair)
 
     # Generate rich notification URL and enqueue WhatsApp notification asynchronously
@@ -477,21 +477,8 @@ def update_repair_status(
         warranty_period_text = f"{generated_warranty.warranty_days} Days" if (generated_warranty and generated_warranty.warranty_days) else "30 Days Standard Warranty"
         status_note_text = note if note else f"Status updated to {status_label}"
         
-        import urllib.parse
         _rep_label = repair.ticket_no or f"JOB-{repair.id:05d}"
-        tracking_link = (
-            f"{store_website}/repair/{_rep_label}"
-            f"?model={urllib.parse.quote(repair.device_model or 'Device')}"
-            f"&issue={urllib.parse.quote(repair.issue or 'Inspection & Repair')}"
-            f"&status={urllib.parse.quote(status_label)}"
-            f"&note={urllib.parse.quote(status_note_text)}"
-            f"&est={float(repair.estimated_cost or 0):.2f}"
-            f"&adv={float(repair.advance_payment or 0):.2f}"
-            f"&bal={float(repair.outstanding_balance or 0):.2f}"
-            f"&name={urllib.parse.quote(customer.name or 'Customer')}"
-            f"&phone={urllib.parse.quote(target_phone)}"
-            f"&imei={urllib.parse.quote(repair.imei or '')}"
-        )
+        tracking_link = repair_link(_rep_label, store_website)
 
         tpl_vars = {
             "customer_name": customer.name or "Customer",
@@ -549,8 +536,11 @@ def update_repair_status(
                 organization_id=getattr(repair, "organization_id", None),
                 branch_id=getattr(repair, "branch_id", None)
             )
+            # Release the outbox write lock before the response audit uses its own session.
+            db.commit()
             background_tasks.add_task(process_offline_outbox_queue)
         except Exception as e:
+            db.rollback()
             logger.warning(f"Could not enqueue repair ticket cloud status update: {e}")
 
     return {
@@ -1082,14 +1072,17 @@ def remove_consumed_part(repair_id: int, usage_id: int, db: Session = Depends(ge
     }
 
 @router.get('/{repair_id}/job-card-pdf', dependencies=[Depends(require_permission("repairs.print_job_card"))])
-def generate_job_card_pdf(repair_id: int, db: Session = Depends(get_db), _=Depends(get_current_user)):
-    from fpdf import FPDF
+def generate_job_card_pdf(repair_id: int, request: Request, db: Session = Depends(get_db), _=Depends(get_current_user)):
     from sqlalchemy.orm import joinedload
     from app.models import RepairPartUsage, WarrantyRecord
-    
-    repair = db.query(RepairTicket).options(joinedload(RepairTicket.customer)).filter(RepairTicket.id == repair_id).first()
+
+    repair = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).options(
+        joinedload(RepairTicket.customer)
+    ).filter(RepairTicket.id == repair_id, RepairTicket.is_deleted.is_(False)).first()
     if not repair:
-        raise HTTPException(status_code=404, detail=f"Repair ID {repair_id} not found in database")
+        raise HTTPException(status_code=404, detail="Repair ticket not found")
+
+    from fpdf import FPDF
 
     parts = db.query(RepairPartUsage).options(joinedload(RepairPartUsage.item)).filter(RepairPartUsage.repair_id == repair.id).all()
     parts_total = sum((p.quantity or 0) * (p.unit_cost or 0) for p in parts)
@@ -1320,13 +1313,13 @@ def get_public_repair(ticket_no: str, db: Session = Depends(get_db)):
     completion_photos_list = []
     try:
         if repair.intake_photos:
-            intake_photos_list = json.loads(repair.intake_photos)
+            intake_photos_list = [photo for photo in json.loads(repair.intake_photos) if isinstance(photo, dict) and photo.get("shared") is True]
     except Exception:
         pass
 
     try:
         if repair.completion_photos:
-            completion_photos_list = json.loads(repair.completion_photos)
+            completion_photos_list = [photo for photo in json.loads(repair.completion_photos) if isinstance(photo, dict) and photo.get("shared") is True]
     except Exception:
         pass
 
@@ -1350,10 +1343,49 @@ def get_public_repair(ticket_no: str, db: Session = Depends(get_db)):
 
 # ─── Photo Upload & Pickup Reminder Endpoints ─────────────────────────────────
 
+class RepairDetailsEdit(BaseModel):
+    device_model: str = Field(min_length=1, max_length=200)
+    imei: str = Field(max_length=100)
+    issue: str = Field(max_length=4000)
+    priority: str = Field(pattern=r"^(Low|Normal|High|Urgent)$")
+    condition_notes: str | None = Field(default=None, max_length=2000)
+    accessories: str | None = Field(default=None, max_length=500)
+    estimated_completion: datetime | None = None
+
+
+@router.patch("/{repair_id}/details", dependencies=[Depends(require_permission("repairs.edit"))])
+def edit_repair_details(repair_id: int, payload: RepairDetailsEdit, request: Request, db: Session = Depends(get_db)):
+    repair = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).filter(
+        RepairTicket.id == repair_id, RepairTicket.is_deleted.is_(False)
+    ).first()
+    if not repair:
+        raise HTTPException(status_code=404, detail="Repair ticket not found")
+    if not payload.device_model.strip():
+        raise HTTPException(status_code=400, detail="Enter a device model")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        if isinstance(value, datetime):
+            value = value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+        setattr(repair, key, value.strip() if isinstance(value, str) else value)
+    db.commit()
+    db.refresh(repair)
+    return _serialize_repair(repair)
+
+
+@router.get("/{repair_id}/photos", dependencies=[Depends(require_permission("repairs.view"))])
+def get_repair_photos(repair_id: int, request: Request, db: Session = Depends(get_db)):
+    repair = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).filter(
+        RepairTicket.id == repair_id, RepairTicket.is_deleted.is_(False)
+    ).first()
+    if not repair:
+        raise HTTPException(status_code=404, detail="Repair ticket not found")
+    return {"intake": json.loads(repair.intake_photos or "[]"), "completion": json.loads(repair.completion_photos or "[]")}
+
+
 class RepairPhotoPayload(BaseModel):
     photo_type: str = "intake" # "intake" or "completion"
-    photo_url: str             # Data URL base64 or hosted image URL
-    caption: Optional[str] = None
+    photo_url: str = Field(max_length=1_400_000, pattern=r"^data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$")
+    caption: Optional[str] = Field(default=None, max_length=160)
+    shared: bool = False
 
 
 @router.post("/{repair_id}/photos", dependencies=[Depends(require_permission("repairs.edit"))])
@@ -1365,12 +1397,14 @@ def add_repair_photo(
     current_user = Depends(get_current_user)
 ):
     """Attaches an inspection photo (intake or completion) to a repair ticket."""
-    repair = scope_query(db.query(RepairTicket).filter(RepairTicket.id == repair_id, RepairTicket.is_deleted == False), RepairTicket, request).first()
+    repair = scope_query(db.query(RepairTicket).filter(RepairTicket.id == repair_id, RepairTicket.is_deleted == False), RepairTicket, request, branch_scoped=True).first()
     if not repair:
         raise HTTPException(status_code=404, detail="Repair ticket not found")
 
+    image = RepairImage(url=payload.photo_url, caption=payload.caption or "", shared=payload.shared)
     new_photo = {
-        "url": payload.photo_url,
+        "url": image.url,
+        "shared": image.shared,
         "caption": payload.caption or ("Intake Inspection Photo" if payload.photo_type == "intake" else "Completed Service Photo"),
         "uploaded_at": datetime.utcnow().isoformat(),
         "uploaded_by": current_user.username if hasattr(current_user, "username") else "Staff"
@@ -1381,6 +1415,8 @@ def add_repair_photo(
         try:
             if repair.completion_photos: existing = json.loads(repair.completion_photos)
         except Exception: pass
+        if len(existing) >= 6:
+            raise HTTPException(status_code=400, detail="Up to six photos per stage are allowed")
         existing.append(new_photo)
         repair.completion_photos = json.dumps(existing)
     else:
@@ -1388,6 +1424,8 @@ def add_repair_photo(
         try:
             if repair.intake_photos: existing = json.loads(repair.intake_photos)
         except Exception: pass
+        if len(existing) >= 6:
+            raise HTTPException(status_code=400, detail="Up to six photos per stage are allowed")
         existing.append(new_photo)
         repair.intake_photos = json.dumps(existing)
 
@@ -1418,8 +1456,6 @@ async def send_repair_pickup_reminder(
         raise HTTPException(status_code=400, detail="Invalid customer phone number.")
 
     store_info = resolve_store_variables(db)
-    store_name = store_info.get("store_name", "I-Store")
-    store_phone = store_info.get("store_phone", "+94 77 123 4567")
     t_no = repair.ticket_no or f"JOB-{repair.id:05d}"
     cust_name = customer.name or "Valued Customer"
     dev_model = repair.device_model or "Device"
@@ -1427,8 +1463,7 @@ async def send_repair_pickup_reminder(
     adv_paid = float(repair.advance_payment or 0)
     bal_due = float(repair.outstanding_balance or (est_cost - adv_paid))
 
-    portal_base = "https://i-store-customer-portal-one.vercel.app"
-    tracking_url = f"{portal_base}/repair/{t_no}"
+    tracking_url = repair_link(t_no)
 
     msg = (
         f"📱 *YOUR DEVICE IS READY FOR PICKUP!* 🛠️✨\n"
@@ -1443,13 +1478,14 @@ async def send_repair_pickup_reminder(
         f"• Advance Paid: LKR {adv_paid:,.2f}\n"
         f"• *Balance Due upon Collection: LKR {bal_due:,.2f}*\n\n"
         f"🌐 *View Service Records & Inspection Photos:*\n{tracking_url}\n\n"
-        f"🏬 *Pickup Location:* {store_info.get('store_address', 'Store Service Counter')}\n"
-        f"⏰ *Opening Hours:* 9:00 AM – 8:00 PM\n"
-        f"📞 *Support Hotline:* {store_phone}\n"
+        "🏬 *Pickup Location:* {{store_address}}\n"
+        "⏰ *Opening Hours:* {{store_hours}}\n"
+        "📞 *Support Hotline:* {{store_phone}}\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"_Please present this message or your Job Ticket ID at the counter._"
     )
 
+    msg = fill_shop_text(msg, store_info)
     res = await whatsapp_provider.send_text(clean_phone, msg)
     if res.get("success"):
         return {"ok": True, "message": f"Pickup reminder successfully sent to {clean_phone}!"}

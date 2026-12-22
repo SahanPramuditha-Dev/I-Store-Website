@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -25,14 +25,15 @@ import {
   YAxis,
 } from "recharts";
 import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { isReturned, isUsed, movementLabel, stockChange } from "../../../lib/stockMovements";
 
 const MONEY_LOCALE = "en-LK";
 const DEAD_STOCK_DAYS = 90;
 const REORDER_LEAD_DAYS = 14;
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const STATUS_PIE_COLORS = ["#22c55e", "#f59e0b", "#ef4444"];
-const SERIES_COLORS = ["#38bdf8", "#6366f1", "#14b8a6", "#f59e0b", "#f97316", "#a78bfa", "#22c55e"];
+const STATUS_PIE_COLORS = ["var(--chart-3)", "var(--chart-4)", "#ef4444"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
 const SUB_REPORT_TABS = [
   { key: "valuation", label: "Valuation Report" },
   { key: "low-stock", label: "Low Stock Report" },
@@ -91,16 +92,6 @@ function daysSince(value, base = new Date()) {
   return Math.max(0, Math.floor((base - date) / DAY_MS));
 }
 
-function movementTypeLabel(movementType) {
-  const type = String(movementType || "").toUpperCase();
-  if (type === "SALE" || type === "OUT") return "Sale";
-  if (type === "IN") return "Purchase";
-  if (type === "ADJUSTMENT") return "Adjustment";
-  if (type === "RETURN" || type === "VOID_RETURN") return "Return";
-  if (type === "REPAIR_CONSUME") return "Repair Usage";
-  return movementType || "Unknown";
-}
-
 function statusTone(status) {
   if (status === "Out of Stock") return "red";
   if (status === "Low Stock") return "amber";
@@ -126,7 +117,7 @@ function classifyShrinkage(note = "") {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -138,7 +129,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -171,7 +162,12 @@ export default function InventoryReportsContent({
   onPrepared,
 }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedStockReport = searchParams.get("tab");
   const [activeSubReport, setActiveSubReport] = useState("valuation");
+  useEffect(() => {
+    if (requestedStockReport === "dead-stock") setActiveSubReport("dead-stock");
+  }, [requestedStockReport]);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [brandFilter, setBrandFilter] = useState("all");
   const [supplierFilter, setSupplierFilter] = useState("all");
@@ -259,7 +255,7 @@ export default function InventoryReportsContent({
         soldQtyAllTime: 0,
       };
 
-      if (["SALE", "OUT", "REPAIR_CONSUME"].includes(type)) {
+      if (isUsed(type)) {
         existing.soldQtyAllTime += Math.abs(quantity);
         if (!existing.lastSaleAt || new Date(row.created_at) > new Date(existing.lastSaleAt)) {
           existing.lastSaleAt = row.created_at;
@@ -288,7 +284,7 @@ export default function InventoryReportsContent({
       const item = inventoryById[itemId];
       const month = toMonthKey(row.created_at);
 
-      if (["SALE", "OUT", "REPAIR_CONSUME"].includes(type)) {
+      if (isUsed(type)) {
         saleByItem[itemId] = (saleByItem[itemId] || 0) + Math.abs(quantity);
         if (month) {
           if (!monthlyTurnoverMap[month]) monthlyTurnoverMap[month] = { month, outQty: 0, outCost: 0 };
@@ -528,14 +524,14 @@ export default function InventoryReportsContent({
       const itemId = String(row.item_id || "");
       const currentQty = Number(inventoryById[itemId]?.quantity || 0);
       if (balanceMap[itemId] === undefined) balanceMap[itemId] = currentQty;
-      const quantityChange = Number(row.quantity || 0);
+      const quantityChange = stockChange(row);
       const balanceAfter = balanceMap[itemId];
       balanceMap[itemId] = balanceAfter - quantityChange;
       return {
         id: row.id,
         date: row.created_at,
         product: row.item_name || inventoryById[itemId]?.name || `Item #${itemId}`,
-        type: movementTypeLabel(row.movement_type),
+        type: movementLabel(row.movement_type),
         qty_change: quantityChange,
         balance: balanceAfter,
         reference: buildReference(row),
@@ -645,13 +641,13 @@ export default function InventoryReportsContent({
       .filter((movement) => {
         const type = String(movement.movement_type || "").toUpperCase();
         const note = String(movement.note || "").toLowerCase();
-        return type === "RETURN" || type === "VOID_RETURN" || note.includes("return");
+        return isReturned(type) || note.includes("return");
       })
       .map((movement) => ({
         id: movement.id,
         date: movement.created_at,
         product: movement.item_name || `Item #${movement.item_id}`,
-        type: movementTypeLabel(movement.movement_type),
+        type: movementLabel(movement.movement_type),
         qty: Number(movement.quantity || 0),
         reference: buildReference(movement),
         destination: String(movement.note || "").toLowerCase().includes("supplier")
@@ -936,7 +932,14 @@ export default function InventoryReportsContent({
         <SectionCard title="Valuation Report" subtitle="Full inventory value breakdown">
           <MiniTable
             columns={[
-              { label: "Product", value: "name" },
+              {
+                label: "Product",
+                value: (row) => (
+                  <Button size="sm" variant="ghost" onClick={() => navigate(`/inventory/products?item=${encodeURIComponent(row.id)}`)}>
+                    {row.name}
+                  </Button>
+                ),
+              },
               { label: "Category", value: (row) => row.category || "Uncategorized" },
               { label: "Brand", value: (row) => row.brand || "Unbranded" },
               { label: "Qty", value: (row) => Number(row.qty || 0).toLocaleString() },
@@ -984,7 +987,7 @@ export default function InventoryReportsContent({
                     >
                       Reorder
                     </Button>
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
                       Suggest: {Number(reorderSuggestionRows.find((entry) => entry.id === row.id)?.suggested_qty || 0)}
                     </span>
                   </div>
@@ -1065,7 +1068,7 @@ export default function InventoryReportsContent({
               {
                 label: "Qty Change",
                 value: (row) => (
-                  <span className={Number(row.qty_change || 0) >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                  <span className={Number(row.qty_change || 0) >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}>
                     {Number(row.qty_change || 0) >= 0 ? "+" : ""}
                     {Number(row.qty_change || 0).toLocaleString()}
                   </span>
@@ -1345,7 +1348,7 @@ export default function InventoryReportsContent({
                 <XAxis dataKey="category" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="value" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="value" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1363,9 +1366,9 @@ export default function InventoryReportsContent({
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <div className="space-y-1.5 text-xs text-slate-300">
+          <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
             {stockStatusDistribution.map((row, index) => (
-              <div key={row.name} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5">
+              <div key={row.name} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2.5 py-1.5">
                 <div className="inline-flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: STATUS_PIE_COLORS[index % STATUS_PIE_COLORS.length] }} />
                   {row.name}
@@ -1404,7 +1407,7 @@ export default function InventoryReportsContent({
                   }
                   contentStyle={{ background: "#020617", border: "1px solid #334155" }}
                 />
-                <Line type="monotone" dataKey="turnover_ratio" stroke="#6366f1" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="turnover_ratio" stroke="var(--chart-2)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -1432,108 +1435,17 @@ export default function InventoryReportsContent({
                 <XAxis dataKey="part" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value) => Number(value || 0).toLocaleString()} />
-                <Bar dataKey="qty" fill="#f59e0b" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="qty" fill="var(--chart-4)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </SectionCard>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-12" title="Inventory Valuation Table" subtitle="Product, pricing, value, and margin visibility">
-          <MiniTable
-            columns={[
-              { label: "Product", value: "name" },
-              { label: "Category", value: (row) => row.category || "Uncategorized" },
-              { label: "Brand", value: (row) => row.brand || "Unbranded" },
-              { label: "Qty", value: (row) => Number(row.qty || 0).toLocaleString() },
-              { label: "Buy Price", value: (row) => money(row.cost_price) },
-              { label: "Sell Price", value: (row) => money(row.sale_price) },
-              { label: "Total Value", value: (row) => money(row.total_value) },
-              { label: "Margin %", value: (row) => `${Number(row.margin_pct || 0).toFixed(1)}%` },
-              {
-                label: "Status",
-                value: (row) => (
-                  <Badge tone={statusTone(row.is_dead ? "Dead Stock" : row.status)}>
-                    {row.is_dead ? "Dead Stock" : row.status}
-                  </Badge>
-                ),
-              },
-            ]}
-            rows={filteredInventoryRows.slice(0, 80)}
-            emptyLabel="No inventory valuation rows for selected filters."
-          />
-        </SectionCard>
-
-        <SectionCard className="xl:col-span-6" title="Low Stock Report" subtitle="Current qty, thresholds, reorder timing">
-          <MiniTable
-            columns={[
-              { label: "Product", value: "name" },
-              { label: "Current Qty", value: (row) => Number(row.qty || 0).toLocaleString() },
-              { label: "Threshold", value: (row) => Number(row.threshold || 0).toLocaleString() },
-              {
-                label: "Days Since Last Reorder",
-                value: (row) => (row.days_since_last_reorder === null ? "-" : Number(row.days_since_last_reorder || 0).toLocaleString()),
-              },
-              { label: "Supplier", value: (row) => row.supplier_name || "Unspecified" },
-              {
-                label: "Action",
-                value: (row) => (
-                  <Button size="sm" variant="secondary" onClick={() => navigate("/purchase")}>
-                    Reorder
-                  </Button>
-                ),
-              },
-            ]}
-            rows={lowStockRows.slice(0, 50)}
-            emptyLabel="No low stock records."
-          />
-        </SectionCard>
-
-        <SectionCard className="xl:col-span-6" title="Dead Stock Report" subtitle={`No sale in ${DEAD_STOCK_DAYS}+ days`}>
-          <MiniTable
-            columns={[
-              { label: "Product", value: "name" },
-              { label: "Qty", value: (row) => Number(row.qty || 0).toLocaleString() },
-              { label: "Days Since Last Sale", value: (row) => Number(row.days_since_last_sale || 0).toLocaleString() },
-              { label: "Value Locked", value: (row) => money(row.value_locked) },
-              { label: "Recommended Action", value: "recommended_action" },
-            ]}
-            rows={deadStockRows.slice(0, 50)}
-            emptyLabel="No dead stock rows."
-          />
-        </SectionCard>
-
-        <SectionCard className="xl:col-span-12" title="Stock Movement Log" subtitle="Date, type, qty change, running balance, references">
-          <MiniTable
-            columns={[
-              { label: "Date", value: (row) => new Date(row.date).toLocaleString() },
-              { label: "Product", value: "product" },
-              { label: "Type", value: "type" },
-              {
-                label: "Qty Change",
-                value: (row) => (
-                  <span className={Number(row.qty_change || 0) >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                    {Number(row.qty_change || 0) >= 0 ? "+" : ""}
-                    {Number(row.qty_change || 0).toLocaleString()}
-                  </span>
-                ),
-              },
-              { label: "Balance", value: (row) => Number(row.balance || 0).toLocaleString() },
-              { label: "Reference", value: "reference" },
-              { label: "User", value: "user" },
-            ]}
-            rows={movementLogRows.slice(0, 150)}
-            emptyLabel="No movement rows for selected date range."
-          />
-        </SectionCard>
-      </div>
-
       <SectionCard
-        title="Sub-Reports"
-        subtitle="Operational drilldowns and advanced analytics"
+        aria-label="Inventory report views"
         right={
-          <div className="inline-flex items-center gap-2 text-xs text-slate-300">
+          <div className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
             <Gauge size={14} />
             Movement Range: {movementFrom || "-"} to {movementTo || "-"}
           </div>
@@ -1543,11 +1455,13 @@ export default function InventoryReportsContent({
           {SUB_REPORT_TABS.map((tab) => (
             <button
               key={tab.key}
+              type="button"
+              aria-pressed={activeSubReport === tab.key}
               onClick={() => setActiveSubReport(tab.key)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 activeSubReport === tab.key
-                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-100"
-                  : "bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
+                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-800 dark:text-indigo-100"
+                  : "bg-surface-ground dark:bg-white/5 border border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
               {tab.label}
@@ -1558,7 +1472,7 @@ export default function InventoryReportsContent({
       </SectionCard>
 
       {salesRows?.length === 0 && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
           Sales history is limited; movement-based velocity and forecast values may be conservative.
         </div>
       )}

@@ -1,7 +1,7 @@
 """
 whatsapp_helper.py
 ==================
-I Store ERP — Enterprise WhatsApp Notification Engine & Provider Layer.
+E Store ERP — Enterprise WhatsApp Notification Engine & Provider Layer.
 
 Features:
   - Provider Abstraction Layer (BaseWhatsAppProvider, LocalWebWhatsAppProvider)
@@ -37,278 +37,301 @@ WHATSAPP_SERVICE_SECRET = os.getenv("WHATSAPP_SERVICE_SECRET", "").strip()
 DEFAULT_TEMPLATES = {
     # Sales
     "pos_receipt": (
-        "━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "🧾  *OFFICIAL DIGITAL RECEIPT*\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Thank you for shopping with *{{store_name}}*!\n"
-        "Your transaction has been confirmed ✅\n\n"
-        "┌─────────────────────────\n"
-        "│ 📋 *Invoice:*  #{{invoice_number}}\n"
-        "│ 📅 *Date:*     {{invoice_date}}\n"
-        "│ 💳 *Payment:*  {{payment_method}}\n"
-        "└─────────────────────────\n\n"
-        "💰 *Payment Summary*\n"
-        "▸ Subtotal         LKR {{subtotal}}\n"
-        "▸ Discount         LKR {{discount_amount}}\n"
-        "▸ *Grand Total   LKR {{invoice_total}}* 🏷️\n"
-        "▸ Amount Paid    LKR {{paid_amount}}\n"
-        "▸ *Balance Due   LKR {{balance_due}}*\n\n"
-        "🔗 *View & Download Digital Bill*\n"
-        "{{smart_bill_url}}\n\n"
-        "🛡️ *Warranty & Digital Records*\n"
-        "Your warranty coverage and device serial\n"
-        "numbers are digitally registered with your\n"
-        "bill for easy future access.\n\n"
-        "📞 *Support Hotline:* {{store_phone}}\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for choosing *{{store_name}}*!_\n"
-        "_Have a wonderful day!_ 🌟"
+        "*Digital receipt · #{{invoice_number}}*\n"
+        "{{store_name}}\n"
+        "\n"
+        "Hi {{customer_name}}, thank you for your purchase.\n"
+        "\n"
+        "Date: {{invoice_date}}\n"
+        "Payment method: {{payment_method}}\n"
+        "\n"
+        "Subtotal: LKR {{subtotal}}\n"
+        "Discount: LKR {{discount_amount}}\n"
+        "*Total: LKR {{invoice_total}}*\n"
+        "Amount paid: LKR {{paid_amount}}\n"
+        "Balance due: LKR {{balance_due}}\n"
+        "\n"
+        "*View or download your bill*\n"
+        "{{smart_bill_url}}\n"
+        "\n"
+        "Keep your bill as proof of purchase and for any applicable warranty claims.\n"
+        "\n"
+        "Need help? Call {{store_phone}}."
     ),
     "invoice_created": (
-        "Hello {{customer_name}}, your invoice #{{invoice_number}} has been created at *{{store_name}}*.\n"
-        "💰 Total Amount: LKR {{invoice_total}}\n"
-        "💳 Paid: LKR {{paid_amount}} | Balance: LKR {{balance_due}}\n"
-        "📄 Smart Bill Link: {{smart_bill_url}}"
+        "*Invoice #{{invoice_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, your invoice from {{store_name}} is ready.\n"
+        "\n"
+        "Total: LKR {{invoice_total}}\n"
+        "Amount paid: LKR {{paid_amount}}\n"
+        "*Balance due: LKR {{balance_due}}*\n"
+        "\n"
+        "*View your invoice*\n"
+        "{{smart_bill_url}}"
     ),
     "payment_receipt": (
-        "✅ *Payment Received!*\n"
-        "Thank you {{customer_name}}, we received LKR {{payment_amount}} for Invoice #{{invoice_number}} via {{payment_method}}.\n"
-        "Remaining Balance: LKR {{balance_due}}.\n"
-        "📄 Updated Bill: {{smart_bill_url}}"
+        "*Payment received*\n"
+        "\n"
+        "Hi {{customer_name}}, we received LKR {{payment_amount}} via {{payment_method}} for invoice #{{invoice_number}}.\n"
+        "*Remaining balance: LKR {{balance_due}}*\n"
+        "\n"
+        "*View your updated bill*\n"
+        "{{smart_bill_url}}"
     ),
     "payment_reminder": (
-        "🔔 *Payment Reminder*\n"
-        "Dear {{customer_name}}, this is a friendly reminder regarding Invoice #{{invoice_number}} from *{{store_name}}*.\n"
-        "Outstanding Balance: *LKR {{balance_due}}*.\n"
-        "📄 View Invoice: {{smart_bill_url}}"
+        "*Payment reminder · Invoice #{{invoice_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, your invoice from {{store_name}} has an outstanding balance of *LKR {{balance_due}}*.\n"
+        "\n"
+        "*Review your invoice*\n"
+        "{{smart_bill_url}}\n"
+        "\n"
+        "If you have already paid, thank you."
     ),
     "refund_processed": (
-        "🔄 *Refund Confirmation*\n"
-        "Dear {{customer_name}}, a refund of LKR {{refund_amount}} for Invoice #{{invoice_number}} has been processed at *{{store_name}}*.\n"
-        "Method: {{refund_method}}."
+        "*Refund confirmation*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has processed your refund for invoice #{{invoice_number}}.\n"
+        "\n"
+        "*Refund amount: LKR {{refund_amount}}*\n"
+        "Refund method: {{refund_method}}"
     ),
 
     # Repairs
     "repair_intake": (
-        "🔧 *REPAIR TICKET REGISTERED*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Your device has been received and checked in for repair at *{{store_name}}*:\n\n"
-        "📋 *Job Ticket:* #{{job_number}}\n"
-        "📱 *Device Model:* {{device_model}}\n"
-        "🔍 *Reported Issue:* {{reported_issue}}\n"
-        "💰 *Initial Advance:* LKR {{advance_paid}}\n"
-        "⚡ *Current Status:* *{{repair_status}}*\n\n"
-        "🌐 *Live Job Tracking:* {{repair_tracking_url}}\n"
-        "📞 *Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_We will notify you as soon as diagnosis is complete!_"
+        "*Repair check-in #{{job_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has received your device.\n"
+        "\n"
+        "Device: {{device_model}}\n"
+        "Reported issue: {{reported_issue}}\n"
+        "Advance paid: LKR {{advance_paid}}\n"
+        "Status: {{repair_status}}\n"
+        "\n"
+        "*Track your repair*\n"
+        "{{repair_tracking_url}}\n"
+        "\n"
+        "Need help? Call {{store_phone}}."
     ),
     "repair_estimate": (
-        "📋 *REPAIR ESTIMATE & DIAGNOSIS*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "The technician diagnosis for Job #{{job_number}} ({{device_model}}) is complete:\n\n"
-        "🔍 *Diagnostic Findings:* {{technician_notes}}\n"
-        "💵 *Estimated Cost:* LKR {{estimate_amount}}\n"
-        "💰 *Advance Paid:* LKR {{advance_paid}}\n"
-        "💳 *Estimated Balance:* LKR {{balance_due}}\n\n"
-        "🌐 *Approve or View Details:* {{repair_tracking_url}}\n"
-        "Please reply *YES* to approve this repair work.\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for choosing {{store_name}}!_"
+        "*Repair estimate #{{job_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has prepared an estimate for your {{device_model}}.\n"
+        "\n"
+        "Findings: {{technician_notes}}\n"
+        "*Estimated total: LKR {{estimate_amount}}*\n"
+        "Advance paid: LKR {{advance_paid}}\n"
+        "Estimated balance: LKR {{balance_due}}\n"
+        "\n"
+        "*Review the estimate*\n"
+        "{{repair_tracking_url}}\n"
+        "\n"
+        "Contact {{store_name}} to confirm whether you would like to proceed."
     ),
     "repair_status": (
-        "🛠️ *REPAIR JOB STATUS UPDATE*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Here is the latest progress on your repair with *{{store_name}}*:\n\n"
-        "📋 *Job Ticket:* #{{job_number}}\n"
-        "📱 *Device:* {{device_model}}\n"
-        "🔍 *Reported Issue:* {{reported_issue}}\n"
-        "⚡ *Current Status:* *{{repair_status}}*\n"
-        "📝 *Status Note:* {{status_note}}\n\n"
-        "💰 *Financial Breakdown:*\n"
-        "• Estimated Total: LKR {{estimated_cost}}\n"
-        "• Advance Paid: LKR {{advance_paid}}\n"
-        "• *Balance Due: LKR {{balance_due}}*\n\n"
-        "🌐 *Live Tracking:* {{repair_tracking_url}}\n"
-        "📞 *Support Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for your patience while we service your device._"
+        "*Repair update #{{job_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, here is the latest update from {{store_name}}.\n"
+        "\n"
+        "Device: {{device_model}}\n"
+        "Reported issue: {{reported_issue}}\n"
+        "*Status: {{repair_status}}*\n"
+        "Note: {{status_note}}\n"
+        "\n"
+        "Estimated cost: LKR {{estimated_cost}}\n"
+        "Advance paid: LKR {{advance_paid}}\n"
+        "Balance due: LKR {{balance_due}}\n"
+        "\n"
+        "*Track your repair*\n"
+        "{{repair_tracking_url}}\n"
+        "\n"
+        "Need help? Call {{store_phone}}."
     ),
     "repair_completed": (
-        "🎉 *REPAIR COMPLETED & READY FOR PICKUP!*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Great news! Your device has been successfully repaired, tested, and is ready for pickup:\n\n"
-        "📋 *Job Ticket:* #{{job_number}}\n"
-        "📱 *Device Model:* {{device_model}}\n"
-        "🔍 *Service Done:* {{reported_issue}}\n"
-        "✅ *Final Status:* *Completed & Quality Checked*\n"
-        "📝 *Technician Note:* {{status_note}}\n\n"
-        "💰 *Payment Summary:*\n"
-        "• Total Cost: LKR {{estimated_cost}}\n"
-        "• Advance Paid: LKR {{advance_paid}}\n"
-        "• *Balance Payable: LKR {{balance_due}}*\n\n"
-        "📍 *Pickup Location:* {{store_address}}\n"
-        "⏰ *Store Hours:* 9:00 AM – 8:00 PM\n"
-        "📞 *Hotline:* {{store_phone}}\n\n"
-        "Please present this message or your job ticket when collecting your device.\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for trusting {{store_name}}!_"
+        "*Ready for pickup · Repair #{{job_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, your {{device_model}} is ready to collect from {{store_name}}.\n"
+        "\n"
+        "*Pickup location:* {{store_address}}\n"
+        "*Balance due at pickup: LKR {{balance_due}}*\n"
+        "Total: LKR {{estimated_cost}}\n"
+        "Advance paid: LKR {{advance_paid}}\n"
+        "\n"
+        "Reported issue: {{reported_issue}}\n"
+        "Technician note: {{status_note}}\n"
+        "\n"
+        "Please bring this message or your repair ticket. For collection hours or questions, call {{store_phone}}."
     ),
     "repair_collected": (
-        "📦 *DEVICE HANDOVER & WARRANTY CONFIRMATION*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Thank you *{{customer_name}}*!\n\n"
-        "Your repair job #{{job_number}} ({{device_model}}) has been completed and collected.\n\n"
-        "🛡️ *Service Warranty:* {{warranty_period}}\n"
-        "🧾 *Receipt/Warranty Slip:* {{repair_tracking_url}}\n\n"
-        "📞 *Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_We appreciate your business with {{store_name}}!_"
+        "*Repair handover #{{job_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, thank you for collecting your {{device_model}} from {{store_name}}.\n"
+        "\n"
+        "Service warranty: {{warranty_period}}\n"
+        "\n"
+        "*View your repair record*\n"
+        "{{repair_tracking_url}}\n"
+        "\n"
+        "Need help? Call {{store_phone}}."
     ),
 
     # Warranty
     "warranty_registered": (
-        "🛡️ *Warranty Registered*\n"
-        "Dear {{customer_name}}, warranty for *{{product_name}}* (S/N: {{serial_number}}) is active until *{{expiry_date}}*.\n"
-        "Store: {{store_name}}"
+        "*Warranty registered*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has registered your warranty.\n"
+        "\n"
+        "Product: {{product_name}}\n"
+        "Serial number: {{serial_number}}\n"
+        "*Coverage ends: {{expiry_date}}*\n"
+        "\n"
+        "Keep this message for your records."
     ),
     "warranty_expiring": (
-        "⚠️ *Warranty Expiring Soon*\n"
-        "Dear {{customer_name}}, the warranty for your *{{product_name}}* (S/N: {{serial_number}}) will expire on *{{expiry_date}}*.\n"
-        "Contact *{{store_name}}* at {{store_phone}} for renewals or service."
+        "*Warranty expiry reminder*\n"
+        "\n"
+        "Hi {{customer_name}}, your warranty ends on *{{expiry_date}}*.\n"
+        "\n"
+        "Product: {{product_name}}\n"
+        "Serial number: {{serial_number}}\n"
+        "\n"
+        "For service or coverage questions, call {{store_name}} at {{store_phone}}."
     ),
     "warranty_claim_approved": (
-        "✅ *WARRANTY CLAIM APPROVED*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Great news! Your warranty claim for *{{product_name}}* has been approved by *{{store_name}}*.\n\n"
-        "📋 *Claim Reference:* #{{claim_number}}\n"
-        "📱 *Device / Item:* {{product_name}}\n"
-        "🔢 *Serial / IMEI:* {{serial_number}}\n"
-        "⚡ *Resolution:* {{resolution_type}}\n"
-        "📝 *Note:* {{decision_note}}\n\n"
-        "🌐 *Claim Verification:* {{claim_tracking_url}}\n"
-        "📞 *Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Our support team is processing your resolution immediately._"
+        "*Warranty claim approved · #{{claim_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has approved your claim.\n"
+        "\n"
+        "Product: {{product_name}}\n"
+        "Serial number: {{serial_number}}\n"
+        "Resolution: {{resolution_type}}\n"
+        "Note: {{decision_note}}\n"
+        "\n"
+        "*View claim details*\n"
+        "{{claim_tracking_url}}\n"
+        "\n"
+        "Need help? Call {{store_phone}}."
     ),
     "warranty_claim_replaced": (
-        "🔄 *WARRANTY REPLACEMENT CONFIRMED*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "A replacement unit has been issued under your warranty claim #{{claim_number}} at *{{store_name}}*:\n\n"
-        "📱 *Original Item:* {{product_name}} (S/N: {{serial_number}})\n"
-        "✨ *Replacement Item:* {{replacement_product_name}}\n"
-        "🔢 *New Serial / IMEI:* {{replacement_serial_number}}\n"
-        "🛡️ *New Warranty Slip:* {{new_warranty_code}}\n\n"
-        "📍 *Collection Store:* {{store_address}}\n"
-        "📞 *Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for choosing {{store_name}}!_"
+        "*Warranty replacement issued · #{{claim_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has issued a replacement for your warranty claim.\n"
+        "\n"
+        "Original product: {{product_name}}\n"
+        "Original serial: {{serial_number}}\n"
+        "Replacement: {{replacement_product_name}}\n"
+        "Replacement serial: {{replacement_serial_number}}\n"
+        "New warranty reference: {{new_warranty_code}}\n"
+        "\n"
+        "Store: {{store_address}}\n"
+        "Need help? Call {{store_phone}}."
     ),
     "warranty_claim_rejected": (
-        "📋 *WARRANTY CLAIM UPDATE*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Regarding your warranty claim #{{claim_number}} for *{{product_name}}* (S/N: {{serial_number}}):\n\n"
-        "After technician inspection, the claim could not be approved under warranty terms.\n"
-        "⚠️ *Reason:* {{rejection_reason}}\n"
-        "📝 *Inspection Details:* {{inspection_notes}}\n\n"
-        "Our service center can assist you with an out-of-warranty repair quote.\n"
-        "📞 *Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Store: {{store_name}} | We are here to help._"
+        "*Warranty claim decision · #{{claim_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} reviewed your claim for {{product_name}} (serial {{serial_number}}). The claim was declined.\n"
+        "\n"
+        "Reason: {{rejection_reason}}\n"
+        "Inspection notes: {{inspection_notes}}\n"
+        "\n"
+        "For questions or repair options, call {{store_phone}}."
     ),
     "warranty_claim_resolved": (
-        "🎉 *WARRANTY CLAIM SETTLED & CLOSED*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Your warranty claim #{{claim_number}} for *{{product_name}}* has been fully resolved and closed.\n\n"
-        "⚡ *Final Action:* {{resolution_type}}\n"
-        "📝 *Closing Remarks:* {{closing_note}}\n\n"
-        "📞 *Support Hotline:* {{store_phone}}\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for trusting {{store_name}}!_"
+        "*Warranty claim closed · #{{claim_number}}*\n"
+        "\n"
+        "Hi {{customer_name}}, {{store_name}} has closed your claim for {{product_name}}.\n"
+        "\n"
+        "Resolution: {{resolution_type}}\n"
+        "Closing note: {{closing_note}}\n"
+        "\n"
+        "For questions, call {{store_phone}} and quote your claim number."
     ),
 
     # Customer & Alerts
     "customer_welcome": (
-        "👋 Welcome to *{{store_name}}*, {{customer_name}}!\n"
-        "Thank you for registering with us. We look forward to serving you.\n"
-        "📞 Hotline: {{store_phone}} | 🌐 {{store_website}}"
+        "*Welcome to {{store_name}}*\n"
+        "\n"
+        "Hi {{customer_name}}, thanks for registering with us.\n"
+        "\n"
+        "*Visit our website*\n"
+        "{{store_website}}\n"
+        "\n"
+        "Need help? Call {{store_phone}}."
     ),
     "security_alert": (
-        "⚠️ *Security Alert - Manager Override*\n"
-        "A manager PIN override was used for Transaction #{{transaction_id}} on {{current_date}} at {{current_time}}.\n"
-        "User: {{staff_name}} | Reason: {{override_reason}}"
+        "*Manager override · Transaction #{{transaction_id}}*\n"
+        "\n"
+        "Date: {{current_date}}\n"
+        "Time: {{current_time}}\n"
+        "Staff member: {{staff_name}}\n"
+        "Reason: {{override_reason}}"
     ),
 
     # 2-Way Self-Service Chatbot
     "bot_greeting": (
-        "👋 *Hello {{customer_name}}! Welcome to {{store_name}} ERP Digital Care.* 📱✨\n\n"
-        "How can we help you today? Please reply with a number:\n\n"
-        "*1* ➔ View my latest *Digital Bill & Receipt*\n"
-        "*2* ➔ Check live *Repair Job Status* & Milestones\n"
-        "*3* ➔ Check registered *Device Warranties*\n"
-        "*4* ➔ Store Location, Hours & *Support Hotline*\n\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_You can reply with 1, 2, 3, or 4 at any time._"
+        "*{{store_name}} support*\n"
+        "\n"
+        "Hi {{customer_name}}, reply with a number to get started.\n"
+        "\n"
+        "*1* Latest bill\n"
+        "*2* Repair status\n"
+        "*3* Warranty details\n"
+        "*4* Store location and contact details"
     ),
     "bot_bill_lookup": (
-        "🧾 *DIGITAL BILL LOOKUP*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Here is your latest verified invoice from *{{store_name}}*:\n\n"
-        "📋 *Invoice No:* #{{invoice_number}}\n"
-        "📅 *Date:* {{invoice_date}}\n"
-        "💰 *Total Amount:* LKR {{invoice_total}}\n"
-        "💳 *Payment Method:* {{payment_method}}\n"
-        "💵 *Paid / Balance:* LKR {{paid_amount}} / LKR {{balance_due}}\n\n"
-        "📄 *Instant PDF Bill & Receipt:* {{smart_bill_url}}\n\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Thank you for choosing {{store_name}}!_"
+        "*Latest bill · #{{invoice_number}}*\n"
+        "{{store_name}}\n"
+        "\n"
+        "Hi {{customer_name}}, here are your bill details.\n"
+        "\n"
+        "Date: {{invoice_date}}\n"
+        "Payment method: {{payment_method}}\n"
+        "*Total: LKR {{invoice_total}}*\n"
+        "Amount paid: LKR {{paid_amount}}\n"
+        "Balance due: LKR {{balance_due}}\n"
+        "\n"
+        "*View your bill*\n"
+        "{{smart_bill_url}}"
     ),
     "bot_repair_status": (
-        "🛠️ *LIVE REPAIR STATUS TRACKER*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Here is your active repair progress at *{{store_name}}*:\n\n"
-        "📋 *Ticket Number:* #{{job_number}}\n"
-        "📱 *Device Model:* {{device_model}}\n"
-        "⚡ *Current Stage:* *{{repair_status}}*\n"
-        "📝 *Technician Note:* {{status_note}}\n"
-        "💰 *Advance Paid:* LKR {{advance_paid}}\n"
-        "💳 *Balance Payable:* LKR {{balance_due}}\n\n"
-        "🌐 *Full Milestone Tracker:* {{repair_tracking_url}}\n\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_We'll notify you as soon as your device is ready for pickup!_"
+        "*Repair status · #{{job_number}}*\n"
+        "{{store_name}}\n"
+        "\n"
+        "Hi {{customer_name}}, here is your repair update.\n"
+        "\n"
+        "Device: {{device_model}}\n"
+        "*Status: {{repair_status}}*\n"
+        "Technician note: {{status_note}}\n"
+        "Advance paid: LKR {{advance_paid}}\n"
+        "Balance due: LKR {{balance_due}}\n"
+        "\n"
+        "*Track your repair*\n"
+        "{{repair_tracking_url}}"
     ),
     "bot_warranty_check": (
-        "🛡️ *ACTIVE DEVICE WARRANTIES*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "👋 Hello *{{customer_name}}*,\n\n"
-        "Registered warranty coverage with *{{store_name}}*:\n\n"
-        "📱 *Product:* {{product_name}}\n"
-        "🔢 *Serial / IMEI:* {{serial_number}}\n"
-        "📅 *Valid Until:* {{expiry_date}}\n"
-        "⚡ *Status:* *ACTIVE & VERIFIED*\n\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_For warranty claims, please bring your device to our store with this reference._"
+        "*Warranty details*\n"
+        "{{store_name}}\n"
+        "\n"
+        "Hi {{customer_name}}, here are your warranty details.\n"
+        "\n"
+        "Product: {{product_name}}\n"
+        "Serial number: {{serial_number}}\n"
+        "*Coverage ends: {{expiry_date}}*\n"
+        "\n"
+        "Keep this reference for any warranty enquiries."
     ),
     "bot_store_info": (
-        "🏬 *STORE LOCATION & SUPPORT*\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "📍 *Store Address:* {{store_address}}\n"
-        "⏰ *Working Hours:* Mon - Sat: 9:00 AM – 8:00 PM | Sun: 9:30 AM – 6:00 PM\n"
-        "📞 *Direct Phone / WhatsApp:* {{store_phone}}\n"
-        "🌐 *Website / Portal:* {{store_website}}\n\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "_Feel free to visit us or message our team here!_"
+        "*Store location and contact details*\n"
+        "\n"
+        "Address: {{store_address}}\n"
+        "Phone: {{store_phone}}\n"
+        "Opening hours: {{store_hours}}\n"
+        "\n"
+        "*Visit our website*\n"
+        "{{store_website}}\n"
+        "\n"
+        "Please call to confirm opening hours before visiting."
     ),
 }
 
@@ -448,7 +471,7 @@ TEMPLATE_METADATA = {
     "bot_store_info": {
         "name": "Bot Reply: Option 4 (Store & Hours)",
         "category": "chatbot",
-        "variables": ["store_name", "store_address", "store_phone", "store_website"],
+        "variables": ["store_name", "store_address", "store_phone", "store_hours", "store_map", "store_website"],
         "description": "Automated response sent when customer requests Option 4 (Store Location/Hours)."
     }
 }
@@ -605,7 +628,7 @@ class LocalWebWhatsAppProvider(BaseWhatsAppProvider):
             async with httpx.AsyncClient(timeout=5.0) as client:
                 res = await client.get(url, headers=self._get_headers())
                 data = res.json()
-                if data.get("status") != "CONNECTED":
+                if data.get("qrCodeAvailable"):
                     qr = await client.get(f"{self.service_url}/api/qr", headers=self._get_headers())
                     if qr.status_code == 200:
                         data["qrCodeUrl"] = qr.json().get("qrCodeUrl")
@@ -621,32 +644,12 @@ whatsapp_provider = LocalWebWhatsAppProvider()
 # ─── Template Substitution Engine ─────────────────────────────────────────────
 
 def resolve_store_variables(db: Session) -> Dict[str, str]:
-    """Extracts store details from Settings."""
-    store_name = "I-Store ERP"
-    store_phone = "+94 77 123 4567"
-    store_address = "Colombo, Sri Lanka"
-    store_website = "https://i-store.app"
-
-    try:
-        settings = db.query(SecuritySetting).all()
-        s_map = {s.key: s.value for s in settings}
-        if "store_name" in s_map and s_map["store_name"]:
-            store_name = s_map["store_name"]
-        if "store_phone" in s_map and s_map["store_phone"]:
-            store_phone = s_map["store_phone"]
-        if "store_address" in s_map and s_map["store_address"]:
-            store_address = s_map["store_address"]
-        if "store_website" in s_map and s_map["store_website"]:
-            store_website = s_map["store_website"]
-    except Exception:
-        pass
+    """The shop's details from Settings > Store Profile, plus today's date and time."""
+    from app.services.shop_details import shop_details
 
     now = datetime.now()
     return {
-        "store_name": store_name,
-        "store_phone": store_phone,
-        "store_address": store_address,
-        "store_website": store_website,
+        **shop_details(db),
         "current_date": now.strftime("%Y-%m-%d"),
         "current_time": now.strftime("%I:%M %p"),
     }
@@ -654,11 +657,9 @@ def resolve_store_variables(db: Session) -> Dict[str, str]:
 
 def render_template(template_body: str, variables: Dict[str, Any]) -> str:
     """Substitutes placeholders like {{customer_name}} with real values."""
-    rendered = template_body
-    for key, value in variables.items():
-        placeholder = f"{{{{{key}}}}}"
-        rendered = rendered.replace(placeholder, str(value if value is not None else ""))
-    return rendered
+    from app.services.shop_details import fill_shop_text
+
+    return fill_shop_text(template_body, variables)
 
 
 def get_template_body(db: Session, event_type: str) -> str:

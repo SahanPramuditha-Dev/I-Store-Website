@@ -35,7 +35,7 @@ export function ModernRetailInvoice({ invoice, storeProfile, settings }) {
       <div className="flex justify-between items-start my-4 pb-4 border-b border-slate-200">
         <div>
           <span
-            className="inline-block text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded text-white mb-1"
+            className="inline-block text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded text-slate-900 dark:text-white mb-1"
             style={{ backgroundColor: accentColor }}
           >
             {settings?.header?.title_text || "Official Tax Invoice"}
@@ -61,7 +61,7 @@ export function ModernRetailInvoice({ invoice, storeProfile, settings }) {
           </span>
           {portalUrl && <div className="p-1 border border-slate-200 bg-white rounded shadow-sm flex flex-col items-center">
             <QRCode value={portalUrl} size={64} level="M" />
-            <span className="text-[9px] text-slate-400 font-medium mt-1">Scan for Digital Bill</span>
+            <span className="text-[9px] text-slate-500 dark:text-slate-400 font-medium mt-1">Scan for Digital Bill</span>
           </div>}
         </div>
       </div>
@@ -112,11 +112,11 @@ export function ModernRetailInvoice({ invoice, storeProfile, settings }) {
           <p className="font-medium text-slate-700">
             {settings?.footer?.thank_you_text || "Thank you for shopping with us!"}
           </p>
-          <p className="text-[10px] text-slate-400 mt-0.5">
+          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
             Warranty covers hardware defects only. Original receipt required for returns.
           </p>
         </div>
-        <div className="text-right font-mono text-[10px] text-slate-400">
+        <div className="text-right font-mono text-[10px] text-slate-500 dark:text-slate-400">
           Digital Verification ID: {invoiceNumber}
         </div>
       </div>

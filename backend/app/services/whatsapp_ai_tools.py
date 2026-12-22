@@ -1,5 +1,5 @@
 """
-I-Store ERP — WhatsApp AI Tool & Function Calling Registry
+E Store ERP — WhatsApp AI Tool & Function Calling Registry
 ===========================================================
 Secure, typed, server-validated backend tools for WhatsApp AI customer service.
 Prevents direct SQL generation, enforces privacy verification gates, and
@@ -8,7 +8,6 @@ creates non-destructive draft records for reservations and repair requests.
 
 import json
 import re
-import urllib.parse
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
@@ -24,10 +23,8 @@ from app.models import (
     WhatsAppConversationSession
 )
 from app.utils.time import utcnow
-from app.services.supabase_pos_sync import generate_invoice_token
+from app.services.portal_links import CUSTOMER_PORTAL_BASE_URL, invoice_link, repair_link
 from app.utils.whatsapp_helper import resolve_store_variables, normalize_sri_lankan_phone
-
-PORTAL_BASE = "https://i-store-customer-portal-one.vercel.app"
 
 # ─── Tool Declarations (Schemas for Gemini Function Calling) ─────────────────
 
@@ -237,10 +234,12 @@ def tool_get_repair_status(
         ticket = db.query(RepairTicket).filter(
             (RepairTicket.ticket_no.ilike(f"%{norm_tno}%")) |
             (RepairTicket.id == int(re.sub(r'[^\d]', '', norm_tno) or 0)),
-            RepairTicket.is_deleted == False
+            RepairTicket.is_deleted == False,
+            # A job number alone is easy to guess, so details go only to the phone the job belongs to.
+            RepairTicket.customer_id == (customer.id if customer else None)
         ).first()
 
-    if not ticket and customer:
+    if not ticket and not ticket_no and customer:
         ticket = db.query(RepairTicket).filter(
             RepairTicket.customer_id == customer.id,
             RepairTicket.is_deleted == False
@@ -261,17 +260,7 @@ def tool_get_repair_status(
     bal_due = float(ticket.outstanding_balance or (est_cost - adv_paid))
     note_str = f"{ticket.condition_notes or ticket.notes}" if (ticket.condition_notes or ticket.notes) else "Device undergoing diagnostics"
 
-    tracking_url = (
-        f"{PORTAL_BASE}/repair/{t_no}"
-        f"?model={urllib.parse.quote(dev_model)}"
-        f"&issue={urllib.parse.quote(issue_desc)}"
-        f"&status={urllib.parse.quote(status_label)}"
-        f"&est={est_cost:.2f}"
-        f"&adv={adv_paid:.2f}"
-        f"&bal={bal_due:.2f}"
-        f"&name={urllib.parse.quote(customer_name)}"
-        f"&phone={clean_phone}"
-    )
+    tracking_url = repair_link(t_no)
 
     return {
         "found": True,
@@ -309,7 +298,11 @@ def tool_get_warranty_status(
 
     query = db.query(WarrantyRecord).filter(WarrantyRecord.status.in_(["active", "ACTIVE"]))
     if serial_or_imei:
-        query = query.filter(WarrantyRecord.serial_number.ilike(f"%{serial_or_imei.strip()}%"))
+        query = query.filter(or_(
+            # The whole serial must match: part of one would list other people's devices.
+            WarrantyRecord.serial_number.ilike(serial_or_imei.strip().replace("%", "").replace("_", "\\_"), escape="\\"),
+            WarrantyRecord.imei_or_serial == serial_or_imei.strip(),
+        ))
     elif customer:
         query = query.filter(WarrantyRecord.customer_id == customer.id)
     else:
@@ -319,11 +312,11 @@ def tool_get_warranty_status(
     results = []
     for w in warranties:
         results.append({
-            "product_name": w.product_name or "Device",
-            "serial_number": w.serial_number or "N/A",
+            "product_name": w.product_or_service_name or "Device",
+            "serial_number": w.imei_or_serial or w.serial_number or "N/A",
             "status": "Active",
-            "expiry_date": w.expiry_date.strftime("%B %d, %Y") if w.expiry_date else "Lifetime",
-            "terms": w.terms or "Standard manufacturer warranty"
+            "expiry_date": w.end_date.strftime("%B %d, %Y") if w.end_date else "Lifetime",
+            "terms": w.notes or "Standard manufacturer warranty"
         })
 
     return {
@@ -352,27 +345,19 @@ def tool_get_customer_invoices(
         or_(Customer.phone.in_(phone_variants), Customer.whatsapp_number.in_(phone_variants))
     ).first()
 
-    query = db.query(Sale).filter(Sale.is_voided == False)
-    if invoice_no:
-        norm_inv = invoice_no.strip().upper()
-        query = query.filter(Sale.invoice_no.ilike(f"%{norm_inv}%"))
-    elif customer:
-        query = query.filter(Sale.customer_id == customer.id)
-    else:
+    if not customer:
         return {"found": False, "message": "No sales record found for this number."}
+    query = db.query(Sale).filter(Sale.is_voided == False, Sale.customer_id == customer.id)
+    if invoice_no:
+        query = query.filter(Sale.invoice_no.ilike(f"%{invoice_no.strip().upper()}%"))
 
     sales = query.order_by(desc(Sale.created_at)).limit(3).all()
     results = []
     for s in sales:
         inv_num = getattr(s, "invoice_no", None) or f"INV-2026-{s.id:06d}"
-        token = generate_invoice_token(inv_num)
         total_amt = float(getattr(s, "total", 0) or 0)
         bal_due = float(getattr(s, "balance_due", 0) or 0)
-        bill_url = (
-            f"{PORTAL_BASE}/invoice/{inv_num}?token={token}"
-            f"&name={urllib.parse.quote(customer_name)}"
-            f"&total={total_amt:.2f}&phone={clean_phone}"
-        )
+        bill_url = invoice_link(inv_num)
         results.append({
             "invoice_no": inv_num,
             "date": s.created_at.strftime("%Y-%m-%d") if s.created_at else "Recent",
@@ -500,14 +485,7 @@ def tool_create_repair_request(
     db.add(ticket)
     db.commit()
 
-    tracking_url = (
-        f"{PORTAL_BASE}/repair/{ticket_code}"
-        f"?model={urllib.parse.quote(device_model)}"
-        f"&issue={urllib.parse.quote(issue_description)}"
-        f"&status=Received"
-        f"&name={urllib.parse.quote(customer_name)}"
-        f"&phone={clean_phone}"
-    )
+    tracking_url = repair_link(ticket_code)
 
     return {
         "success": True,
@@ -524,11 +502,11 @@ def tool_get_store_information(db: Session) -> Dict[str, Any]:
     """Returns official store info, location, hours, and hotline."""
     info = resolve_store_variables(db)
     return {
-        "store_name": info.get("store_name", "I-Store"),
-        "address": info.get("store_address", "Colombo, Sri Lanka"),
-        "hotline": info.get("store_phone", "+94 77 123 4567"),
-        "business_hours": "Monday – Sunday: 9:00 AM – 8:00 PM",
-        "customer_portal": PORTAL_BASE,
+        "store_name": info.get("store_name", "E Store"),
+        "address": info["store_address"] or "Not set. Say the team will confirm.",
+        "hotline": info["store_phone"] or "Not set. Say the team will confirm.",
+        "business_hours": info["store_hours"] or "Not set. Say the team will confirm.",
+        "customer_portal": CUSTOMER_PORTAL_BASE_URL,
         "services": [
             "Smartphone & Tablet Sales",
             "Fast Chargers & Premium Accessories",

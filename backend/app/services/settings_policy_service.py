@@ -11,6 +11,7 @@ from app.services.security_service import canonical_role_name
 from app.utils.time import utcnow
 
 SETTINGS_STATE_KEY = "settings_state_v2"
+DEFAULT_CREDIT_DAYS = 30
 
 
 def _read_state(db: Session) -> dict[str, Any]:
@@ -80,15 +81,8 @@ def enforce_pos_checkout_policy(
         )
 
     allow_credit_sales = bool(sales_rules.get("allow_credit_sales", True))
-    default_credit_limit = float(sales_rules.get("default_credit_limit", 0) or 0)
-    if not paid:
-        if not allow_credit_sales:
-            raise HTTPException(status_code=400, detail="Credit sales are disabled by policy.")
-        if default_credit_limit > 0 and float(total or 0) > default_credit_limit:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Credit sale exceeds allowed limit ({default_credit_limit:.2f}).",
-            )
+    if not paid and not allow_credit_sales:
+        raise HTTPException(status_code=400, detail="Credit sales are disabled by policy.")
 
     allow_below_cost = bool(sales_rules.get("allow_selling_below_cost", False))
     allow_negative_stock = bool(inventory_rules.get("allow_negative_stock", False))
@@ -113,6 +107,39 @@ def enforce_pos_checkout_policy(
             raise HTTPException(status_code=400, detail=f"Insufficient stock for item {item_id}.")
         if (not allow_below_cost) and price < float(item.cost_price or 0):
             raise HTTPException(status_code=400, detail=f"Selling below cost is blocked for item {item_id}.")
+
+
+def sales_rules_of(db: Session) -> dict[str, Any]:
+    return ((_read_state(db).get("business_ops") or {}).get("sales_pos_rules") or {})
+
+
+def credit_days(db: Session) -> int:
+    """How long a customer has to pay an invoice before it is overdue."""
+    try:
+        return max(0, int(sales_rules_of(db).get("credit_days", DEFAULT_CREDIT_DAYS)))
+    except (TypeError, ValueError):
+        return DEFAULT_CREDIT_DAYS
+
+
+def enforce_credit_limit(db: Session, *, user: User | None, already_owed: float, new_balance: float) -> None:
+    """Stops a sale that would leave the customer owing more than the limit. Managers have their own, higher limit."""
+    if new_balance <= 0:
+        return
+    rules = sales_rules_of(db)
+    limit = float(rules.get("default_credit_limit", 0) or 0)
+    if limit <= 0:
+        return
+    if is_manager_or_higher(user):
+        limit = max(limit, float(rules.get("max_credit_override", 0) or 0))
+    owed = round(float(already_owed or 0) + float(new_balance), 2)
+    if owed > limit:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"This would leave the customer owing LKR {owed:,.2f}. The limit is LKR {limit:,.2f}, "
+                f"and they already owe LKR {float(already_owed or 0):,.2f}."
+            ),
+        )
 
 
 def apply_repair_create_policy(db: Session, payload: Any) -> None:

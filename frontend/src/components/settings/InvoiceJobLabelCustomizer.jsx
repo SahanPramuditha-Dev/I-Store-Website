@@ -1,5 +1,4 @@
-import { useMemo, useRef } from "react";
-import html2pdf from "html2pdf.js";
+import React, { useMemo, useRef } from "react";
 import { TransformWrapper, TransformComponent } from "react-zoom-pan-pinch";
 import { ModernRetailInvoice } from "../print/ModernRetailInvoice";
 import { PremiumBusinessInvoice } from "../print/PremiumBusinessInvoice";
@@ -18,7 +17,6 @@ import {
   Printer,
   Rocket,
   RotateCcw,
-  Save,
   Smartphone,
   Tag,
   Trash2,
@@ -29,6 +27,7 @@ import { Badge, Button, Input, SectionCard, Select, Table } from "../../componen
 import api from "../../lib/api";
 import { printHtmlDocument } from "../../lib/printBridge";
 import { normalizeStoreProfile } from "../../lib/storeProfile";
+import { SettingsSaveBar } from "./SettingsSectionShell";
 
 const DOC_OPTIONS = [
   { id: "sales_bill", label: "Sales Bill", icon: FileText },
@@ -553,7 +552,7 @@ function toneFromDocument(document) {
 function LabeledField({ label, children, hint }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       {children}
       {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
     </label>
@@ -562,7 +561,7 @@ function LabeledField({ label, children, hint }) {
 
 function BoolField({ label, checked, onChange }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs font-semibold text-slate-200">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs font-semibold text-token-text-secondary dark:text-slate-200">
       <span>{label}</span>
       <input type="checkbox" checked={!!checked} onChange={(event) => onChange(event.target.checked)} />
     </label>
@@ -573,7 +572,7 @@ function ColorField({ label, value, onChange }) {
   return (
     <LabeledField label={label}>
       <div className="flex gap-2">
-        <input type="color" value={value || "#ffffff"} onChange={(event) => onChange(event.target.value)} className="h-10 w-12 rounded-md border border-white/10 bg-slate-900" />
+        <input type="color" value={value || "#ffffff"} onChange={(event) => onChange(event.target.value)} className="h-10 w-12 rounded-md border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900" />
         <Input value={value || "#ffffff"} onChange={(event) => onChange(event.target.value)} />
       </div>
     </LabeledField>
@@ -751,7 +750,7 @@ function PreviewLabel({ settings, previewMode }) {
         borderRadius: `${Number(settings?.layout?.corner_radius_px || 4)}px`,
       }}
     >
-      {isEmpty && <p className="text-xs text-slate-300">Blank preview mode</p>}
+      {isEmpty && <p className="text-xs text-slate-700 dark:text-slate-300">Blank preview mode</p>}
       {!isEmpty && visibleRows.map((row, idx) => (
         <p key={`${row.label}-${idx}`} style={{ fontSize: `${row.font_size || 9}px`, fontWeight: row.bold ? 700 : 400, color: row.color || style.text_color || "#fff", lineHeight: 1.3 }}>
           {sampleBlockValue(row.label)}
@@ -795,6 +794,7 @@ export default function InvoiceJobLabelCustomizer({
   const templatesForContext = customizer.templates.filter((t) => t.document === documentId && t.format === formatId);
   const selectedTemplateId = customizer.ui.selected_template_by_context?.[contextKey] || templatesForContext[0]?.id;
   const selectedTemplate = templatesForContext.find((t) => t.id === selectedTemplateId) || templatesForContext[0] || null;
+  const settings = selectedTemplate?.settings || {};
   const selectedSection = customizer.ui.section_by_document?.[documentId] || "branding";
 
   const sectionTabs = documentId === "sales_bill" ? SALES_SECTIONS : documentId === "job_card" ? JOB_SECTIONS : LABEL_SECTIONS;
@@ -1060,13 +1060,12 @@ export default function InvoiceJobLabelCustomizer({
       { id: "footer", type: "footer", enabled: true, label: "Footer" }
   ];
 
-  const exportToPdf = () => {
+  const exportToPdf = async () => {
     if (!previewRef.current) return;
     const element = previewRef.current;
     
     // get dimensions based on paper size
     const isThermal = settings?.print?.paper_size === "Thermal 80mm";
-    const width = isThermal ? 80 : 210;
     
     const opt = {
       margin: 0,
@@ -1076,7 +1075,12 @@ export default function InvoiceJobLabelCustomizer({
       jsPDF: { unit: 'mm', format: isThermal ? [80, 200] : 'a4', orientation: 'portrait' }
     };
     
-    html2pdf().from(element).set(opt).save();
+    try {
+      const { default: html2pdf } = await import("html2pdf.js");
+      await html2pdf().from(element).set(opt).save();
+    } catch {
+      toast("PDF export failed. Please try again.", "error");
+    }
   };
 
   const handleBackendPreview = async () => {
@@ -1106,8 +1110,6 @@ export default function InvoiceJobLabelCustomizer({
       toast(err?.response?.data?.detail || err?.message || "Backend preview failed", "error");
     }
   };
-
-  const settings = selectedTemplate?.settings || {};
 
   const renderSalesEditor = () => {
     if (selectedSection === "branding") {
@@ -1435,7 +1437,7 @@ export default function InvoiceJobLabelCustomizer({
     if (selectedSection === "content") {
       const rows = Object.entries(labelBlocks);
       return (
-        <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
           <Table className="text-xs">
             <thead>
               <tr>
@@ -1480,7 +1482,7 @@ export default function InvoiceJobLabelCustomizer({
           <LabeledField label="Price display format">
             <Select value={settings?.style?.price_format || "LKR 12,500"} onChange={(e) => updateTemplateSettings("style.price_format", e.target.value)}>
               <option>LKR 12,500</option>
-              <option>Rs. 12,500</option>
+              <option>LKR 12,500</option>
               <option>12,500/=</option>
             </Select>
           </LabeledField>
@@ -1523,25 +1525,24 @@ export default function InvoiceJobLabelCustomizer({
         right={
           <div className="flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="secondary" onClick={resetTemplate}><RotateCcw size={13} /> Reset</Button>
-            <Button size="sm" onClick={onSaveSection} disabled={saving}><Save size={13} /> {saving ? "Saving..." : "Save"}</Button>
             <Button size="sm" variant="secondary" onClick={deployTemplate}><Rocket size={13} /> Deploy</Button>
             <Button size="sm" variant="secondary" onClick={printTest}><Printer size={13} /> Print Test</Button>
           </div>
         }
       >
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
+          <div className="app-subnav" role="group" aria-label="Document type">
             {DOC_OPTIONS.map((doc) => {
               const Icon = doc.icon;
               return (
                 <button
+                  type="button"
                   key={doc.id}
+                  aria-pressed={documentId === doc.id}
                   onClick={() => switchDocument(doc.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-black uppercase tracking-wide border transition flex items-center gap-2 ${
-                    documentId === doc.id ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-100" : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
-                  }`}
+                  className={`app-subnav-item${documentId === doc.id ? " is-active" : ""}`}
                 >
-                  <Icon size={14} /> {doc.label}
+                  <Icon size={14} aria-hidden="true" /> {doc.label}
                 </button>
               );
             })}
@@ -1578,7 +1579,7 @@ export default function InvoiceJobLabelCustomizer({
                       onChange={(e) => importTemplate(e.target.files?.[0])}
                     />
                   </div>
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
                     {selectedTemplate?.deployed ? <Badge tone="green">Deployed</Badge> : <Badge tone={toneFromDocument(documentId)}>Draft</Badge>}
                   </div>
                 </div>
@@ -1591,7 +1592,7 @@ export default function InvoiceJobLabelCustomizer({
                       key={section.id}
                       onClick={() => updateUi(`section_by_document.${documentId}`, section.id)}
                       className={`px-2 py-2 rounded-lg text-xs font-semibold border transition ${
-                        selectedSection === section.id ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-100" : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                        selectedSection === section.id ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-800 dark:text-indigo-100" : "bg-surface-ground dark:bg-white/5 border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-400 hover:text-token-text-primary"
                       }`}
                     >
                       {section.label}
@@ -1646,14 +1647,14 @@ export default function InvoiceJobLabelCustomizer({
                 </div>
 
 
-                <div className="rounded-2xl border border-white/10 bg-black/20 overflow-hidden h-[700px] flex justify-center items-center relative">
+                <div className="rounded-2xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 overflow-hidden h-[700px] flex justify-center items-center relative">
                   <TransformWrapper initialScale={0.8} minScale={0.5} maxScale={4} centerOnInit>
                     {({ zoomIn, zoomOut, resetTransform }) => (
                       <React.Fragment>
-                        <div className="absolute top-4 right-4 z-10 flex flex-col gap-2 bg-slate-900/80 p-2 rounded-lg shadow-lg border border-white/10 backdrop-blur-sm">
-                           <button onClick={() => zoomIn()} className="w-8 h-8 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded text-white" title="Zoom In">+</button>
-                           <button onClick={() => zoomOut()} className="w-8 h-8 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded text-white" title="Zoom Out">-</button>
-                           <button onClick={() => resetTransform()} className="w-8 h-8 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded text-white text-[10px] uppercase font-bold" title="Reset">FIT</button>
+                        <div className="absolute top-4 right-4 z-10 flex flex-col gap-2 bg-surface-ground dark:bg-slate-900/80 p-2 rounded-lg shadow-lg border border-token-border-subtle dark:border-white/10 backdrop-blur-sm">
+                           <button onClick={() => zoomIn()} className="w-8 h-8 flex items-center justify-center bg-surface-ground dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 rounded text-token-text-primary" title="Zoom In">+</button>
+                           <button onClick={() => zoomOut()} className="w-8 h-8 flex items-center justify-center bg-surface-ground dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 rounded text-token-text-primary" title="Zoom Out">-</button>
+                           <button onClick={() => resetTransform()} className="w-8 h-8 flex items-center justify-center bg-surface-ground dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 rounded text-token-text-primary text-[10px] uppercase font-bold" title="Reset">FIT</button>
                         </div>
                         <TransformComponent wrapperStyle={{ width: "100%", height: "100%" }}>
                           <div ref={previewRef} className="origin-center drop-shadow-2xl">
@@ -1675,7 +1676,7 @@ export default function InvoiceJobLabelCustomizer({
               </SectionCard>
 
               <SectionCard title="Template Inventory">
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table className="text-xs">
                     <thead>
                       <tr>
@@ -1702,6 +1703,7 @@ export default function InvoiceJobLabelCustomizer({
           </div>
         </div>
       </SectionCard>
+      <SettingsSaveBar onSave={onSaveSection} saving={saving} />
     </div>
   );
 }

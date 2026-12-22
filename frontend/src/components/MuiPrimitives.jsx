@@ -5,18 +5,17 @@ export function AppCard({ title, actions = null, children, sx = {}, contentSx = 
     <Card
       elevation={0}
       sx={{
-        borderRadius: "16px",
-        border: "1px solid rgba(255,255,255,0.10)",
-        background: "rgba(15,23,42,0.60)",
-        backdropFilter: "blur(8px)",
-        color: "#e2e8f0",
+        borderRadius: "14px",
+        border: "1px solid var(--border-default)",
+        background: "var(--surface-card)",
+        color: "var(--text-primary)",
         ...sx,
       }}
     >
-      <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 }, ...contentSx }}>
+      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 }, ...contentSx }}>
         {(title || actions) && (
-          <div className="mb-2 flex items-center justify-between gap-2">
-            {title ? <h3 className="text-sm font-bold text-white">{title}</h3> : <span />}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            {title ? <h3 className="text-sm font-semibold text-token-text-primary">{title}</h3> : <span />}
             {actions}
           </div>
         )}
@@ -46,14 +45,15 @@ export function StickyTable({
         ...(fillHeight ? { flex: 1, minHeight: 0 } : {}),
         overflowX: "auto",
         overflowY: "auto",
-        borderRadius: "12px",
-        border: "1px solid rgba(255,255,255,0.06)",
-        background: "rgba(2,6,23,0.25)",
+        overscrollBehavior: "contain",
+        borderRadius: "14px",
+        border: "1px solid var(--border-default)",
+        background: "var(--surface-card)",
         ...containerSx,
       }}
       className="custom-scrollbar"
     >
-      <Table stickyHeader size={size} sx={tableSx}>
+      <Table stickyHeader size={size} sx={{ fontVariantNumeric: "tabular-nums", ...tableSx }}>
         <TableHead>
           <TableRow>
             {columns.map((col) => (
@@ -61,15 +61,15 @@ export function StickyTable({
                 key={col.key}
                 align={col.align || "left"}
                 sx={{
-                  bgcolor: "rgba(2,6,23,0.92)",
-                  color: "#94a3b8",
-                  borderBottom: "1px solid rgba(255,255,255,0.08)",
+                  bgcolor: "var(--surface-card)",
+                  color: "var(--text-muted)",
+                  borderBottom: "1px solid var(--border-default)",
                   fontSize: "11px",
                   textTransform: "uppercase",
-                  letterSpacing: "0.10em",
-                  fontWeight: 700,
-                  py: 1.2,
-                  px: 1.5,
+                  letterSpacing: "0.06em",
+                  fontWeight: 600,
+                  py: 1.25,
+                  px: 1.75,
                   ...(col.sx || {}),
                 }}
               >
@@ -81,7 +81,7 @@ export function StickyTable({
         <TableBody>
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={columns.length} sx={{ color: "#64748b", py: 3, textAlign: "center" }}>
+              <TableCell colSpan={columns.length} sx={{ color: "var(--text-muted)", py: 4, textAlign: "center" }}>
                 {emptyText}
               </TableCell>
             </TableRow>
@@ -96,15 +96,14 @@ export function StickyTable({
               }}
               sx={{
                 cursor: onRowClick ? "pointer" : "default",
-                transition: "background-color 0.15s ease",
+                transition: "background-color 140ms var(--ease-out)",
                 "& td": {
-                  borderBottom: "1px solid rgba(255,255,255,0.04)",
-                  color: "#cbd5e1",
-                  py: 1.1,
-                  px: 1.5,
+                  borderBottom: "1px solid var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                  py: 1.2,
+                  px: 1.75,
                 },
-                "&:hover": onRowClick ? { backgroundColor: "rgba(99, 102, 241, 0.12) !important" } : {},
-                "&:nth-of-type(odd)": { backgroundColor: "rgba(255,255,255,0.01)" },
+                "&:hover": onRowClick ? { backgroundColor: "var(--brand-subtle) !important" } : {},
               }}
             >
               {columns.map((col) => (

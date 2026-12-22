@@ -1,7 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Save, Undo2, AlertTriangle } from "lucide-react";
-import { Badge, Button, KpiCard, SectionCard } from "../../components/UI";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Save, Undo2, AlertTriangle } from "lucide-react";
+import { Button, KpiCard, SectionCard } from "../../components/UI";
 import { clone, deepMergeDefaults, hash } from "./utils";
+
+// What the Settings page knows about this section: whether it has unsaved edits, and how to undo them.
+// The page keeps edits while you look at another section; this panel alone would forget them.
+export const SettingsPageState = createContext(null);
+
+/** The one save bar of a settings page. It shows only while there is something to save. */
+export function SettingsSaveBar({ onSave, saving }) {
+  const page = useContext(SettingsPageState);
+  if (!page?.dirty) return null;
+  return (
+    <div className="sticky bottom-0 z-20 mt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-lg dark:border-indigo-400/30 dark:bg-slate-950/95">
+        <span className="text-sm font-medium text-token-text-primary">You have unsaved changes.</span>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={page.discard} disabled={saving}><Undo2 size={13} /> Discard</Button>
+          <Button onClick={onSave} disabled={saving}><Save size={13} /> {saving ? "Saving…" : "Save changes"}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function SettingsSectionShell({
   title,
@@ -18,12 +39,14 @@ export default function SettingsSectionShell({
   validate,
   beforeSave,
   sidePreview,
+  children,
 }) {
   const data = useMemo(() => deepMergeDefaults(defaults || {}, sectionValue || {}), [defaults, sectionValue]);
   const [activeSection, setActiveSection] = useState(sections[0]?.id || "main");
   const baselineRef = useRef(clone(data));
 
-  const dirty = hash(data) !== hash(baselineRef.current);
+  const page = useContext(SettingsPageState);
+  const dirty = page ? page.dirty : hash(data) !== hash(baselineRef.current);
   const errors = useMemo(() => (validate ? validate(data) || [] : []), [data, validate]);
   const hasErrors = errors.length > 0;
 
@@ -67,14 +90,15 @@ export default function SettingsSectionShell({
     if (!dirty) return;
     const ok = await confirm("Discard Changes", "Discard unsaved changes for this settings tab?");
     if (!ok) return;
-    apply(clone(baselineRef.current));
+    if (page) page.discard();
+    else apply(clone(baselineRef.current));
     toast("Changes discarded.", "info");
   };
 
   const activeConfig = sections.find((row) => row.id === activeSection) || sections[0];
 
   return (
-    <div className="space-y-4 overflow-x-hidden min-h-0 flex-1 flex flex-col">
+    <div className="space-y-4 overflow-x-clip min-h-0 flex-1 flex flex-col">
       {kpis.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
           {kpis.map((kpi) => (
@@ -83,7 +107,8 @@ export default function SettingsSectionShell({
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
+      {children}
+      {sections.length > 0 && <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
         <div className="xl:col-span-1 space-y-4">
           <SectionCard title={title} subtitle={subtitle}>
             <div className="space-y-2">
@@ -94,8 +119,10 @@ export default function SettingsSectionShell({
                     type="button"
                     key={section.id}
                     onClick={() => setActiveSection(section.id)}
-                    className={`w-full text-left rounded-lg border px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
-                      activeSection === section.id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-100" : "bg-white/5 border-white/10 text-slate-300 hover:text-white"
+                    className={`w-full text-left rounded-lg border px-3 py-2 text-xs font-medium flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
+                      activeSection === section.id
+                        ? "bg-indigo-500/15 border-indigo-500/35 text-indigo-700 dark:text-indigo-200 font-semibold"
+                        : "bg-transparent border-transparent text-token-text-secondary hover:bg-surface-elevated hover:text-token-text-primary"
                     }`}
                   >
                     {Icon ? <Icon size={13} /> : null}
@@ -110,7 +137,7 @@ export default function SettingsSectionShell({
             <SectionCard title="Validation Issues">
               <div className="space-y-1">
                 {errors.map((msg, idx) => (
-                  <p key={`${msg}-${idx}`} className="text-xs text-rose-300">
+                  <p key={`${msg}-${idx}`} className="text-xs text-rose-700 dark:text-rose-300">
                     {msg}
                   </p>
                 ))}
@@ -128,31 +155,16 @@ export default function SettingsSectionShell({
             </div>
           </SectionCard>
         </div>
-      </div>
+      </div>}
 
-      <div className="sticky bottom-0 z-20">
-        <div className="rounded-2xl border border-slate-200 dark:border-indigo-400/30 bg-white dark:bg-slate-950/95 shadow-lg backdrop-blur p-3 flex flex-wrap items-center justify-between gap-3">
+      {(dirty || hasErrors) && <div className="sticky bottom-0 z-20">
+        <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white/95 dark:bg-surface-card shadow-lg backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm">
-            {dirty ? (
-              <>
-                <Badge tone="warning">Unsaved Changes</Badge>
-                <span className="text-slate-700 dark:text-slate-300">You have pending edits.</span>
-              </>
-            ) : (
-              <>
-                <Badge tone="success">Saved</Badge>
-                <span className="text-slate-500 dark:text-slate-400">No pending edits.</span>
-              </>
-            )}
-            {hasErrors ? (
+            {dirty && <span className="font-medium text-token-text-primary">You have unsaved changes.</span>}
+            {hasErrors && (
               <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-300 text-xs">
                 <AlertTriangle size={12} />
                 {errors.length} issue{errors.length > 1 ? "s" : ""}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 text-xs">
-                <CheckCircle2 size={12} />
-                Valid
               </span>
             )}
           </div>
@@ -161,11 +173,11 @@ export default function SettingsSectionShell({
               <Undo2 size={13} /> Discard
             </Button>
             <Button onClick={handleSave} disabled={saving || (!dirty && !hasErrors)}>
-              <Save size={13} /> {saving ? "Saving..." : "Save"}
+              <Save size={13} /> {saving ? "Saving…" : "Save changes"}
             </Button>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

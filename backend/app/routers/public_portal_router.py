@@ -22,7 +22,7 @@ router = APIRouter(prefix="/public", tags=["public"])
 class RequestOtpIn(BaseModel):
     phone: str = Field(..., description="Customer mobile number")
     channel: str = Field(default="whatsapp", description="whatsapp only")
-    store_name: Optional[str] = "I-Store"
+    store_name: Optional[str] = "E Store"
     store_id: str = "default"
 
 
@@ -49,7 +49,7 @@ def api_request_customer_otp(request: Request, payload: RequestOtpIn, db: Sessio
     res = request_customer_otp(
         phone=payload.phone,
         channel=payload.channel,
-        store_name=payload.store_name or "I-Store",
+        store_name=payload.store_name or "E Store",
         db=db,
         store_id=payload.store_id,
     )

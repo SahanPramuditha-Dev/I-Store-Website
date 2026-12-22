@@ -2,10 +2,9 @@ import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation, usePar
 import Layout from "./components/Layout";
 import UpdateNotification from "./components/UpdateNotification";
 import LicenseLockModal from "./components/LicenseLockModal";
-import { bootstrapPermissions, canAccessPath, clearAuthState, getAuthValue, hasPermission, loadPermissions } from "./lib/rbac";
-import InvoiceView from "./pages/InvoiceView";
+import { bootstrapPermissions, canAccessPath, clearAuthState, getAuthValue, hasPermission, loadPermissions, NAV_PERMISSION_MAP } from "./lib/rbac";
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useState } from "react";
 import api from "./lib/api";
 
 function RepairRedirect() {
@@ -16,8 +15,10 @@ function RepairRedirect() {
 }
 
 const Login = lazy(() => import("./pages/Login"));
+const InvoiceView = lazy(() => import("./pages/InvoiceView"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Repairs = lazy(() => import("./pages/Repairs"));
+const Sales = lazy(() => import("./pages/Sales"));
 const ProductReservations = lazy(() => import("./pages/ProductReservations"));
 const Inventory = lazy(() => import("./pages/Inventory"));
 const InventoryModuleLayout = lazy(() => import("./pages/inventory/InventoryModuleLayout"));
@@ -60,6 +61,8 @@ const TaxFinancialReportsPage = lazy(() => import("./pages/reports/subpages/TaxF
 const RefundsReturnsPage = lazy(() => import("./pages/reports/subpages/RefundsReturnsPage"));
 const AuditReportsPage = lazy(() => import("./pages/reports/subpages/AuditReportsPage"));
 const ExportCenterPage = lazy(() => import("./pages/reports/subpages/ExportCenterPage"));
+const SyncRecovery = lazy(() => import("./pages/StaffOperations").then((module) => ({ default: module.SyncRecovery })));
+const ShiftHistory = lazy(() => import("./pages/StaffOperations").then((module) => ({ default: module.ShiftHistory })));
 const Backup = lazy(() => import("./pages/Backup"));
 const CustomerDetail = lazy(() => import("./pages/CustomerDetail"));
 const PurchaseOrders = lazy(() => import("./pages/PurchaseOrders"));
@@ -69,6 +72,7 @@ const PrintCenter = lazy(() => import("./pages/PrintCenter"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Search = lazy(() => import("./pages/Search"));
 const ActivityLog = lazy(() => import("./pages/ActivityLog"));
+const ClosingExceptions = lazy(() => import("./pages/ClosingExceptions"));
 const FinancialControl = lazy(() => import("./pages/FinancialControl"));
 const AccessDenied = lazy(() => import("./pages/AccessDenied"));
 const PermissionManagement = lazy(() => import("./pages/PermissionManagement"));
@@ -107,7 +111,35 @@ function hasRequiredCapability(requiredCapability, hasCapability) {
 }
 
 function RouteFallback() {
-  return <div className="h-dvh grid place-items-center text-slate-400">Loading workspace...</div>;
+  return <div className="h-dvh grid place-items-center text-slate-500 dark:text-slate-400">Loading workspace...</div>;
+}
+
+class WorkspaceErrorBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error, info) {
+    console.error("E Store workspace failed to render", error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="min-h-dvh grid place-items-center p-6">
+        <div className="max-w-md space-y-3 text-center" role="alert">
+          <h1 className="text-xl font-semibold">This page couldn’t open</h1>
+          <p>Reload the workspace to try again. Unsaved changes may be lost.</p>
+          <button type="button" className="rounded bg-slate-800 px-4 py-2 text-white"
+            onClick={() => window.location.reload()}>
+            Reload workspace
+          </button>
+        </div>
+      </main>
+    );
+  }
 }
 
 function Guard({ children }) {
@@ -192,6 +224,20 @@ function Guard({ children }) {
   return children;
 }
 
+function DesktopLanding() {
+  const { hasEntitlement } = useCapabilities();
+  const permissions = loadPermissions();
+  const preferPos = localStorage.getItem("estore.lowResource") === "true";
+  if (preferPos && hasEntitlement("core_pos") && canAccessPath("/pos", permissions)) {
+    return <Navigate to="/pos" replace />;
+  }
+  const firstAllowed = Object.entries(NAV_PERMISSION_MAP).find(
+    ([path, permission]) => hasPermission(permission, permissions)
+      && (path !== "/pos" || hasEntitlement("core_pos"))
+  );
+  return <Navigate to={firstAllowed?.[0] ?? "/access-denied"} replace />;
+}
+
 export default function App() {
   const Router = window.location.protocol === "file:" ? HashRouter : BrowserRouter;
 
@@ -199,8 +245,10 @@ export default function App() {
     <Router future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <LicenseLockModal />
       <UpdateNotification />
+      <WorkspaceErrorBoundary>
       <Suspense fallback={<RouteFallback />}>
       <Routes>
+        {window.istore?.desktop && <Route path="/" element={<Guard><DesktopLanding /></Guard>} />}
         <Route path="/login" element={<Login/>} />
         <Route element={<Guard><Layout/></Guard>}>
           <Route path="/access-denied" element={<AccessDenied/>} />
@@ -209,6 +257,7 @@ export default function App() {
           <Route path="/repair/:id" element={<RepairRedirect/>} />
           <Route path="/repairs/:id" element={<RepairRedirect/>} />
           <Route path="/r/:id" element={<RepairRedirect/>} />
+          <Route path="/sales" element={<Sales/>} />
           <Route path="/reservations" element={<ProductReservations/>} />
           <Route path="/inventory" element={<Navigate to="/inventory/overview" replace />} />
           <Route path="/inventory/*" element={<InventoryModuleLayout/>}>
@@ -242,6 +291,7 @@ export default function App() {
           <Route path="/advances" element={<AdvancePayments/>} />
           <Route path="/customers/:id" element={<CustomerDetail/>} />
           <Route path="/whatsapp" element={<WhatsAppManager/>} />
+          <Route path="/reports/operational-insights" element={<Dashboard insights />} />
           <Route path="/reports" element={<Navigate to="/reports/overview" replace />} />
           <Route path="/reports/*" element={<ReportsModuleLayout/>}>
             <Route path="overview" element={<OverviewDashboardPage />} />
@@ -262,9 +312,12 @@ export default function App() {
           </Route>
           <Route path="/barcodes" element={<Barcodes/>} />
           <Route path="/print-center" element={<PrintCenter/>} />
+          <Route path="/sync-recovery" element={<SyncRecovery/>} />
+          <Route path="/shift-history" element={<ShiftHistory/>} />
           <Route path="/backup" element={<Backup/>} />
           <Route path="/search" element={<Search/>} />
           <Route path="/audit" element={<ActivityLog/>} />
+          <Route path="/financials/exceptions" element={<ClosingExceptions />} />
           <Route path="/financials" element={<FinancialControl/>} />
           <Route path="/permissions" element={<PermissionManagement/>} />
           <Route path="/notifications" element={<Notifications/>} />
@@ -273,6 +326,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/dashboard"/>} />
       </Routes>
     </Suspense>
+    </WorkspaceErrorBoundary>
   </Router>
   </CapabilityProvider>;
 }

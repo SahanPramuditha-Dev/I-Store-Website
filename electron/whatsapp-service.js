@@ -29,11 +29,11 @@ function requestService(pathname, { method = "GET", token = "", timeoutMs = 1200
 }
 
 async function waitForExit(child, timeoutMs) {
-  if (!child || child.exitCode !== null) return true;
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return true;
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(false), timeoutMs);
     timer.unref?.();
-    child.once("exit", () => {
+    child.once("close", () => {
       clearTimeout(timer);
       resolve(true);
     });
@@ -56,6 +56,10 @@ function createWhatsAppService({ app, baseDataRoot }) {
   let owned = false;
   let lifecycleToken = "";
   let logHandle = null;
+  let monitor = null;
+  let generation = 0;
+  let restartDelay = 2000;
+  let startup = null;
 
   const serviceSource = app.isPackaged
     ? path.join(process.resourcesPath, "whatsapp-service")
@@ -69,13 +73,44 @@ function createWhatsAppService({ app, baseDataRoot }) {
     }
   }
 
-  async function start() {
+  function start(options = {}) {
+    if (startup) return startup;
+    const currentGeneration = generation;
+    startup = startOnce(options, currentGeneration).finally(() => { startup = null; });
+    if (!monitor) scheduleCheck(options, currentGeneration, restartDelay);
+    return startup;
+  }
+
+  function scheduleCheck(options, currentGeneration, delay) {
+    monitor = setTimeout(async () => {
+      if (generation !== currentGeneration) return;
+      try {
+        if (await requestService("/status") === 200) {
+          restartDelay = 2000;
+          delay = 10000;
+        } else {
+          if (generation !== currentGeneration) return;
+          if (!startup && !child) await startOnce(options, currentGeneration);
+          restartDelay = Math.min(restartDelay * 2, 60000);
+          delay = restartDelay;
+        }
+      } catch {
+        restartDelay = Math.min(restartDelay * 2, 60000);
+        delay = restartDelay;
+      }
+      if (generation === currentGeneration) scheduleCheck(options, currentGeneration, delay);
+    }, delay);
+    monitor.unref();
+  }
+
+  async function startOnce({ backendUrl }, currentGeneration) {
     if (await requestService("/status") === 200) {
       // A manually started or already-running service is reused but never
       // terminated by this desktop process.
-      owned = false;
       return { started: false, reused: true };
     }
+    if (generation !== currentGeneration) return { started: false, reused: false };
+    if (child) return { started: false, reused: false, pid: child.pid };
 
     const entrypoint = path.join(serviceSource, "server.js");
     if (!fs.existsSync(entrypoint)) {
@@ -95,6 +130,7 @@ function createWhatsAppService({ app, baseDataRoot }) {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: "1",
+        ...(backendUrl ? { PYTHON_BACKEND_URL: backendUrl } : {}),
         WHATSAPP_SERVICE_PORT: String(PORT),
         ISTORE_WHATSAPP_AUTH_DATA_PATH: path.join(serviceDataRoot, "auth"),
         ISTORE_WHATSAPP_CONFIG_FILE: path.join(serviceDataRoot, ".portal-bridge.env"),
@@ -106,7 +142,8 @@ function createWhatsAppService({ app, baseDataRoot }) {
     child.once("error", (error) => {
       try { fs.writeSync(logHandle, `[${new Date().toISOString()}] Start failed: ${error.message}\n`); } catch (_error) {}
     });
-    child.once("exit", () => {
+    child.once("close", (code, signal) => {
+      try { fs.writeSync(logHandle, `[${new Date().toISOString()}] WhatsApp service closed: ${signal ?? code}\n`); } catch (_error) {}
       child = null;
       owned = false;
       closeLog();
@@ -115,6 +152,10 @@ function createWhatsAppService({ app, baseDataRoot }) {
   }
 
   async function stop() {
+    generation += 1;
+    clearTimeout(monitor);
+    monitor = null;
+    restartDelay = 2000;
     const ownedChild = child;
     if (!owned || !ownedChild) {
       closeLog();

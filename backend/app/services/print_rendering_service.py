@@ -2,11 +2,14 @@ import json
 import logging
 import base64
 import io
+from datetime import datetime, timezone
 from html import escape
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting
+from app.utils.time import DEFAULT_TIMEZONE
 
 SOFTWARE_NAME = "E Store"
 DEFAULT_SHOP_NAME = "I Point"
@@ -139,6 +142,15 @@ def render_store_header(store: dict, *, thermal: bool = False) -> str:
     )
 
 
+def _invoice_line_description(row: dict) -> str:
+    description = escape(str(row.get("description") or row.get("item_name") or "Item"))
+    discount = _safe_float(row.get("discount_amount"))
+    if discount > 0:
+        original = _safe_float(row.get("original_unit_price"))
+        description += f"<br><small>Original: LKR {original:,.2f}/unit · Item discount: LKR {discount:,.2f}</small>"
+    return description
+
+
 def render_invoice_html(invoice: dict, store: dict, *, thermal: bool = False) -> str:
     """
     DEPRECATED: Legacy standard invoice renderer. Do not use for invoice rendering.
@@ -147,7 +159,7 @@ def render_invoice_html(invoice: dict, store: dict, *, thermal: bool = False) ->
     """
     line_rows = "".join(
         "<tr>"
-        f"<td>{escape(str(row.get('description') or row.get('item_name') or 'Line Item'))}</td>"
+        f"<td>{_invoice_line_description(row)}</td>"
         f"<td class='right'>{int(row.get('quantity') or 0)}</td>"
         f"<td class='right'>{_safe_float(row.get('unit_price')):,.2f}</td>"
         f"<td class='right'>{_safe_float(row.get('line_total')):,.2f}</td>"
@@ -162,7 +174,7 @@ def render_invoice_html(invoice: dict, store: dict, *, thermal: bool = False) ->
     body = f"""
     {render_store_header(store, thermal=thermal)}
     <div class="muted">Invoice: {escape(str(invoice.get("invoice_number") or ""))}</div>
-    <div class="muted">Date: {escape(str(invoice.get("created_at") or ""))}</div>
+    <div class="muted">Date: {escape(_printed_datetime(invoice.get("created_at"), invoice.get("time_zone")))}</div>
     <div class="muted">Customer: {escape(str(invoice.get("customer_name") or "Walk-in Customer"))}</div>
     <table>
       <thead><tr><th>Item</th><th class="right">Qty</th><th class="right">Unit</th><th class="right">Total</th></tr></thead>
@@ -184,102 +196,158 @@ def render_invoice_html(invoice: dict, store: dict, *, thermal: bool = False) ->
     return _document_shell(str(invoice.get("invoice_number") or "Invoice"), body, thermal=thermal)
 
 
+INVOICE_STYLE = """
+<style>
+  .inv { font-family: Figtree, 'Segoe UI', Arial, sans-serif; color: #1b1b2f; font-size: 13px; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .inv-head { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 20px; border-bottom: 3px solid #4338ca; }
+  .inv-head img { display: block; max-height: 60px; max-width: 220px; object-fit: contain; margin-bottom: 10px; }
+  .inv-shop { font-size: 22px; font-weight: 700; }
+  .inv-soft { color: #5a5a72; }
+  .inv-title { font-size: 26px; font-weight: 700; color: #4338ca; line-height: 1.2; }
+  .inv-status { display: inline-block; margin-top: 8px; padding: 3px 12px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+  .inv-paid { background: #dcf5e7; color: #0b6b43; }
+  .inv-part { background: #fdf0d2; color: #85520a; }
+  .inv-due { background: #fde3e6; color: #a31632; }
+  .inv-facts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 24px; padding: 20px 0; }
+  .inv-label { color: #5a5a72; font-size: 12px; margin-bottom: 2px; }
+  .inv-strong { font-weight: 700; font-size: 14px; }
+  .inv table { margin: 0; }
+  .inv th { background: #f1f0fb; color: #37346b; font-size: 12px; font-weight: 700; padding: 10px; border: 0; }
+  .inv td { padding: 11px 10px; border-bottom: 1px solid #e4e3ee; font-variant-numeric: tabular-nums; }
+  .inv thead { display: table-header-group; }
+  .inv tr { break-inside: avoid; }
+  .inv small { display: block; color: #5a5a72; font-size: 11.5px; }
+  .inv-num { text-align: right; white-space: nowrap; }
+  .inv-end { display: flex; justify-content: space-between; gap: 32px; margin-top: 20px; break-inside: avoid; }
+  .inv-notes { flex: 1; }
+  .inv-sum { width: 290px; }
+  .inv-row { display: flex; justify-content: space-between; padding: 5px 10px; font-variant-numeric: tabular-nums; }
+  .inv-total { background: #4338ca; color: #fff; font-weight: 700; font-size: 16px; padding: 10px; border-radius: 6px; margin: 6px 0; }
+  .inv-owing { color: #a31632; font-weight: 700; }
+  .inv-foot { margin-top: 28px; padding-top: 14px; border-top: 1px solid #e4e3ee; text-align: center; color: #5a5a72; font-size: 12px; }
+</style>
+"""
+
+
+def _printed_datetime(value, zone: str | None = None) -> str:
+    """A saved UTC time as the shop's own date and time, such as 22 Dec 2026, 6:20 PM."""
+    if not value:
+        return ""
+    try:
+        moment = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return str(value)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    try:
+        local = moment.astimezone(ZoneInfo(zone or DEFAULT_TIMEZONE))
+    except (ZoneInfoNotFoundError, ValueError):
+        local = moment.astimezone(ZoneInfo(DEFAULT_TIMEZONE))
+    return f"{local.day} {local:%b %Y}, {local.hour % 12 or 12}:{local:%M %p}"
+
+
+def _invoice_payment_state(invoice: dict, grand: float, paid: float, balance: float) -> tuple[str, str]:
+    if invoice.get("voided_at") or str(invoice.get("invoice_status") or "").lower() == "voided":
+        return "Voided", "inv-due"
+    if grand < 0:
+        return "Refund", "inv-part"
+    if balance <= 0.005:
+        return "Paid", "inv-paid"
+    return ("Part paid", "inv-part") if paid > 0 else ("Not paid", "inv-due")
+
+
 def render_invoice_html_modern(invoice: dict, store: dict, *, thermal: bool = False) -> str:
-    """
-    DEPRECATED: Legacy modern invoice renderer. Do not use for invoice rendering.
-    Kept as a migration backup only. All rendering must go through
-    render_invoice_html_from_store() -> _render_invoice_html_customizer().
-    """
-    # A more modern, attractive A4 invoice layout (lightweight inline styles)
-    created = escape(str(invoice.get("created_at") or invoice.get("date") or ""))
-    invoice_no = escape(str(invoice.get("invoice_number") or invoice.get("invoice_no") or invoice.get("id") or ""))
-    customer = escape(str(invoice.get("customer_name") or invoice.get("customer") or "Walk-in"))
-    payment_method = escape(str(invoice.get("payment_method") or invoice.get("payment_type") or "—"))
-    cashier = escape(str(invoice.get("cashier") or invoice.get("served_by") or "—"))
+    """The "modern" A4 invoice: white paper, one accent colour, and the true payment status."""
+    def text(value) -> str:
+        return escape(str(value or ""))
 
-    lines = invoice.get("lines") or invoice.get("items") or []
-    line_rows = "".join(
-        "<tr>"
-        f"<td style='padding:12px 10px;border-bottom:1px solid rgba(255,255,255,0.04);'>{escape(str(row.get('description') or row.get('item_name') or 'Item'))}</td>"
-        f"<td style='padding:12px 10px;border-bottom:1px solid rgba(255,255,255,0.04);text-align:center;'>{int(row.get('quantity') or 0)}</td>"
-        f"<td style='padding:12px 10px;border-bottom:1px solid rgba(255,255,255,0.04);text-align:right;'>{_safe_float(row.get('unit_price')):,.2f}</td>"
-        f"<td style='padding:12px 10px;border-bottom:1px solid rgba(255,255,255,0.04);text-align:right;'>{_safe_float(row.get('line_total')):,.2f}</td>"
-        "</tr>"
-        for row in lines
+    grand = _safe_float(invoice.get("grand_total") or invoice.get("total"))
+    discount = _safe_float(invoice.get("discount_total") or invoice.get("discount_amount"))
+    tax = _safe_float(invoice.get("tax_total") or invoice.get("tax_amount"))
+    subtotal = _safe_float(invoice.get("subtotal")) or grand + discount - tax
+    advance = _safe_float(invoice.get("advance_applied_total"))
+    paid = _safe_float(invoice.get("paid_total") or invoice.get("amount_paid"))
+    recorded_balance = invoice.get("balance_due")
+    balance = _safe_float(recorded_balance) if recorded_balance is not None else grand - paid - advance
+    status, status_class = _invoice_payment_state(invoice, grand, paid + advance, balance)
+
+    methods = list(dict.fromkeys(
+        str(payment.get("payment_method")).replace("_", " ").capitalize()
+        for payment in invoice.get("payments") or [] if payment.get("payment_method")
+    ))
+    method = ", ".join(methods) or str(invoice.get("payment_method") or "").replace("_", " ").capitalize()
+
+    rows = []
+    for row in invoice.get("lines") or invoice.get("items") or []:
+        details = []
+        if row.get("serial_number"):
+            details.append(f"IMEI or serial: {text(row['serial_number'])}")
+        if row.get("imei2"):
+            details.append(f"IMEI 2: {text(row['imei2'])}")
+        if int(row.get("warranty_days") or 0) > 0:
+            details.append(f"Warranty: {int(row['warranty_days'])} days")
+        rows.append(
+            f"<tr><td>{_invoice_line_description(row)}{''.join(f'<small>{line}</small>' for line in details)}</td>"
+            f"<td class='inv-num'>{_safe_float(row.get('quantity')):g}</td>"
+            f"<td class='inv-num'>{_format_money(row.get('unit_price'))}</td>"
+            f"<td class='inv-num'>{_format_money(row.get('line_total'))}</td></tr>"
+        )
+
+    def amount(label: str, value: float, css: str = "") -> str:
+        return f"<div class='inv-row {css}'><span>{label}</span><span>{_format_money(value)}</span></div>"
+
+    totals = amount("Subtotal", subtotal)
+    if discount:
+        totals += amount("Discount", -discount)
+    if tax:
+        totals += amount("Tax", tax)
+    totals += f"<div class='inv-row inv-total'><span>Total</span><span>LKR {_format_money(grand)}</span></div>"
+    if advance:
+        totals += amount("Advance used", advance)
+    totals += amount("Paid", paid)
+    if balance > 0.005:
+        totals += amount("Balance to pay", balance, "inv-owing")
+
+    contact = " · ".join(text(store.get(key)) for key in ("phone", "email", "website") if store.get(key))
+    logo = f"<img src='{text(store['shop_logo'])}' alt='' />" if store.get("shop_logo") else ""
+    tax_number = f"<div class='inv-soft'>Tax number: {text(store['tax_number'])}</div>" if store.get("tax_number") else ""
+    notes = "".join(
+        f"<div class='inv-label'>{label}</div><div style='margin-bottom:12px'>{text(store.get(key))}</div>"
+        for label, key in (("Returns", "return_policy"), ("Warranty", "warranty_terms")) if store.get(key)
     )
-
-    subtotal = _safe_float(invoice.get("subtotal") or invoice.get("sub_total") or invoice.get("total_before_tax") or invoice.get("grand_total"))
-    discount = _safe_float(invoice.get("discount_amount") or invoice.get("discount_total"))
-    tax = _safe_float(invoice.get("tax_amount") or invoice.get("tax_total"))
-    grand = _safe_float(invoice.get("grand_total") or invoice.get("total") or subtotal - discount + tax)
-    paid = _safe_float(invoice.get("paid_total") or invoice.get("amount_paid") or invoice.get("paid"))
-    balance = _safe_float(invoice.get("balance_due") or invoice.get("balance") or (grand - paid))
-
-    # Inline styles for modern dark header and light content
-    body = f"""
-    <div style='font-family: Inter, Arial, sans-serif; color:#e6eef8;'>
-      <div style='background:linear-gradient(90deg,#0b1220,#0f1724);padding:28px;border-radius:8px;color:#fff;margin-bottom:18px;'>
-        <div style='display:flex;justify-content:space-between;align-items:center;'>
-          <div style='min-width:40%;'>
-            {f"<img src='{escape(str(store.get('shop_logo') or ''))}' style='max-height:56px;object-fit:contain;margin-bottom:8px;'/>" if store.get('shop_logo') else ''}
-            <div style='font-size:20px;font-weight:800'>{escape(str(store.get('shop_name') or DEFAULT_SHOP_NAME))}</div>
-            <div style='color:rgba(255,255,255,0.7);margin-top:6px;font-size:12px'>{escape(str(store.get('address') or ''))}</div>
-            <div style='color:rgba(255,255,255,0.7);font-size:12px'>{escape(str(store.get('phone') or ''))} {escape(str(store.get('email') or ''))}</div>
-          </div>
-          <div style='text-align:right;min-width:280px;'>
-            <div style='font-size:13px;color:#94a3b8'>Invoice</div>
-            <div style='font-weight:800;font-size:20px;margin-top:6px'>{invoice_no}</div>
-            <div style='color:#94a3b8;margin-top:6px;font-size:12px'>{created}</div>
-            <div style='display:inline-block;padding:6px 10px;border-radius:999px;background:#0b815a;color:#dcfce7;margin-top:10px;font-weight:700;font-size:12px'>PAID</div>
-          </div>
+    served_by = invoice.get("created_by_name") or invoice.get("cashier") or invoice.get("salesperson")
+    date_text = _printed_datetime(invoice.get("created_at") or invoice.get("date"), invoice.get("time_zone"))
+    body = f"""{INVOICE_STYLE}
+    <div class="inv">
+      <div class="inv-head">
+        <div>{logo}
+          <div class="inv-shop">{text(store.get("shop_name") or DEFAULT_SHOP_NAME)}</div>
+          <div class="inv-soft">{text(store.get("address"))}</div>
+          <div class="inv-soft">{contact}</div>{tax_number}
+        </div>
+        <div style="text-align:right">
+          <div class="inv-title">{"Refund note" if grand < 0 else "Invoice"}</div>
+          <div class="inv-strong">{text(invoice.get("invoice_number") or invoice.get("invoice_no") or invoice.get("id"))}</div>
+          <div class="inv-status {status_class}">{status}</div>
         </div>
       </div>
-
-      <div style='display:grid;grid-template-columns:1fr 340px;gap:18px;margin-bottom:12px;'>
-        <div style='background:#0b1220;border-radius:8px;padding:16px;color:#dbeafe;'>
-          <div style='font-weight:700;margin-bottom:6px'>Customer</div>
-          <div style='color:#cbd5e1'>{customer}</div>
-        </div>
-        <div style='background:#0b1220;border-radius:8px;padding:16px;color:#dbeafe;'>
-          <div style='font-weight:700;margin-bottom:6px'>Payment</div>
-          <div style='color:#cbd5e1'>Method: {payment_method}</div>
-          <div style='color:#cbd5e1'>Cashier: {cashier}</div>
-          <div style='margin-top:8px;font-weight:800;font-size:18px;text-align:right'>{grand:,.2f}</div>
-        </div>
+      <div class="inv-facts">
+        <div><div class="inv-label">Customer</div>
+          <div class="inv-strong">{text(invoice.get("customer_name") or "Walk-in customer")}</div>
+          <div class="inv-soft">{text(invoice.get("customer_phone"))}</div></div>
+        <div><div class="inv-label">Date</div><div>{escape(date_text) or "-"}</div></div>
+        <div><div class="inv-label">Payment</div><div>{escape(method) or "-"}</div>
+          <div class="inv-soft">{f"Served by {text(served_by)}" if served_by else ""}</div></div>
       </div>
-
-      <div style='background:#071025;border-radius:10px;padding:8px;'>
-        <table style='width:100%;border-collapse:collapse;'>
-          <thead>
-            <tr style='color:#94a3b8;text-transform:uppercase;font-size:12px;'>
-              <th style='text-align:left;padding:10px 8px'>Item</th>
-              <th style='text-align:center;padding:10px 8px'>Qty</th>
-              <th style='text-align:right;padding:10px 8px'>Price</th>
-              <th style='text-align:right;padding:10px 8px'>Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {line_rows or "<tr><td colspan='4' style='padding:12px;color:#94a3b8'>No items found</td></tr>"}
-          </tbody>
-        </table>
-      </div>
-
-      <div style='display:flex;justify-content:flex-end;margin-top:16px;'>
-        <div style='min-width:300px;background:#071025;border-radius:8px;padding:14px;color:#dbeafe'>
-          <div style='display:flex;justify-content:space-between;margin-bottom:8px'><div>Subtotal</div><div>{subtotal:,.2f}</div></div>
-          <div style='display:flex;justify-content:space-between;margin-bottom:8px'><div>Discount</div><div>{discount:,.2f}</div></div>
-          <div style='display:flex;justify-content:space-between;margin-bottom:8px'><div>Tax</div><div>{tax:,.2f}</div></div>
-          <div style='display:flex;justify-content:space-between;margin-top:10px;font-weight:800;font-size:16px'><div>Total</div><div>{grand:,.2f}</div></div>
-        </div>
-      </div>
-
-      <div style='margin-top:20px;font-size:12px;color:#94a3b8'>
-        {escape(str(store.get('invoice_footer') or 'Thank you for shopping with us.'))}
-      </div>
-
+      <table>
+        <thead><tr><th>Item</th><th class="inv-num">Qty</th><th class="inv-num">Price</th><th class="inv-num">Amount</th></tr></thead>
+        <tbody>{"".join(rows) or "<tr><td colspan='4'>No items on this invoice.</td></tr>"}</tbody>
+      </table>
+      <div class="inv-end"><div class="inv-notes inv-soft">{notes}</div><div class="inv-sum">{totals}</div></div>
+      {_portal_qr_html(invoice)}
+      <div class="inv-foot">{text(store.get("invoice_footer") or store.get("receipt_message") or "Thank you for your purchase!")}</div>
     </div>
     """
-
     return _document_shell(str(invoice.get("invoice_number") or "Invoice"), body, thermal=thermal)
 
 
@@ -510,8 +578,8 @@ def _render_invoice_html_customizer(invoice: dict, store: dict, settings: dict, 
     # Items table
     line_rows = []
     for idx, row in enumerate(invoice.get("lines") or []):
-        desc = escape(str(row.get("description") or row.get("item_name") or ""))
-        qty = int(row.get("quantity") or 0)
+        desc = _invoice_line_description(row)
+        qty = f'{_safe_float(row.get("quantity")):g}'
         unit = _format_money(row.get("unit_price"))
         total = _format_money(row.get("line_total"))
         
@@ -578,8 +646,10 @@ def _render_invoice_html_customizer(invoice: dict, store: dict, settings: dict, 
 
     invoice_no_html = f"<div>Invoice No: {invoice_number}</div>" if header_config.get("show_invoice_no") else ""
     
-    date_part = created_at.split("T")[0] if "T" in created_at else created_at
-    time_part = created_at.split("T")[1][:5] if "T" in created_at else "-"
+    date_part, _, time_part = escape(
+        _printed_datetime(invoice.get("created_at"), invoice.get("time_zone"))
+    ).partition(", ")
+    time_part = time_part or "-"
     date_html = f"<div class='text-right'>Date: {date_part}</div>" if header_config.get("show_date") else ""
     cashier_html = f"<div>Served By: {salesperson}</div>" if header_config.get("show_cashier") else ""
     time_html = f"<div class='text-right'>Time: {time_part}</div>" if header_config.get("show_time") else ""
@@ -695,7 +765,7 @@ def render_invoice_html_from_store(
   store: dict,
   *,
   thermal: bool = False,
-  template: str | None = None,  # retained for API compat but no longer used for routing
+  template: str | None = None,
   preview: bool = False,
 ) -> str:
   """Unified invoice rendering entry point.
@@ -704,16 +774,21 @@ def render_invoice_html_from_store(
   1. The deployed customizer template from invoice_receipt_design.customizer.templates, or
   2. The system default settings (_get_system_default_settings) if no deployed template exists.
 
-  Legacy render_invoice_html() and render_invoice_html_modern() are no longer called by
-  this function. They exist only as migration backups.
+  The built-in "modern", "standard" and "compact" layouts are used only when the
+  caller asks for one by name.
 
   Args:
     invoice: Invoice data dict.
     store: Store profile dict (from get_store_profile_print_data).
     thermal: True for 80mm thermal, False for A4.
-    template: Ignored. Kept for API backward compatibility only.
+    template: Optional built-in invoice layout override.
     preview: True when rendering for design preview, False for production print.
   """
+  if template == "modern" and not thermal:
+    return render_invoice_html_modern(invoice, store)
+  if template in {"standard", "compact"}:
+    return render_invoice_html(invoice, store, thermal=thermal)
+
   mode = "preview" if preview else "production"
   format_label = "80mm thermal" if thermal else "A4"
 
@@ -834,6 +909,8 @@ def render_return_receipt_html(record: dict, store: dict, *, thermal: bool = Tru
 
 def render_payment_receipt_html(payment: dict, store: dict, *, thermal: bool = True) -> str:
     title = f"Payment Receipt {payment.get('payment_number') or payment.get('id') or ''}".strip()
+    balance = payment.get("balance_due")
+    balance_text = "Unavailable" if balance is None else f"{_safe_float(balance):,.2f}"
     body = f"""
     {render_store_header(store, thermal=thermal)}
     <div class="title">Payment Receipt</div>
@@ -841,14 +918,14 @@ def render_payment_receipt_html(payment: dict, store: dict, *, thermal: bool = T
       <div><strong>Payment No</strong><br>{escape(str(payment.get("payment_number") or payment.get("id") or "-"))}</div>
       <div><strong>Invoice</strong><br>{escape(str(payment.get("invoice_number") or payment.get("invoice_id") or "-"))}</div>
       <div><strong>Customer</strong><br>{escape(str(payment.get("customer_name") or "-"))}</div>
-      <div><strong>Date</strong><br>{escape(str(payment.get("created_at") or "-"))}</div>
+      <div><strong>Date</strong><br>{escape(_printed_datetime(payment.get("created_at")) or "-")}</div>
       <div><strong>Method</strong><br>{escape(str(payment.get("payment_method") or "-"))}</div>
       <div><strong>Reference</strong><br>{escape(str(payment.get("reference_number") or "-"))}</div>
     </div>
     <table class="totals">
       <tr><td><strong>Amount Received</strong></td><td class="right"><strong>{_safe_float(payment.get("amount")):,.2f}</strong></td></tr>
       <tr><td>Invoice Paid Total</td><td class="right">{_safe_float(payment.get("paid_total")):,.2f}</td></tr>
-      <tr><td>Balance Due</td><td class="right">{_safe_float(payment.get("balance_due")):,.2f}</td></tr>
+      <tr><td>Balance After Payment</td><td class="right">{balance_text}</td></tr>
     </table>
     <div class="muted" style="margin-top:8px;">{escape(str(payment.get("notes") or store.get("receipt_message") or ""))}</div>
     """

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { useFetch } from "../../hooks/useFetch";
 import api from "../../lib/api";
@@ -272,7 +273,7 @@ export default function MasterProducts() {
   return (
     <>
       <AppCard
-        title="Master Product Catalog & Variation Matrix"
+        title="Master Catalog"
         subtitle="Manage master product templates, variant spec combinations, and inventory hierarchy."
         actions={
           <div className="flex items-center gap-2">
@@ -280,7 +281,7 @@ export default function MasterProducts() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search master products..."
-              className="w-64 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="w-64 rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none"
             />
             <button
               onClick={() => {
@@ -304,12 +305,12 @@ export default function MasterProducts() {
               label: "Product Name",
               render: (r) => (
                 <div>
-                  <div className="font-bold text-slate-100">{r.name}</div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="font-bold text-token-text-primary">{r.name}</div>
+                  <div className="text-[11px] text-token-text-secondary">
                     {r.has_variants ? (
-                      <span className="text-indigo-400 font-semibold">Master Product ({r.variant_count} Variants)</span>
+                      <Link to={`/inventory/products?master=${r.id}`} className="font-semibold text-indigo-700 underline dark:text-indigo-300">{r.variant_count} variants · View SKUs</Link>
                     ) : (
-                      <span className="text-emerald-400 font-semibold">Single Item (No Variations)</span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Single Item (No Variations)</span>
                     )}
                   </div>
                 </div>
@@ -318,16 +319,16 @@ export default function MasterProducts() {
             {
               key: "brand",
               label: "Brand",
-              render: (r) => <span className="text-slate-200">{r.brand || "-"}</span>,
+              render: (r) => <span className="text-token-text-primary">{r.brand || "-"}</span>,
             },
             {
               key: "category",
               label: "Category",
-              render: (r) => <span className="text-slate-300">{r.category || "-"}</span>,
+              render: (r) => <span className="text-token-text-secondary">{r.category || "-"}</span>,
             },
             {
               key: "variants",
-              label: "Configured Variations",
+              label: "Sellable SKUs",
               render: (r) => (
                 <div className="flex flex-wrap gap-1.5 max-w-lg">
                   {r.variants?.length === 0 ? (
@@ -336,16 +337,16 @@ export default function MasterProducts() {
                     r.variants?.slice(0, 4).map((v) => (
                       <div
                         key={v.id}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-slate-950/70 border border-white/10 px-2 py-1 text-[11px] font-mono text-slate-200 shadow-sm hover:border-indigo-500/40 transition-colors"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-surface-ground dark:bg-slate-950/70 border border-token-border-subtle dark:border-white/10 px-2 py-1 text-[11px] font-mono text-token-text-secondary dark:text-slate-200 shadow-sm hover:border-indigo-500/40 transition-colors"
                       >
-                        <Tag size={11} className="text-indigo-400 shrink-0" />
+                        <Tag size={11} className="text-indigo-700 dark:text-indigo-400 shrink-0" />
                         <span>{v.sku}</span>
                         {v.default_selling_price > 0 && (
-                          <span className="text-[10px] text-emerald-400 font-sans font-semibold">
-                            Rs.{v.default_selling_price.toLocaleString()}
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-sans font-semibold">
+                            LKR {v.default_selling_price.toLocaleString()}
                           </span>
                         )}
-                        <span className={`text-[9px] font-sans px-1 py-0.2 rounded font-bold ${v.stock > 0 ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400"}`}>
+                        <span className={`text-[9px] font-sans px-1 py-0.2 rounded font-bold ${v.stock > 0 ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-300" : "bg-surface-ground dark:bg-slate-800 text-token-text-secondary dark:text-slate-400"}`}>
                           {v.stock} in stock
                         </span>
                         <div className="flex items-center gap-1 ml-0.5 border-l border-white/10 pl-1.5">
@@ -361,7 +362,7 @@ export default function MasterProducts() {
                               });
                               setEditingVariantModal(true);
                             }}
-                            className="text-slate-400 hover:text-indigo-400 transition-colors p-0.5"
+                            className="text-token-text-secondary hover:text-indigo-400 transition-colors p-0.5"
                             title="Edit Variant Details & Pricing"
                           >
                             <Edit size={11} />
@@ -372,7 +373,7 @@ export default function MasterProducts() {
                               setLabelQty(1);
                               setPrintLabelModal(true);
                             }}
-                            className="text-slate-400 hover:text-amber-400 transition-colors p-0.5"
+                            className="text-token-text-secondary hover:text-amber-400 transition-colors p-0.5"
                             title="Print Barcode Label"
                           >
                             <Printer size={11} />
@@ -382,7 +383,7 @@ export default function MasterProducts() {
                     ))
                   )}
                   {r.variants?.length > 4 && (
-                    <span className="text-[10px] text-indigo-400 font-semibold self-center">
+                    <span className="text-[10px] text-indigo-700 dark:text-indigo-400 font-semibold self-center">
                       +{r.variants.length - 4} more
                     </span>
                   )}
@@ -394,7 +395,7 @@ export default function MasterProducts() {
               label: "Status",
               align: "center",
               render: (r) => (
-                <span className="rounded bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-400">
+                <span className="rounded bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:text-emerald-400">
                   {r.status}
                 </span>
               ),
@@ -422,7 +423,7 @@ export default function MasterProducts() {
                       setWizardStep(2);
                       setWizardOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 px-2 py-1 text-xs font-semibold text-indigo-300 transition-colors"
+                    className="inline-flex items-center gap-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 px-2 py-1 text-xs font-semibold text-indigo-800 dark:text-indigo-300 transition-colors"
                     title="Add Variant"
                   >
                     <Plus size={12} /> Variant
@@ -442,7 +443,7 @@ export default function MasterProducts() {
                         toast(err.response?.data?.detail || err.message || "Failed to delete product", "error");
                       }
                     }}
-                    className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                    className="p-1 rounded text-token-text-secondary hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                     title="Delete Product"
                   >
                     <Trash2 size={14} />
@@ -464,16 +465,16 @@ export default function MasterProducts() {
               <Boxes size={20} />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="truncate text-base font-bold text-white tracking-wide">
+              <h3 className="truncate text-base font-bold text-slate-900 dark:text-white tracking-wide">
                 {wizardStep === 1
                   ? "Master Product Definition"
                   : wizardStep === 2
                   ? "Variation Attributes Setup"
                   : "Variant Matrix Preview"}
               </h3>
-              <p className="text-xs text-slate-400">Step {wizardStep} of 3 • Catalog Management</p>
+              <p className="text-xs text-token-text-secondary">Step {wizardStep} of 3 • Catalog Management</p>
             </div>
-            <div className="hidden sm:flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-1.5">
+            <div className="hidden sm:flex shrink-0 items-center gap-1.5 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-950/60 p-1.5">
               <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${wizardStep === 1 ? "bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-md shadow-indigo-500/20" : "text-slate-500"}`}>
                 1. Info
               </span>
@@ -495,8 +496,8 @@ export default function MasterProducts() {
           <form onSubmit={handleStep1Submit} className="space-y-5">
             {/* Product Name */}
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
-                Product Name <span className="text-rose-400">*</span>
+              <label className="block text-xs font-semibold text-token-text-secondary mb-1.5 uppercase tracking-wider">
+                Product Name <span className="text-rose-700 dark:text-rose-400">*</span>
               </label>
               <div className="relative group">
                 <input
@@ -504,7 +505,7 @@ export default function MasterProducts() {
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="e.g. Samsung Galaxy A56 5G"
-                  className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 transition-all focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-3 text-sm text-token-text-primary placeholder:text-token-text-muted transition-all focus:border-indigo-500 dark:focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
             </div>
@@ -512,7 +513,7 @@ export default function MasterProducts() {
             {/* Brand, Category & Product Type Selectors */}
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-token-text-secondary mb-1.5 uppercase tracking-wider">
                   Brand
                 </label>
                 <Select
@@ -531,7 +532,7 @@ export default function MasterProducts() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-token-text-secondary mb-1.5 uppercase tracking-wider">
                   Category
                 </label>
                 <Select
@@ -550,7 +551,7 @@ export default function MasterProducts() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-token-text-secondary mb-1.5 uppercase tracking-wider">
                   Product Type
                 </label>
                 <Select
@@ -570,25 +571,25 @@ export default function MasterProducts() {
             </div>
 
             {/* Has Variations Toggle Banner */}
-            <div className={`relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 ${form.has_variants ? "border-indigo-500/40 bg-gradient-to-r from-indigo-950/40 via-purple-950/20 to-slate-950 shadow-lg shadow-indigo-950/30" : "border-white/10 bg-slate-950/60"}`}>
+            <div className={`relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 ${form.has_variants ? "border-indigo-500/40 bg-surface-ground dark:bg-gradient-to-r dark:from-indigo-950/40 dark:via-purple-950/20 dark:to-slate-950 shadow-lg shadow-indigo-950/30" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-950/60"}`}>
               <div className="flex items-start gap-3.5">
                 <input
                   type="checkbox"
                   id="has_variants"
                   checked={form.has_variants}
                   onChange={(e) => setForm({ ...form, has_variants: e.target.checked })}
-                  className="mt-1 h-5 w-5 rounded-md border-white/20 bg-slate-900 text-indigo-600 focus:ring-indigo-500/30 cursor-pointer transition"
+                  className="mt-1 h-5 w-5 rounded-md border-token-border-subtle dark:border-white/20 bg-surface-ground dark:bg-slate-900 text-indigo-600 focus:ring-indigo-500/30 cursor-pointer transition"
                 />
                 <label htmlFor="has_variants" className="flex-1 cursor-pointer select-none">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-white tracking-wide">Product Has Variations</span>
+                    <span className="text-sm font-bold text-slate-900 dark:text-white tracking-wide">Product Has Variations</span>
                     {form.has_variants && (
-                      <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-bold text-indigo-300 border border-indigo-500/30 uppercase">
+                      <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-300 border border-indigo-500/30 uppercase">
                         Matrix Enabled
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  <p className="mt-1 text-xs leading-relaxed text-token-text-secondary">
                     Enable if product sells in different Storage, Color, RAM, or Condition combinations.
                   </p>
                 </label>
@@ -600,7 +601,7 @@ export default function MasterProducts() {
               <button
                 type="button"
                 onClick={() => setWizardOpen(false)}
-                className="rounded-xl border border-white/10 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-400 hover:bg-white/5 hover:text-slate-200 transition-all"
+                className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900 px-5 py-2.5 text-xs font-bold text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/5 hover:text-slate-200 transition-all"
               >
                 Cancel
               </button>
@@ -610,7 +611,7 @@ export default function MasterProducts() {
               >
                 {form.has_variants ? (
                   <>
-                    Next: Choose Attributes <span className="text-indigo-200">&rarr;</span>
+                    Next: Choose Attributes <span className="text-indigo-700 dark:text-indigo-200">&rarr;</span>
                   </>
                 ) : (
                   "Save Single Product"
@@ -623,9 +624,9 @@ export default function MasterProducts() {
         {wizardStep === 2 && (
           <div className="flex min-h-[320px] flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs leading-relaxed text-slate-400">
+              <div className="text-xs leading-relaxed text-token-text-secondary">
                 Select values for each attribute to generate the matrix for{" "}
-                <strong className="text-indigo-300">{form.name}</strong>.
+                <strong className="text-indigo-700 dark:text-indigo-300">{form.name}</strong>.
               </div>
               <div className="flex items-center gap-2">
                 {presetList.length > 0 && (
@@ -654,7 +655,7 @@ export default function MasterProducts() {
                 <button
                   type="button"
                   onClick={() => setNewAttrModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-bold text-indigo-300 hover:bg-indigo-500/15"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-bold text-indigo-800 dark:text-indigo-300 hover:bg-indigo-500/15"
                 >
                   <Plus size={14} /> Add Attribute
                 </button>
@@ -663,19 +664,19 @@ export default function MasterProducts() {
 
             <div className="flex-1 space-y-4 overflow-y-auto pr-1">
               {attributeList.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/10 bg-black/20 px-4 py-5 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-4 py-5 text-center text-xs text-token-text-secondary dark:text-slate-400">
                   No attributes are configured yet. Add at least one attribute and its values before generating a variant matrix.
                 </div>
               ) : (
                 attributeList.map((attr) => (
-                  <div key={attr.id} className="rounded-lg border border-white/10 bg-slate-900/60 p-3 space-y-2">
+                  <div key={attr.id} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/60 p-3 space-y-2">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-200 text-xs uppercase tracking-wider">{attr.display_name}</span>
+                        <span className="font-bold text-token-text-primary text-xs uppercase tracking-wider">{attr.display_name}</span>
                         <button
                           type="button"
                           onClick={() => handleRemoveAttribute(attr)}
-                          className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-800 dark:text-rose-300 hover:bg-rose-500/20"
                           title="Remove attribute"
                         >
                           <Trash2 size={10} /> Remove
@@ -684,7 +685,7 @@ export default function MasterProducts() {
                       <button
                         type="button"
                         onClick={() => setSelectedAttrForVal(attr)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 hover:underline"
                       >
                         <Plus size={12} /> Add Value
                       </button>
@@ -711,7 +712,7 @@ export default function MasterProducts() {
                               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                                 checked
                                   ? "border-indigo-500 bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                                  : "border-white/10 bg-black/30 text-slate-400 hover:border-white/20"
+                                  : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/30 text-token-text-secondary dark:text-slate-400 hover:border-white/20"
                               }`}
                             >
                               {checked && <Check size={13} />}
@@ -722,7 +723,7 @@ export default function MasterProducts() {
                                   e.stopPropagation();
                                   handleRemoveValue(attr, { ...v, attribute_id: attr.id });
                                 }}
-                                className="ml-2 rounded-full p-0.5 text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
+                                className="ml-2 rounded-full p-0.5 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
                                 title="Remove value"
                               >
                                 <Trash2 size={11} />
@@ -737,12 +738,12 @@ export default function MasterProducts() {
               )}
 
               {selectedAttrForVal && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-black/40 p-2.5">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/40 p-2.5">
                   <input
                     value={newValName}
                     onChange={(e) => setNewValName(e.target.value)}
                     placeholder={`New ${selectedAttrForVal.name} value (e.g. 512GB)...`}
-                    className="min-w-0 flex-1 rounded border border-white/10 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none"
+                    className="min-w-0 flex-1 rounded border border-token-border-interactive bg-surface-input px-2.5 py-1.5 text-xs text-token-text-primary focus:outline-none"
                   />
                   <button
                     type="button"
@@ -754,7 +755,7 @@ export default function MasterProducts() {
                   <button
                     type="button"
                     onClick={() => setSelectedAttrForVal(null)}
-                    className="rounded bg-white/5 px-2 py-1.5 text-xs font-semibold text-slate-400"
+                    className="rounded bg-surface-ground dark:bg-white/5 px-2 py-1.5 text-xs font-semibold text-token-text-secondary dark:text-slate-400"
                   >
                     Cancel
                   </button>
@@ -766,7 +767,7 @@ export default function MasterProducts() {
               <button
                 type="button"
                 onClick={() => setWizardStep(1)}
-                className="rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10"
+                className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-4 py-2 text-xs font-bold text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
               >
                 &larr; Back
               </button>
@@ -784,13 +785,13 @@ export default function MasterProducts() {
 
         {wizardStep === 3 && (
           <div className="space-y-4">
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-token-text-secondary">
               Review generated variant matrix combinations. Untick any combinations that are not produced by the manufacturer before saving.
             </div>
 
-            <div className="max-h-80 overflow-y-auto rounded-lg border border-white/10 bg-black/40">
-              <table className="w-full text-left text-xs text-slate-300">
-                <thead className="bg-slate-900 text-slate-400 uppercase text-[10px] font-bold sticky top-0 border-b border-white/10">
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/40">
+              <table className="w-full text-left text-xs text-token-text-secondary">
+                <thead className="bg-surface-ground dark:bg-slate-900 text-token-text-secondary dark:text-slate-400 uppercase text-[10px] font-bold sticky top-0 border-b border-token-border-subtle dark:border-white/10">
                   <tr>
                     <th className="p-2.5 text-center">Include</th>
                     <th className="p-2.5">Suggested SKU</th>
@@ -805,16 +806,16 @@ export default function MasterProducts() {
                           type="checkbox"
                           checked={pv.selected}
                           onChange={() => togglePreviewVariant(pv.id)}
-                          className="h-4 w-4 rounded border-white/20 bg-slate-900 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          className="h-4 w-4 rounded border-token-border-subtle dark:border-white/20 bg-surface-ground dark:bg-slate-900 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                         />
                       </td>
-                      <td className="p-2.5 font-mono text-indigo-300 font-semibold">{pv.sku}</td>
+                      <td className="p-2.5 font-mono text-indigo-700 dark:text-indigo-300 font-semibold">{pv.sku}</td>
                       <td className="p-2.5">
                         <div className="flex flex-wrap gap-1">
                           {pv.combination.map((c, i) => (
                             <span
                               key={i}
-                              className="rounded bg-white/5 border border-white/10 px-2 py-0.5 text-[11px] text-slate-200"
+                              className="rounded bg-surface-ground dark:bg-white/5 border border-token-border-subtle dark:border-white/10 px-2 py-0.5 text-[11px] text-token-text-secondary dark:text-slate-200"
                             >
                               {c.attribute_name}: <strong>{c.value}</strong>
                             </span>
@@ -828,8 +829,8 @@ export default function MasterProducts() {
             </div>
 
             <div className="flex justify-between items-center pt-2 border-t border-white/10">
-              <span className="text-xs text-slate-400">
-                Selected <strong className="text-indigo-300">{variantPreviews.filter((v) => v.selected).length}</strong> of {variantPreviews.length} combinations
+              <span className="text-xs text-token-text-secondary">
+                Selected <strong className="text-indigo-700 dark:text-indigo-300">{variantPreviews.filter((v) => v.selected).length}</strong> of {variantPreviews.length} combinations
               </span>
               <button
                 type="button"
@@ -852,14 +853,14 @@ export default function MasterProducts() {
       >
         <form onSubmit={handleAddAttribute} className="space-y-4 px-5 py-5 sm:px-6 sm:py-6">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-token-text-secondary">
               Attribute Name
             </label>
             <input
               value={newAttrName}
               onChange={(e) => setNewAttrName(e.target.value)}
               placeholder="e.g. Storage, Color, RAM"
-              className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-3 text-sm text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               autoFocus
             />
           </div>
@@ -868,7 +869,7 @@ export default function MasterProducts() {
             <button
               type="button"
               onClick={() => setNewAttrModal(false)}
-              className="rounded-xl border border-white/10 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-400 hover:bg-white/5 hover:text-slate-200 transition-all"
+              className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900 px-5 py-2.5 text-xs font-bold text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/5 hover:text-slate-200 transition-all"
             >
               Cancel
             </button>
@@ -906,33 +907,33 @@ export default function MasterProducts() {
         >
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-slate-300">
-                SKU <span className="text-rose-400">*</span>
+              <label className="mb-1 block text-xs font-semibold uppercase text-token-text-secondary">
+                SKU <span className="text-rose-700 dark:text-rose-400">*</span>
               </label>
               <input
                 required
                 value={editVariantForm.sku}
                 onChange={(e) => setEditVariantForm({ ...editVariantForm, sku: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-2.5 text-sm text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-slate-300">
+              <label className="mb-1 block text-xs font-semibold uppercase text-token-text-secondary">
                 Barcode / EAN
               </label>
               <input
                 value={editVariantForm.barcode}
                 onChange={(e) => setEditVariantForm({ ...editVariantForm, barcode: e.target.value })}
                 placeholder="e.g. 8901234567890"
-                className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-2.5 text-sm text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-slate-300">
-                Default Cost Price (Rs.)
+              <label className="mb-1 block text-xs font-semibold uppercase text-token-text-secondary">
+                Default Cost Price (LKR)
               </label>
               <input
                 type="number"
@@ -940,12 +941,12 @@ export default function MasterProducts() {
                 step="0.01"
                 value={editVariantForm.default_cost_price}
                 onChange={(e) => setEditVariantForm({ ...editVariantForm, default_cost_price: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-2.5 text-sm text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase text-slate-300">
-                Default Selling Price (Rs.)
+              <label className="mb-1 block text-xs font-semibold uppercase text-token-text-secondary">
+                Default Selling Price (LKR)
               </label>
               <input
                 type="number"
@@ -953,13 +954,13 @@ export default function MasterProducts() {
                 step="0.01"
                 value={editVariantForm.default_selling_price}
                 onChange={(e) => setEditVariantForm({ ...editVariantForm, default_selling_price: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-2.5 text-sm text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase text-slate-300">
+            <label className="mb-1 block text-xs font-semibold uppercase text-token-text-secondary">
               Status
             </label>
             <Select
@@ -978,7 +979,7 @@ export default function MasterProducts() {
             <button
               type="button"
               onClick={() => setEditingVariantModal(false)}
-              className="rounded-xl border border-white/10 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-400 hover:bg-white/5 hover:text-slate-200 transition-all"
+              className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900 px-5 py-2.5 text-xs font-bold text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/5 hover:text-slate-200 transition-all"
             >
               Cancel
             </button>
@@ -1000,13 +1001,13 @@ export default function MasterProducts() {
         maxWidth="sm"
       >
         <div className="space-y-4 px-5 py-5 sm:px-6 sm:py-6">
-          <div className="rounded-xl border border-indigo-500/30 bg-slate-950 p-4 text-center">
-            <div className="text-xs font-bold text-indigo-400 uppercase tracking-wider">{printTarget?.product_name || "Product"}</div>
-            <div className="my-1.5 font-mono text-base font-extrabold text-white tracking-widest">{printTarget?.sku}</div>
-            <div className="text-xs text-slate-400">Barcode: {printTarget?.barcode || printTarget?.sku}</div>
+          <div className="rounded-xl border border-indigo-500/30 bg-surface-ground p-4 text-center">
+            <div className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider">{printTarget?.product_name || "Product"}</div>
+            <div className="my-1.5 font-mono text-base font-extrabold text-slate-900 dark:text-white tracking-widest">{printTarget?.sku}</div>
+            <div className="text-xs text-token-text-secondary">Barcode: {printTarget?.barcode || printTarget?.sku}</div>
             {printTarget?.default_selling_price > 0 && (
-              <div className="mt-2 text-sm font-extrabold text-emerald-400">
-                Rs. {Number(printTarget.default_selling_price).toLocaleString()}
+              <div className="mt-2 text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                LKR {Number(printTarget.default_selling_price).toLocaleString()}
               </div>
             )}
             
@@ -1019,7 +1020,7 @@ export default function MasterProducts() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase text-slate-300">
+            <label className="mb-1 block text-xs font-semibold uppercase text-token-text-secondary">
               Number of Copies
             </label>
             <input
@@ -1028,7 +1029,7 @@ export default function MasterProducts() {
               max="100"
               value={labelQty}
               onChange={(e) => setLabelQty(Math.max(1, parseInt(e.target.value) || 1))}
-              className="w-full rounded-xl border border-white/15 bg-slate-950/80 px-4 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-token-border-interactive bg-surface-input px-4 py-2.5 text-sm text-token-text-primary focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
@@ -1036,7 +1037,7 @@ export default function MasterProducts() {
             <button
               type="button"
               onClick={() => setPrintLabelModal(false)}
-              className="rounded-xl border border-white/10 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-400 hover:bg-white/5"
+              className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900 px-5 py-2.5 text-xs font-bold text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/5"
             >
               Cancel
             </button>

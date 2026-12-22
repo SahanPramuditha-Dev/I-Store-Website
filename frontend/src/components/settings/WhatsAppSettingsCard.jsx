@@ -9,7 +9,7 @@ export default function WhatsAppSettingsCard() {
     const [qrCodeUrl, setQrCodeUrl] = useState(null);
     const [user, setUser] = useState(null);
     const [testPhone, setTestPhone] = useState('');
-    const [testMsg, setTestMsg] = useState('Hello from I Store POS!');
+    const [testMsg, setTestMsg] = useState('Hello from E Store POS!');
     const [sending, setSending] = useState(false);
     const [feedback, setFeedback] = useState('');
 

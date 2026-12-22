@@ -32,7 +32,7 @@ function startPortalBridge({ connected, send, env = process.env, fetchImpl = fet
                     const expires = Date.parse(job.expiresAt.replace(' ', 'T').replace(/Z?$/, 'Z'));
                     if (/^\d{6}$/.test(job.code) && /^\+?\d{9,15}$/.test(job.phone) && expires > now() + 10000 && connected()) {
                         try {
-                            sent = (await send(job.phone, `Your I-Store verification code is ${job.code}. It expires in 5 minutes. Do not share this code.`, expires))?.success === true;
+                            sent = (await send(job.phone, `Your E Store verification code is ${job.code}. It expires in 5 minutes. Do not share this code.`, expires))?.success === true;
                         } catch { /* Unknown outcome: do not resend. */ }
                     }
                     pendingAck = { id: job.id, claim: job.claim, sent };

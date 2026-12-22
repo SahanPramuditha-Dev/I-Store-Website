@@ -41,14 +41,14 @@ export function PrintJobCard({ jobCard: propJobCard, settings, storeProfile }) {
       <div className={`grid ${isA4 ? 'grid-cols-2 gap-6' : 'grid-cols-1 gap-4'} mb-6`}>
         {/* Customer Details */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-100">
-          <h3 className="text-xs font-bold uppercase text-slate-400 mb-2">Customer Details</h3>
+          <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2">Customer Details</h3>
           <div className="font-semibold text-lg">{jobCard.customer_name}</div>
           <div className="text-sm opacity-80">{jobCard.customer_phone}</div>
         </div>
 
         {/* Device Details */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-100">
-          <h3 className="text-xs font-bold uppercase text-slate-400 mb-2">Device Details</h3>
+          <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2">Device Details</h3>
           <div className="font-semibold">{jobCard.device_model}</div>
           <div className="text-sm opacity-80">IMEI: {jobCard.device_imei}</div>
         </div>
@@ -56,7 +56,7 @@ export function PrintJobCard({ jobCard: propJobCard, settings, storeProfile }) {
 
       {/* Issue Details */}
       <div className="mb-6">
-        <h3 className="text-xs font-bold uppercase text-slate-400 mb-2 border-b pb-1">Reported Issue</h3>
+        <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2 border-b pb-1">Reported Issue</h3>
         <p className="text-sm p-3 bg-slate-50 rounded-lg whitespace-pre-wrap">
           {jobCard.issue_description}
         </p>
@@ -65,8 +65,8 @@ export function PrintJobCard({ jobCard: propJobCard, settings, storeProfile }) {
       {/* Estimates */}
       <div className="flex justify-end mb-8">
         <div className="text-right p-4 bg-slate-50 rounded-lg min-w-[200px]">
-          <div className="text-xs font-bold uppercase text-slate-400 mb-1">Estimated Cost</div>
-          <div className="text-2xl font-bold">Rs. {jobCard.estimated_cost.toFixed(2)}</div>
+          <div className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">Estimated Cost</div>
+          <div className="text-2xl font-bold">LKR {jobCard.estimated_cost.toFixed(2)}</div>
         </div>
       </div>
 

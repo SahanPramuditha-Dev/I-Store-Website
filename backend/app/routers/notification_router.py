@@ -163,6 +163,16 @@ def _serialize_notification(row: Notification) -> dict:
         action_url = "/warranty"
         action_label = "View Warranty"
 
+    if row.entity_id is not None and row.entity_type == "RepairTicket":
+        action_url = f"/repairs?id={row.entity_id}"
+        action_label = "Open Repair"
+    elif row.entity_id is not None and row.entity_type == "Sale":
+        action_url = f"/invoice/{row.entity_id}"
+        action_label = "Open Invoice"
+    elif row.entity_id is not None and row.entity_type == "WarrantyRecord":
+        action_url = f"/warranty?id={row.entity_id}"
+        action_label = "Open Warranty"
+
     clean_msg = _clean_human_message(row.message)
 
     return {
@@ -266,10 +276,10 @@ def _refresh_notifications(db: Session) -> dict:
     active_low_stock_ids = set()
     for item in low_stock_items:
         active_low_stock_ids.add(item.id)
-        title = f"Low Stock: {item.name}"
         qty = int(item.quantity or 0)
+        title = f"{'Out of stock' if qty <= 0 else 'Low stock'}: {item.name}"
         threshold = int(item.low_stock_threshold or 0)
-        message = f"{item.name} stock is {qty} (minimum threshold is {threshold})."
+        message = f"{qty} available · minimum {threshold}."
         if _add_or_update_notification(
             db,
             notif_type="Low Stock",

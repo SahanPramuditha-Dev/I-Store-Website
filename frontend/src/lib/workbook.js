@@ -1,12 +1,18 @@
-import writeExcelFile from "write-excel-file/browser";
-
 export async function createWorkbookBlob(header, body, sheetName = "Report") {
-  const cell = (value) => {
-    if (value == null) return { value: "", type: String };
-    if (typeof value === "number") return { value, type: Number };
-    if (typeof value === "boolean") return { value, type: Boolean };
-    return { value: String(value), type: String };
-  };
-  const data = [header.map(cell), ...body.map((row) => row.map(cell))];
-  return writeExcelFile(data, { sheet: String(sheetName || "Report").slice(0, 31) }).toBlob();
+  const { default: WorkbookWorker } = await import("./workbook.worker.js?worker&inline");
+  const worker = new WorkbookWorker();
+
+  try {
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if (data.error) reject(new Error(data.error));
+        else resolve(data.blob);
+      };
+      worker.onerror = (event) => reject(new Error(event.message || "Unable to generate workbook"));
+      worker.onmessageerror = () => reject(new Error("Unable to read the generated workbook"));
+      worker.postMessage({ header, body, sheetName });
+    });
+  } finally {
+    worker.terminate();
+  }
 }

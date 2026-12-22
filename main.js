@@ -236,7 +236,7 @@ function createWindow() {
     height: 900,
     minWidth:  1024,
     minHeight: 720,
-    title: "I-Store ERP",
+    title: "E Store",
     webPreferences: {
       preload:            path.join(__dirname, "preload.js"),
       contextIsolation:   true,

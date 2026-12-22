@@ -2,9 +2,9 @@ import uuid
 import os
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import create_access_token, get_current_user, hash_password, verify_password
@@ -14,6 +14,9 @@ from app.models import AppSetting, Role, User
 from app.schemas import TokenResponse, UserOut
 from app.models import AuthSession, LoginAttempt
 from app.core.tenant_guard import scope_query
+from app.services.password_recovery import (
+    account_for_code, deliver_recovery_code, enrolled_address, recovery_enabled, send_recovery_email,
+)
 import hashlib
 from datetime import datetime
 from app.services.security_service import (
@@ -66,7 +69,12 @@ class BootstrapOwnerIn(BaseModel):
 
 
 class RecoveryHelpIn(BaseModel):
-    username_hint: str | None = None
+    username_hint: str | None = Field(default=None, max_length=80)
+
+
+class RecoveryResetIn(BaseModel):
+    code: str = Field(max_length=160)
+    new_password: str = Field(max_length=256)
 
 
 def _owner_exists(db: Session) -> bool:
@@ -264,6 +272,7 @@ async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends
             "branch_id": user.branch_id,
             "jti": token_jti,
             "sid": session_code,
+            "remember_me": remember_me,
         },
         expires_delta=timedelta(minutes=expiry_minutes),
     )
@@ -286,20 +295,59 @@ async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends
 
 @router.post("/recovery-help")
 @limiter.limit("5/hour")
-def request_recovery_help(payload: RecoveryHelpIn, request: Request, db: Session = Depends(get_db)):
-    """Record a recovery-support request without disclosing account existence."""
-    username_hint = str(payload.username_hint or "").strip()[:80] or None
+def request_recovery_help(payload: RecoveryHelpIn, request: Request, background: BackgroundTasks):
+    if not recovery_enabled():
+        raise HTTPException(status_code=503, detail="Email recovery is unavailable. Contact your E Store administrator.")
+    username = (payload.username_hint or "").strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Enter your username.")
+    background.add_task(deliver_recovery_code, username)
+    return {"ok": True}
+
+
+def _reset_password(db, target, password):
+    """Replace the credential once and revoke sessions in the same transaction."""
+    issues = validate_password_against_policy(password, get_security_settings(db))
+    if issues:
+        raise HTTPException(status_code=400, detail=" ".join(issues))
+    now = utcnow()
+    updated = db.query(User).filter(
+        User.id == target.id, User.password_hash == target.password_hash,
+        User.is_active == True, User.is_deleted == False,
+    ).update({
+        User.password_hash: hash_password(password),
+        User.last_password_change_at: now,
+        User.failed_login_count: 0,
+        User.account_locked_until: None,
+    }, synchronize_session=False)
+    if updated != 1:
+        raise HTTPException(status_code=409, detail="Account changed. Start the reset again.")
+    db.query(AuthSession).filter(AuthSession.user_id == target.id, AuthSession.is_active == True).update({
+        AuthSession.is_active: False,
+        AuthSession.is_current: False,
+        AuthSession.revoked_at: now,
+        AuthSession.revoke_reason: "Password reset",
+    }, synchronize_session=False)
+    db.commit()
+
+
+@router.post("/recovery-reset")
+@limiter.limit("10/hour")
+def complete_recovery(payload: RecoveryResetIn, request: Request, background: BackgroundTasks,
+                      db: Session = Depends(get_db)):
+    target = account_for_code(db, payload.code.strip())
+    if not target:
+        raise HTTPException(status_code=400, detail="That reset code is invalid or expired.")
+    address = enrolled_address(target)
+    _reset_password(db, target, payload.new_password)
     record_security_audit(
-        db,
-        action="password_recovery_help_requested",
-        target_type="authentication",
-        target_ref=username_hint,
-        detail="Password recovery help requested from the sign-in screen",
-        ip_address=get_request_ip(request),
-        device_info=get_request_device_info(request),
-        result="requested",
+        db, action="password_reset", user_id=target.id, target_type="user",
+        target_id=target.id, detail="Password reset through email recovery", result="success",
+        ip_address=get_request_ip(request), device_info=get_request_device_info(request),
     )
-    return {"ok": True, "message": "Your request has been recorded."}
+    background.add_task(send_recovery_email, address, "E Store password changed",
+                        "Your password was reset. Contact your E Store administrator if you did not make this change.")
+    return {"ok": True}
 
 
 @router.post("/login-pin", response_model=TokenResponse)
@@ -586,13 +634,7 @@ def reset_password(
     new_password = str(payload.get("new_password") or "").strip()
     if not new_password:
         raise HTTPException(status_code=400, detail="new_password is required")
-    security = get_security_settings(db)
-    issues = validate_password_against_policy(new_password, security)
-    if issues:
-        raise HTTPException(status_code=400, detail=" ".join(issues))
-    target.password_hash = hash_password(new_password)
-    target.last_password_change_at = utcnow()
-    db.commit()
+    _reset_password(db, target, new_password)
     record_security_audit(
         db,
         action="password_reset",

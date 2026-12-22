@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Building2,
+  CreditCard,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -21,12 +22,14 @@ import {
   UserCheck,
 } from "lucide-react";
 import { Badge, Button, Input, KpiCard, SectionCard, Select, Table, WorkstationNotice } from "../../components/UI";
+import { SettingsPageState } from "./SettingsSectionShell";
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const SECTION_LIST = [
   { id: "identity", label: "Business Identity", icon: Building2 },
   { id: "contact", label: "Contact Information", icon: Globe },
   { id: "address", label: "Address", icon: MapPinned },
+  { id: "payment", label: "Bank Details", icon: CreditCard },
   { id: "hours", label: "Business Hours", icon: Clock3 },
   { id: "branding", label: "Logo & Branding", icon: ImageUp },
   { id: "branches", label: "Branch Profiles", icon: Landmark },
@@ -104,6 +107,7 @@ function buildDefaultStoreProfile() {
       country: "Sri Lanka",
       google_map_link: "",
     },
+    payment_details: { bank_name: "", account_name: "", account_number: "", branch: "" },
     business_hours: {
       ...baseHours,
       preset: "Standard",
@@ -309,7 +313,7 @@ function MiniQrPreview({ text }) {
 function FieldLabel({ title, hint }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{title}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{title}</span>
       {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
     </div>
   );
@@ -317,20 +321,20 @@ function FieldLabel({ title, hint }) {
 
 function InlineError({ text }) {
   if (!text) return null;
-  return <p className="text-[11px] text-rose-300 mt-1">{text}</p>;
+  return <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-1">{text}</p>;
 }
 
 function DayRow({ day, value, onChange }) {
   return (
-    <div className="grid grid-cols-12 gap-2 items-center rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
-      <div className="col-span-3 text-xs font-semibold text-slate-200">{day}</div>
+    <div className="grid grid-cols-12 gap-2 items-center rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
+      <div className="col-span-3 text-xs font-semibold text-slate-700 dark:text-slate-200">{day}</div>
       <div className="col-span-3">
         <Input type="time" value={value?.open || "09:00"} onChange={(e) => onChange({ ...(value || {}), open: e.target.value })} />
       </div>
       <div className="col-span-3">
         <Input type="time" value={value?.close || "19:00"} onChange={(e) => onChange({ ...(value || {}), close: e.target.value })} />
       </div>
-      <label className="col-span-3 flex items-center justify-end gap-2 text-xs text-slate-300">
+      <label className="col-span-3 flex items-center justify-end gap-2 text-xs text-slate-700 dark:text-slate-300">
         <input type="checkbox" checked={!!value?.enabled} onChange={(e) => onChange({ ...(value || {}), enabled: e.target.checked })} />
         Open
       </label>
@@ -377,7 +381,8 @@ export default function StoreProfileSettings({
     // keep current baseline while user edits; replaced on successful save/discard
   }, [profile, sectionValue]);
 
-  const dirty = hash(profile) !== hash(baselineRef.current);
+  const page = useContext(SettingsPageState);
+  const dirty = page ? page.dirty : hash(profile) !== hash(baselineRef.current);
   const errors = useMemo(() => computeErrors(profile), [profile]);
   const hasErrors = Object.keys(errors).length > 0;
   const requiredChecks = useMemo(() => requiredFieldChecks(profile), [profile]);
@@ -463,7 +468,8 @@ export default function StoreProfileSettings({
     if (!dirty) return;
     const ok = await confirm("Discard Changes", "Discard unsaved Store Profile changes?");
     if (!ok) return;
-    onSectionChange(clone(baselineRef.current));
+    if (page) page.discard();
+    else onSectionChange(clone(baselineRef.current));
     toast("Changes discarded", "info");
   };
 
@@ -655,20 +661,20 @@ export default function StoreProfileSettings({
 
       <SectionCard title="Auto QR Profiles" subtitle="Generated from website, WhatsApp, and map settings">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <p className="text-xs font-bold text-slate-300 mb-2">Website QR</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Website QR</p>
             <MiniQrPreview text={profile.qr_profiles.website_qr_text || profile.contact_information.website_url} />
-            <p className="text-[10px] text-slate-400 mt-2 break-all">{profile.qr_profiles.website_qr_text || "-"}</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 break-all">{profile.qr_profiles.website_qr_text || "-"}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <p className="text-xs font-bold text-slate-300 mb-2">WhatsApp QR</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">WhatsApp QR</p>
             <MiniQrPreview text={profile.qr_profiles.whatsapp_qr_text || profile.contact_information.whatsapp_number} />
-            <p className="text-[10px] text-slate-400 mt-2 break-all">{profile.qr_profiles.whatsapp_qr_text || "-"}</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 break-all">{profile.qr_profiles.whatsapp_qr_text || "-"}</p>
           </div>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <p className="text-xs font-bold text-slate-300 mb-2">Map QR</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">Map QR</p>
             <MiniQrPreview text={profile.qr_profiles.map_qr_text || profile.address.google_map_link} />
-            <p className="text-[10px] text-slate-400 mt-2 break-all">{profile.qr_profiles.map_qr_text || "-"}</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 break-all">{profile.qr_profiles.map_qr_text || "-"}</p>
           </div>
         </div>
       </SectionCard>
@@ -710,13 +716,13 @@ export default function StoreProfileSettings({
                       type="button"
                       onClick={() => setActiveSection(section.id)}
                       className={`flex-1 px-3 py-2 rounded-lg border text-xs font-semibold text-left flex items-center gap-2 ${
-                        activeSection === section.id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-100" : "bg-white/5 border-white/10 text-slate-300 hover:text-white"
+                        activeSection === section.id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-800 dark:text-indigo-100" : "bg-surface-ground dark:bg-white/5 border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:text-token-text-primary"
                       }`}
                     >
                       <Icon size={13} />
                       {section.label}
                     </button>
-                    <button type="button" onClick={() => toggleSection(section.id)} className="px-2 rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:text-white">
+                    <button type="button" onClick={() => toggleSection(section.id)} className="px-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-token-text-secondary dark:text-slate-300 hover:text-token-text-primary">
                       {collapsed[section.id] ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
                     </button>
                   </div>
@@ -728,8 +734,8 @@ export default function StoreProfileSettings({
           <SectionCard title="Completeness Checklist">
             <div className="space-y-1.5">
               {requiredChecks.map(([label, ok]) => (
-                <div key={label} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-xs">
-                  <span className="text-slate-200">{label}</span>
+                <div key={label} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5 text-xs">
+                  <span className="text-slate-700 dark:text-slate-200">{label}</span>
                   {ok ? <Badge tone="green">Done</Badge> : <Badge tone="amber">Missing</Badge>}
                 </div>
               ))}
@@ -740,7 +746,7 @@ export default function StoreProfileSettings({
             <SectionCard title="Validation Panel">
               <div className="space-y-1.5">
                 {allErrors.map(([key, msg]) => (
-                  <p key={key} className="text-xs text-rose-300">
+                  <p key={key} className="text-xs text-rose-700 dark:text-rose-300">
                     {msg}
                   </p>
                 ))}
@@ -896,6 +902,33 @@ export default function StoreProfileSettings({
                 </SectionCard>
               )}
 
+              {!collapsed.payment && (
+                <SectionCard
+                  title="Bank Details"
+                  subtitle="Sent to customers with the /bank quick reply in WhatsApp. Leave a field empty and it is left out of the message."
+                  className={`${activeSection === "payment" ? "ring-1 ring-indigo-400/40" : ""}`}
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {[
+                      ["bank_name", "Bank Name"],
+                      ["branch", "Branch"],
+                      ["account_name", "Account Name"],
+                      ["account_number", "Account Number"],
+                    ].map(([key, label]) => (
+                      <div key={key}>
+                        <FieldLabel title={label} />
+                        <Input
+                          aria-label={label}
+                          inputMode={key === "account_number" ? "numeric" : undefined}
+                          value={profile.payment_details[key] || ""}
+                          onChange={(e) => update(`payment_details.${key}`, e.target.value)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </SectionCard>
+              )}
+
               {!collapsed.hours && (
                 <SectionCard title="Business Hours & Holidays" className={`${activeSection === "hours" ? "ring-1 ring-indigo-400/40" : ""}`}>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
@@ -915,7 +948,7 @@ export default function StoreProfileSettings({
                         <option>Open Normally</option>
                       </Select>
                     </div>
-                    <label className="flex items-end gap-2 text-sm text-slate-200">
+                    <label className="flex items-end gap-2 text-sm text-slate-700 dark:text-slate-200">
                       <input type="checkbox" checked={!!profile.business_hours.after_hours_login_alert} onChange={(e) => update("business_hours.after_hours_login_alert", e.target.checked)} />
                       After-hours login alert
                     </label>
@@ -929,7 +962,7 @@ export default function StoreProfileSettings({
 
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                     <SectionCard title="Temporary Closure">
-                      <label className="flex items-center gap-2 text-sm text-slate-200 mb-2">
+                      <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200 mb-2">
                         <input type="checkbox" checked={!!profile.business_hours.temporary_closure.enabled} onChange={(e) => update("business_hours.temporary_closure.enabled", e.target.checked)} />
                         Enable temporary closure
                       </label>
@@ -960,9 +993,9 @@ export default function StoreProfileSettings({
                       <div className="space-y-1">
                         {(profile.business_hours.holidays || []).length === 0 && <p className="text-xs text-slate-500">No holiday dates added.</p>}
                         {(profile.business_hours.holidays || []).map((date) => (
-                          <div key={date} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-xs">
+                          <div key={date} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5 text-xs">
                             <span>{date}</span>
-                            <button type="button" onClick={() => removeHoliday(date)} className="text-rose-300 hover:text-rose-200">
+                            <button type="button" onClick={() => removeHoliday(date)} className="text-rose-700 dark:text-rose-300 hover:text-rose-200">
                               Remove
                             </button>
                           </div>
@@ -983,12 +1016,12 @@ export default function StoreProfileSettings({
                       ["dark", "Dark Variant"],
                       ["light", "Light Variant"],
                     ].map(([key, label]) => (
-                      <div key={key} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                      <div key={key} className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
                         <div className="flex items-center justify-between mb-2">
-                          <p className="text-xs font-semibold text-slate-200">{label}</p>
+                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{label}</p>
                           <button
                             type="button"
-                            className="text-xs text-indigo-300 hover:text-indigo-100"
+                            className="text-xs text-indigo-700 dark:text-indigo-300 hover:text-indigo-100"
                             onClick={() => fileRefs.current[key]?.click()}
                           >
                             Upload
@@ -1003,7 +1036,7 @@ export default function StoreProfileSettings({
                           className="hidden"
                           onChange={(e) => uploadLogo(key, e.target.files?.[0])}
                         />
-                        <div className="h-16 rounded-lg border border-white/10 bg-slate-900 grid place-items-center overflow-hidden">
+                        <div className="h-16 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900 grid place-items-center overflow-hidden">
                           {profile.logo_branding.logo_assets[key] ? (
                             <img src={profile.logo_branding.logo_assets[key]} alt={label} className="max-h-full max-w-full object-contain" />
                           ) : (
@@ -1033,11 +1066,11 @@ export default function StoreProfileSettings({
                         <option>Right</option>
                       </Select>
                     </div>
-                    <label className="flex items-center gap-2 text-sm text-slate-200">
+                    <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
                       <input type="checkbox" checked={!!profile.logo_branding.use_same_for_receipts} onChange={(e) => update("logo_branding.use_same_for_receipts", e.target.checked)} />
                       Use same profile data for receipts
                     </label>
-                    <label className="flex items-center gap-2 text-sm text-slate-200">
+                    <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
                       <input type="checkbox" checked={!!profile.logo_branding.use_same_for_labels} onChange={(e) => update("logo_branding.use_same_for_labels", e.target.checked)} />
                       Use same profile data for labels
                     </label>
@@ -1066,7 +1099,7 @@ export default function StoreProfileSettings({
                           key={branch.id}
                           onClick={() => setSelectedBranchId(branch.id)}
                           className={`w-full text-left rounded-lg border px-3 py-2 ${
-                            selectedBranchId === branch.id ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100" : "border-white/10 bg-black/20 text-slate-300"
+                            selectedBranchId === branch.id ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-800 dark:text-indigo-100" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 text-token-text-secondary dark:text-slate-300"
                           }`}
                         >
                           <div className="flex items-center justify-between">
@@ -1083,7 +1116,7 @@ export default function StoreProfileSettings({
                       {selectedBranch && (
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">
-                            <h4 className="text-sm font-black text-slate-200">Edit Branch: {selectedBranch.name}</h4>
+                            <h4 className="text-sm font-black text-slate-700 dark:text-slate-200">Edit Branch: {selectedBranch.name}</h4>
                             <div className="flex gap-2">
                               <Button size="sm" variant="secondary" onClick={copyMainToBranch}>
                                 <Copy size={12} /> Copy Main
@@ -1134,8 +1167,8 @@ export default function StoreProfileSettings({
                       ["sinhala", "Sinhala"],
                       ["tamil", "Tamil"],
                     ].map(([key, label]) => (
-                      <div key={key} className="rounded-xl border border-white/10 bg-black/20 p-3 space-y-2">
-                        <p className="text-xs font-black uppercase tracking-wider text-slate-300">{label}</p>
+                      <div key={key} className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 space-y-2">
+                        <p className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">{label}</p>
                         <div>
                           <FieldLabel title="Shop Name" />
                           <Input value={getPath(profile, `localization.${key}.shop_name`, "")} onChange={(e) => update(`localization.${key}.shop_name`, e.target.value)} />
@@ -1150,7 +1183,7 @@ export default function StoreProfileSettings({
 
                   <div className="mt-3">
                     <div className="flex items-center justify-between mb-2">
-                      <h4 className="text-sm font-semibold text-slate-200">Custom Legal Fields</h4>
+                      <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-200">Custom Legal Fields</h4>
                       <Button size="sm" variant="secondary" onClick={addLegalField}>
                         <Plus size={13} /> Add Field
                       </Button>
@@ -1165,7 +1198,7 @@ export default function StoreProfileSettings({
                           <div className="col-span-6">
                             <Input placeholder="Field Value" value={row.value || ""} onChange={(e) => update(`custom_legal_fields.${idx}.value`, e.target.value)} />
                           </div>
-                          <button type="button" className="col-span-1 text-rose-300 hover:text-rose-200" onClick={() => removeLegalField(idx)}>
+                          <button type="button" className="col-span-1 text-rose-700 dark:text-rose-300 hover:text-rose-200" onClick={() => removeLegalField(idx)}>
                             <Trash2 size={14} />
                           </button>
                         </div>
@@ -1178,19 +1211,19 @@ export default function StoreProfileSettings({
               {!collapsed.workflow && (
                 <SectionCard title="Approval Workflow, Audit & Version History" className={`${activeSection === "workflow" ? "ring-1 ring-indigo-400/40" : ""}`}>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                      <p className="text-xs text-slate-400 uppercase tracking-wider">Status</p>
-                      <p className="text-lg font-black text-white">{profile.approval_workflow.status || "-"}</p>
+                    <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Status</p>
+                      <p className="text-lg font-black text-slate-900 dark:text-white">{profile.approval_workflow.status || "-"}</p>
                       <p className="text-[11px] text-slate-500 mt-1">{profile.approval_workflow.note || "-"}</p>
                     </div>
-                    <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                      <p className="text-xs text-slate-400 uppercase tracking-wider">Requested</p>
-                      <p className="text-sm text-slate-200">{profile.approval_workflow.requested_by || "-"}</p>
+                    <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Requested</p>
+                      <p className="text-sm text-slate-700 dark:text-slate-200">{profile.approval_workflow.requested_by || "-"}</p>
                       <p className="text-[11px] text-slate-500">{formatDateTime(profile.approval_workflow.requested_at)}</p>
                     </div>
-                    <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                      <p className="text-xs text-slate-400 uppercase tracking-wider">Approved</p>
-                      <p className="text-sm text-slate-200">{profile.approval_workflow.approved_by || "-"}</p>
+                    <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Approved</p>
+                      <p className="text-sm text-slate-700 dark:text-slate-200">{profile.approval_workflow.approved_by || "-"}</p>
                       <p className="text-[11px] text-slate-500">{formatDateTime(profile.approval_workflow.approved_at)}</p>
                     </div>
                   </div>
@@ -1208,9 +1241,9 @@ export default function StoreProfileSettings({
                       <div className="space-y-1 max-h-[220px] overflow-y-auto custom-scrollbar">
                         {(profile.change_history || []).length === 0 && <p className="text-xs text-slate-500">No changes logged yet.</p>}
                         {(profile.change_history || []).map((row) => (
-                          <div key={row.id} className="rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
-                            <p className="text-xs font-semibold text-slate-200">{row.action}</p>
-                            <p className="text-[11px] text-slate-400">{row.by} • {formatDateTime(row.at)}</p>
+                          <div key={row.id} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
+                            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{row.action}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{row.by} • {formatDateTime(row.at)}</p>
                             {row.note && <p className="text-[11px] text-slate-500">{row.note}</p>}
                           </div>
                         ))}
@@ -1221,10 +1254,10 @@ export default function StoreProfileSettings({
                       <div className="space-y-2 max-h-[220px] overflow-y-auto custom-scrollbar">
                         {(profile.version_history || []).length === 0 && <p className="text-xs text-slate-500">No snapshots yet.</p>}
                         {(profile.version_history || []).map((row) => (
-                          <div key={row.id} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
+                          <div key={row.id} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
                             <div>
-                              <p className="text-xs font-semibold text-slate-200">{row.saved_by || "-"}</p>
-                              <p className="text-[11px] text-slate-400">{formatDateTime(row.saved_at)}</p>
+                              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{row.saved_by || "-"}</p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">{formatDateTime(row.saved_at)}</p>
                             </div>
                             <Button size="sm" variant="secondary" onClick={() => rollbackVersion(row)}>
                               <Undo2 size={12} /> Restore
@@ -1247,15 +1280,14 @@ export default function StoreProfileSettings({
         <div className="sticky bottom-0 z-20">
           <div className="rounded-2xl border border-slate-200 dark:border-indigo-400/30 bg-white dark:bg-slate-950/95 shadow-lg backdrop-blur p-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm">
-              <Badge tone="warning">Unsaved Changes</Badge>
-              <span className="text-slate-700 dark:text-slate-300">You have pending edits in Store Profile.</span>
+              <span className="font-medium text-token-text-primary">You have unsaved changes.</span>
             </div>
             <div className="flex gap-2">
               <Button variant="secondary" onClick={handleDiscard} disabled={saving}>
                 <Undo2 size={13} /> Discard
               </Button>
               <Button onClick={handleSave} disabled={saving || hasErrors}>
-                <Save size={13} /> {saving ? "Saving..." : "Save Store Profile"}
+                <Save size={13} /> {saving ? "Saving…" : "Save changes"}
               </Button>
             </div>
           </div>

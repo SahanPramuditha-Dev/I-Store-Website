@@ -33,7 +33,7 @@ import { parseUtcIso, parseLocalDate } from "../../../lib/dateParser";
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const BAR_COLORS = ["#38bdf8", "#6366f1", "#14b8a6", "#f59e0b", "#f97316", "#22c55e"];
+const BAR_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "var(--chart-3)"];
 const SUB_REPORT_TABS = [
   { key: "summary", label: "Customer Summary" },
   { key: "segmentation", label: "Segmentation & Churn" },
@@ -168,7 +168,7 @@ function parseSalePayment(sale) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -180,7 +180,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -256,7 +256,9 @@ export default function CustomerReportsContent({
   const rangeEnd = useMemo(() => parseDateInput(rangeTo, true), [rangeTo]);
   const normalizedQuery = (query || "").trim().toLowerCase();
 
-  const salesInvoices = useMemo(() => {
+  // Billed work only. A repair counts once it has an invoice, with the amount on that invoice.
+  const allInvoices = useMemo(() => {
+    const repairsById = Object.fromEntries((repairRows || []).map((repair) => [repair.id, repair]));
     return (salesRows || [])
       .filter((sale) => !sale.is_voided && !sale.is_return && Number(sale.total || 0) > 0)
       .map((sale) => {
@@ -266,10 +268,11 @@ export default function CustomerReportsContent({
           customersById[customerId] ||
           (customerId === "walk-in" ? "Walk-in Customer" : `Customer #${customerId}`);
         const payment = parseSalePayment(sale);
+        const repair = repairsById[sale.repair_ticket_id];
         return {
           id: `sale-${sale.id}`,
           sourceId: sale.id,
-          type: "Sale",
+          type: sale.repair_ticket_id ? "Repair" : "Sale",
           reference: sale.invoice_no || `INV-${sale.id}`,
           customerId,
           customer,
@@ -279,44 +282,13 @@ export default function CustomerReportsContent({
           balance: payment.balance,
           method: sale.payment_method || "Unknown",
           receiver: sale.cashier || "Front Desk",
+          device: repair?.device || "-",
+          technician: repair?.technician || "Unassigned",
           lines: Array.isArray(sale.lines) ? sale.lines : [],
         };
-      });
-  }, [customersById, salesRows]);
-
-  const repairInvoices = useMemo(() => {
-    return (repairRows || [])
-      .filter((repair) => Number(repair.invoice_amount ?? repair.estimated_cost ?? 0) > 0)
-      .map((repair) => {
-        const customerId = String(repair.customer_id ?? "unknown");
-        const customer =
-          repair.customer_name || customersById[customerId] || `Customer #${customerId}`;
-        const total = Math.max(0, Number(repair.invoice_amount ?? repair.estimated_cost ?? 0));
-        const paid = Math.min(total, Math.max(0, Number(repair.advance_payment || 0)));
-        const balance = Math.max(0, total - paid);
-        return {
-          id: `repair-${repair.id}`,
-          sourceId: repair.id,
-          type: "Repair",
-          reference: repair.ticket_no || `JOB-${repair.id}`,
-          customerId,
-          customer,
-          date: repair.created_at,
-          total,
-          paid,
-          balance,
-          method: "Advance Payment",
-          receiver: repair.technician || "Front Desk",
-          device: repair.device || "-",
-          technician: repair.technician || "Unassigned",
-        };
-      });
-  }, [customersById, repairRows]);
-
-  const allInvoices = useMemo(
-    () => [...salesInvoices, ...repairInvoices].sort((a, b) => new Date(b.date) - new Date(a.date)),
-    [repairInvoices, salesInvoices],
-  );
+      })
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+  }, [customersById, repairRows, salesRows]);
 
   const invoicesInRange = useMemo(
     () => allInvoices.filter((invoice) => inDateRange(invoice.date, rangeStart, rangeEnd)),
@@ -487,7 +459,7 @@ export default function CustomerReportsContent({
   const selectedCustomerProducts = useMemo(() => {
     if (!selectedCustomerId) return [];
     const map = {};
-    salesInvoices
+    allInvoices
       .filter((invoice) => invoice.customerId === selectedCustomerId)
       .forEach((invoice) => {
         invoice.lines.forEach((line) => {
@@ -507,7 +479,7 @@ export default function CustomerReportsContent({
         });
       });
     return Object.values(map).sort((a, b) => b.qty - a.qty).slice(0, 12);
-  }, [salesInvoices, selectedCustomerId]);
+  }, [allInvoices, selectedCustomerId]);
 
   const totalCustomers = filteredSummaryRows.length;
   const newCustomersPeriod = useMemo(
@@ -799,7 +771,7 @@ export default function CustomerReportsContent({
                 value: (row) => (
                   <button
                     onClick={() => setSelectedCustomerId(row.customerId)}
-                    className={`text-left font-semibold ${row.customerId === selectedCustomerId ? "text-indigo-300" : "text-slate-200 hover:text-indigo-200"}`}
+                    className={`text-left font-semibold ${row.customerId === selectedCustomerId ? "text-indigo-700 dark:text-indigo-300" : "text-slate-700 dark:text-slate-200 hover:text-indigo-200"}`}
                   >
                     {row.customer}
                   </button>
@@ -963,8 +935,8 @@ export default function CustomerReportsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Bar dataKey="newCount" fill="#22c55e" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="returningCount" fill="#6366f1" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="newCount" fill="var(--chart-3)" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="returningCount" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -993,7 +965,7 @@ export default function CustomerReportsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Line type="monotone" dataKey="newCount" stroke="#38bdf8" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="newCount" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -1007,7 +979,7 @@ export default function CustomerReportsContent({
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="customer" width={140} tick={{ fill: "#cbd5e1", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="revenue" fill="#f59e0b" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="revenue" fill="var(--chart-4)" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1036,8 +1008,8 @@ export default function CustomerReportsContent({
               onClick={() => setActiveSubReport(tab.key)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 activeSubReport === tab.key
-                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-100"
-                  : "bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
+                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-800 dark:text-indigo-100"
+                  : "bg-surface-ground dark:bg-white/5 border border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
               {tab.label}
@@ -1052,7 +1024,7 @@ export default function CustomerReportsContent({
         subtitle="Invoices, payment history, outstanding, product affinity, and profile notes"
       >
         {!selectedCustomerRow && (
-          <div className="text-sm text-slate-400">Select a customer from the summary to view details.</div>
+          <div className="text-sm text-slate-500 dark:text-slate-400">Select a customer from the summary to view details.</div>
         )}
         {selectedCustomerRow && (
           <div className="space-y-3">
@@ -1108,9 +1080,9 @@ export default function CustomerReportsContent({
                 />
               </SectionCard>
               <SectionCard title="First / Last Visit + Notes">
-                <div className="space-y-2 text-sm text-slate-300">
+                <div className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
                   <div>
-                    <span className="text-slate-400">First Visit:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">First Visit:</span>{" "}
                     <span className="font-semibold">
                       {selectedCustomerRow.firstVisit
                         ? new Date(selectedCustomerRow.firstVisit).toLocaleDateString()
@@ -1118,7 +1090,7 @@ export default function CustomerReportsContent({
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Last Visit:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">Last Visit:</span>{" "}
                     <span className="font-semibold">
                       {selectedCustomerRow.lastVisit
                         ? new Date(selectedCustomerRow.lastVisit).toLocaleDateString()
@@ -1126,23 +1098,23 @@ export default function CustomerReportsContent({
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Phone:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">Phone:</span>{" "}
                     <span className="font-semibold">{selectedCustomerRow.phone || "-"}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Email:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">Email:</span>{" "}
                     <span className="font-semibold">
                       {customerProfileById[selectedCustomerRow.customerId]?.email || "-"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Address:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">Address:</span>{" "}
                     <span className="font-semibold">
                       {customerProfileById[selectedCustomerRow.customerId]?.address || "-"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Birthday:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">Birthday:</span>{" "}
                     <span className="font-semibold">
                       {customerProfileById[selectedCustomerRow.customerId]?.birthday
                         ? new Date(customerProfileById[selectedCustomerRow.customerId].birthday).toLocaleDateString()
@@ -1150,7 +1122,7 @@ export default function CustomerReportsContent({
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400">Notes / Remarks:</span>{" "}
+                    <span className="text-slate-500 dark:text-slate-400">Notes / Remarks:</span>{" "}
                     <span className="font-semibold">No explicit remarks captured.</span>
                   </div>
                 </div>
@@ -1161,15 +1133,15 @@ export default function CustomerReportsContent({
       </SectionCard>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-          <div className="inline-flex items-center gap-2 font-bold text-slate-200 mb-1">
+        <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 mb-1">
             <BellRing size={13} />
             Birthday / Anniversary
           </div>
           Birthday flags now use customer birthday when recorded, with anniversary fallback from account creation date.
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-          <div className="inline-flex items-center gap-2 font-bold text-slate-200 mb-1">
+        <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 mb-1">
             <CalendarClock size={13} />
             Retention & Churn
           </div>

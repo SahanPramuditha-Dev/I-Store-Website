@@ -130,6 +130,7 @@ class RepairOut(RepairIn):
     model_config = ConfigDict(from_attributes=True)
 
 class SaleLine(BaseModel):
+    unit_discount: float = Field(default=0, ge=0, allow_inf_nan=False)
     item_id: int | None = None
     line_type: str = "product"
     description: str | None = None
@@ -150,13 +151,28 @@ class AppliedStoreCreditLineIn(BaseModel):
 
 
 class SaleIn(BaseModel):
+    checkout_reference: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    checkout_terminal_id: str | None = Field(default=None, max_length=128)
     customer_id: int | None = None
     repair_ticket_id: int | None = None
     reservation_id: int | None = None
     payment_method: str = "Cash"
     payment_reference: str | None = None
+    card_reference: str | None = Field(default=None, max_length=100)
+    card_terminal: str | None = Field(default=None, max_length=100)
+    card_brand: str | None = Field(default=None, pattern=r"^(Visa|Mastercard|American Express|Other)$")
+    card_last_four: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    card_approved: bool | None = None
+    transfer_reference: str | None = Field(default=None, max_length=100)
+    transfer_account: str | None = Field(default=None, max_length=100)
+    transfer_account_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    transfer_sender: str | None = Field(default=None, max_length=80)
+    transfer_sender_last_four: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    transfer_verified: bool | None = None
+    pending_transfer_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     cash_amount: float = 0
     card_amount: float = 0
+    bank_transfer_amount: float = 0
     paid: bool = True
     discount_amount: float = 0
     tax_amount: float = 0
@@ -166,11 +182,31 @@ class SaleIn(BaseModel):
     note: str | None = None
     lines: list[SaleLine]
 
+class SaleReturnLineIn(BaseModel):
+    """One returned line. The refund value is always worked out from the original sale."""
+
+    sale_item_id: int | None = None
+    item_id: int | None = None
+    quantity: int = Field(gt=0)
+    reason: str | None = Field(default=None, max_length=120)
+    condition: str = Field(default="sellable", pattern=r"^(sellable|opened|damaged|defective|missing_parts)$")
+
+
 class SaleReturnIn(BaseModel):
     sale_id: int
-    lines: list[SaleLine]
+    lines: list[SaleReturnLineIn] = Field(min_length=1)
+    reason: str | None = Field(default=None, max_length=120)
+    refund_method: str | None = Field(default=None, pattern=r"^(Cash|Card|Bank Transfer|Store Credit)$")
+    allow_late_return: bool = False
     note: str = ""
     approval_request_code: str | None = None
+
+
+class SaleExchangeIn(SaleReturnIn):
+    """Return items and sell their replacements in a single transaction."""
+
+    new_lines: list[SaleLine] = Field(min_length=1)
+    payment_reference: str | None = Field(default=None, max_length=100)
 
 class SaleVoidIn(BaseModel):
     reason: str
@@ -320,7 +356,7 @@ class PrintProfileIn(BaseModel):
     
     # Text Content
     slogan: str = "Your No.01 Mobile Partner"
-    bank_details: str = "1000526309 - Commercial bank"
+    bank_details: str = ""
     repair_terms: str = "1. Minimum diagnostic fee applies.\n2. Not responsible for data loss."
     return_policy: str = "1. Items can be returned within 7 days with original receipt.\n2. No cash refunds."
     warranty_terms: str = "Warranty covers hardware defects only."

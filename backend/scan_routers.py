@@ -9,7 +9,7 @@ import ast
 import os
 import sys
 
-ROUTERS_DIR = r"c:\D\Projects\Websites\I Store Website\backend\app\routers"
+ROUTERS_DIR = r"c:\D\Projects\Websites\E-Store\I Store Website\backend\app\routers"
 
 issues = []
 

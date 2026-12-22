@@ -15,6 +15,7 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
+import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
 import { useFeedback } from "../components/FeedbackProvider";
 import { AppTableHead, AppTableShell, Badge, Button, Input, KpiCard, PageHeader, SectionCard, Select, SensitiveActionIndicators, Table, WorkstationNotice } from "../components/UI";
@@ -61,11 +62,13 @@ const DEFAULT_ROLE_FORM = {
   level: 1,
 };
 
+const PERMISSION_TABS = ["roles", "overrides", "sessions", "history"];
+
 export default function PermissionManagement() {
   const { toast, confirm } = useFeedback();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState("roles");
+  const [activeTab] = usePageTab(PERMISSION_TABS);
 
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState([]);
@@ -504,7 +507,7 @@ export default function PermissionManagement() {
   };
 
   if (loading) {
-    return <div className="grid h-64 place-items-center text-slate-400">Loading Access Control Center...</div>;
+    return <div className="grid h-64 place-items-center text-slate-500 dark:text-slate-400">Loading Access Control Center...</div>;
   }
 
   return (
@@ -532,37 +535,18 @@ export default function PermissionManagement() {
         right={<SensitiveActionIndicators items={["owner", "approval", "audit"]} />}
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {summaryKpis.map((kpi) => (
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {summaryKpis.slice(0, 4).map((kpi) => (
           <KpiCard key={kpi.title} title={kpi.title} value={kpi.value} tone={kpi.tone} />
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {[
-          ["roles", "Role Matrix"],
-          ["overrides", "User Overrides"],
-          ["sessions", "Sessions"],
-          ["history", "Permission History"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-              activeTab === id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-100" : "bg-black/20 border-white/10 text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {activeTab === "roles" && (
-        <div className="grid min-h-[420px] flex-1 grid-cols-1 gap-3 xl:grid-cols-[260px_minmax(0,1fr)_320px] 2xl:grid-cols-[280px_minmax(0,1fr)_340px]">
-          <SectionCard className="h-full min-h-0 flex flex-col" title="Roles">
+        <div className="grid items-start grid-cols-1 gap-3 xl:grid-cols-[220px_minmax(0,1fr)_260px] 2xl:grid-cols-[260px_minmax(0,1fr)_320px]">
+          <SectionCard className="flex flex-col" title="Roles">
             <div className="mb-2 relative">
-              <Search size={13} className="absolute left-3 top-3 text-slate-500" />
-              <Input className="pl-8" placeholder="Search roles..." value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} />
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <Input className="!pl-9" placeholder="Search roles..." value={roleSearch} onChange={(e) => setRoleSearch(e.target.value)} />
             </div>
             <div className="space-y-2 overflow-y-auto pr-1 custom-scrollbar">
               {filteredRoles.map((role) => {
@@ -572,18 +556,18 @@ export default function PermissionManagement() {
                     key={role.id}
                     onClick={() => setSelectedRoleId(Number(role.id))}
                     className={`w-full text-left rounded-xl border px-3 py-2 transition-colors ${
-                      selected ? "bg-indigo-500/15 border-indigo-400/40" : "bg-black/20 border-white/10 hover:border-white/20"
+                      selected ? "bg-indigo-500/15 border-indigo-400/40" : "bg-surface-ground dark:bg-black/20 border-token-border-subtle dark:border-white/10 hover:border-white/20"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="font-semibold text-sm text-slate-100">{role.display_name || role.name}</div>
+                      <div className="font-semibold text-sm text-slate-700 dark:text-slate-100">{role.display_name || role.name}</div>
                       <Badge tone={toneForRole(role.name)}>{role.name}</Badge>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1 line-clamp-2">{role.description || "No description"}</div>
-                    <div className="mt-1 text-[10px] text-slate-400 flex items-center gap-2">
+                    <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
                       <span>{role.user_count || 0} users</span>
                       <span>{role.permission_count || 0} perms</span>
-                      {role.is_locked || role.name === "owner" ? <span className="text-amber-300 flex items-center gap-1"><Lock size={11} />Locked</span> : null}
+                      {role.is_locked || role.name === "owner" ? <span className="text-amber-700 dark:text-amber-300 flex items-center gap-1"><Lock size={11} />Locked</span> : null}
                     </div>
                   </button>
                 );
@@ -609,21 +593,25 @@ export default function PermissionManagement() {
               </div>
             }
           >
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-2">
-              <div className="md:col-span-2 relative">
-                <Search size={13} className="absolute left-3 top-3 text-slate-500" />
-                <Input className="pl-8" placeholder="Search permission..." value={permissionSearch} onChange={(e) => setPermissionSearch(e.target.value)} />
+            <div className="flex flex-wrap items-center gap-2 mb-2.5">
+              <div className="relative flex-1 min-w-[160px]">
+                <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                <Input className="!pl-9" placeholder="Search permission…" value={permissionSearch} onChange={(e) => setPermissionSearch(e.target.value)} />
               </div>
-              <Select value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)}>
-                <option value="all">All Modules</option>
-                {modules.map((module) => (
-                  <option key={module} value={module}>
-                    {module}
-                  </option>
-                ))}
-              </Select>
+              <div className="w-[155px] shrink-0">
+                <Select value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)}>
+                  <option value="all">All Modules</option>
+                  {modules.map((module) => (
+                    <option key={module} value={module}>
+                      {module}
+                    </option>
+                  ))}
+                </Select>
+              </div>
               <button
-                className={`rounded-xl border text-xs font-semibold px-3 py-2 ${sensitiveOnly ? "border-rose-400/40 text-rose-200 bg-rose-500/10" : "border-white/10 text-slate-300 bg-black/20"}`}
+                type="button"
+                aria-pressed={sensitiveOnly}
+                className={`shrink-0 whitespace-nowrap rounded-lg border text-xs font-semibold px-3 py-2 transition-colors ${sensitiveOnly ? "border-rose-500/40 text-rose-700 dark:text-rose-200 bg-rose-500/12" : "border-token-border text-token-text-secondary bg-surface-elevated hover:text-token-text-primary"}`}
                 onClick={() => setSensitiveOnly((v) => !v)}
               >
                 Sensitive Only
@@ -631,13 +619,13 @@ export default function PermissionManagement() {
             </div>
 
             {(selectedRole?.is_locked || selectedRole?.name === "owner") && (
-              <div className="mb-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 flex items-center gap-2">
+              <div className="mb-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-100 flex items-center gap-2">
                 <ShieldAlert size={14} />
                 Owner role is locked. Full system access cannot be modified.
               </div>
             )}
 
-            <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20">
+            <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
               {Object.keys(matrixByModule).length === 0 ? (
                 <div className="grid place-items-center h-full text-slate-500 text-sm">No permissions match current filters.</div>
               ) : (
@@ -646,7 +634,7 @@ export default function PermissionManagement() {
                     .sort(([a], [b]) => a.localeCompare(b))
                     .map(([module, rows]) => (
                       <div key={module} className="rounded-lg border border-white/10 overflow-hidden">
-                        <div className="bg-white/5 px-3 py-2 text-xs font-bold uppercase tracking-widest text-slate-300">{module}</div>
+                        <div className="bg-surface-ground dark:bg-white/5 px-3 py-2 text-xs font-bold uppercase tracking-widest text-token-text-secondary dark:text-slate-300">{module}</div>
                         <Table className="text-xs">
                           <thead>
                             <tr>
@@ -673,7 +661,7 @@ export default function PermissionManagement() {
                                         disabled={selectedRole?.is_locked || selectedRole?.name === "owner"}
                                         onChange={(e) => setAllowed(code, e.target.checked)}
                                       />
-                                      <span className={allowed ? "text-emerald-300" : "text-slate-400"}>{allowed ? "Allowed" : "Blocked"}</span>
+                                      <span className={allowed ? "text-emerald-700 dark:text-emerald-300" : "text-slate-500 dark:text-slate-400"}>{allowed ? "Allowed" : "Blocked"}</span>
                                     </label>
                                   </td>
                                 </tr>
@@ -693,25 +681,25 @@ export default function PermissionManagement() {
               <>
                 <div className="space-y-2 text-xs mb-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Role</span>
+                    <span className="text-slate-500 dark:text-slate-400">Role</span>
                     <Badge tone={toneForRole(selectedRole.name)}>{selectedRole.display_name || selectedRole.name}</Badge>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Affected users</span>
-                    <span className="text-slate-200 font-semibold">{affectedUsers.length}</span>
+                    <span className="text-slate-500 dark:text-slate-400">Affected users</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-semibold">{affectedUsers.length}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Active sessions</span>
-                    <span className="text-slate-200 font-semibold">{affectedSessionsCount}</span>
+                    <span className="text-slate-500 dark:text-slate-400">Active sessions</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-semibold">{affectedSessionsCount}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Unsaved changes</span>
-                    <span className="text-amber-200 font-semibold">{changedCount}</span>
+                    <span className="text-slate-500 dark:text-slate-400">Unsaved changes</span>
+                    <span className="text-amber-700 dark:text-amber-200 font-semibold">{changedCount}</span>
                   </div>
                 </div>
 
                 {sensitiveChanged.length > 0 && (
-                  <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-100 mb-2">
+                  <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800 dark:text-rose-100 mb-2">
                     <div className="font-semibold mb-1 flex items-center gap-1"><AlertTriangle size={13} /> Sensitive changes</div>
                     <div className="space-y-1 max-h-24 overflow-auto pr-1">
                       {sensitiveChanged.map((row) => (
@@ -721,16 +709,16 @@ export default function PermissionManagement() {
                   </div>
                 )}
 
-                <div className="rounded-lg border border-white/10 bg-black/25 p-2 mb-2">
+                <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25 p-2 mb-2">
                   <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-1">Access Simulation</div>
-                  <div className="text-xs text-slate-300 mb-1">Visible Pages</div>
+                  <div className="text-xs text-slate-700 dark:text-slate-300 mb-1">Visible Pages</div>
                   <div className="flex flex-wrap gap-1 mb-2">
                     {normalizeRows(simulationRole?.visible_sidebar_pages).slice(0, 8).map((path) => (
                       <Badge key={path} tone="green">{path}</Badge>
                     ))}
                   </div>
-                  <div className="text-xs text-slate-300 mb-1">Blocked Actions</div>
-                  <div className="max-h-20 overflow-auto pr-1 custom-scrollbar text-[11px] text-slate-400 space-y-1">
+                  <div className="text-xs text-slate-700 dark:text-slate-300 mb-1">Blocked Actions</div>
+                  <div className="max-h-20 overflow-auto pr-1 custom-scrollbar text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
                     {normalizeRows(simulationRole?.blocked_actions).slice(0, 12).map((perm) => (
                       <div key={perm}>{perm}</div>
                     ))}
@@ -820,23 +808,23 @@ export default function PermissionManagement() {
                   ))}
                 </tbody>
             </AppTableShell>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
               <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-2">Effective Access</div>
-              <div className="text-xs text-slate-300 mb-2">{effectivePermissions.length} permissions active</div>
-              <div className="max-h-[150px] overflow-auto text-[11px] text-slate-400 space-y-1 mb-3">
+              <div className="text-xs text-slate-700 dark:text-slate-300 mb-2">{effectivePermissions.length} permissions active</div>
+              <div className="max-h-[150px] overflow-auto text-[11px] text-slate-500 dark:text-slate-400 space-y-1 mb-3">
                 {effectivePermissions.slice(0, 120).map((code) => (
                   <div key={code} className="font-mono">{code}</div>
                 ))}
               </div>
               <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-1">Simulation</div>
-              <div className="text-xs text-slate-300 mb-1">Visible pages</div>
+              <div className="text-xs text-slate-700 dark:text-slate-300 mb-1">Visible pages</div>
               <div className="flex flex-wrap gap-1 mb-2">
                 {normalizeRows(simulationUser?.visible_sidebar_pages).slice(0, 10).map((path) => (
                   <Badge key={path} tone="green">{path}</Badge>
                 ))}
               </div>
-              <div className="text-xs text-slate-300 mb-1">Sensitive permissions</div>
-              <div className="max-h-[80px] overflow-auto text-[11px] text-rose-200 space-y-1">
+              <div className="text-xs text-slate-700 dark:text-slate-300 mb-1">Sensitive permissions</div>
+              <div className="max-h-[80px] overflow-auto text-[11px] text-rose-700 dark:text-rose-200 space-y-1">
                 {normalizeRows(simulationUser?.sensitive_permissions).map((code) => (
                   <div key={code}>{code}</div>
                 ))}
@@ -948,13 +936,13 @@ export default function PermissionManagement() {
         </div>
       )}
 
-      <AppDrawer open={reviewOpen} onClose={() => setReviewOpen(false)} panelClassName="max-w-xl bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-white/10">
+      <AppDrawer open={reviewOpen} onClose={() => setReviewOpen(false)} panelClassName="max-w-xl bg-white dark: border-l border-slate-200 dark:border-white/10">
             <div className="shrink-0 border-b border-white/10 p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">Review Before Save</p>
-                  <h3 className="mt-1 text-lg font-black text-white">Permission Change Summary</h3>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-semantic-warning-text">Review Before Save</p>
+                  <h3 className="mt-1 text-lg font-black text-token-text-primary">Permission Change Summary</h3>
+                  <p className="mt-1 text-xs text-token-text-muted">
                     {selectedRole?.display_name || selectedRole?.name || "Selected role"} affects {affectedUsers.length} user(s) and {affectedSessionsCount} active session(s).
                   </p>
                 </div>
@@ -969,22 +957,22 @@ export default function PermissionManagement() {
                 right={<SensitiveActionIndicators items={["owner", "approval", "audit"]} />}
               />
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Changes</p>
-                  <p className="mt-1 text-2xl font-black text-white">{changedCount}</p>
+                <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-token-text-muted">Changes</p>
+                  <p className="mt-1 text-2xl font-black text-token-text-primary">{changedCount}</p>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Sensitive</p>
-                  <p className="mt-1 text-2xl font-black text-amber-300">{sensitiveChanged.length}</p>
+                <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-token-text-muted">Sensitive</p>
+                  <p className="mt-1 text-2xl font-black text-semantic-warning-text">{sensitiveChanged.length}</p>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Sessions</p>
-                  <p className="mt-1 text-2xl font-black text-sky-300">{affectedSessionsCount}</p>
+                <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-token-text-muted">Sessions</p>
+                  <p className="mt-1 text-2xl font-black text-sky-700 dark:text-sky-300">{affectedSessionsCount}</p>
                 </div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Reason</p>
-                <p className="mt-1 text-sm text-slate-200">{changeReason || "No reason entered"}</p>
+              <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                <p className="text-[10px] font-black uppercase tracking-widest text-token-text-muted">Reason</p>
+                <p className="mt-1 text-sm text-token-text-muted">{changeReason || "No reason entered"}</p>
               </div>
               <div className="overflow-hidden rounded-xl border border-white/10">
                 <Table className="table-compact table-sticky">
@@ -999,7 +987,7 @@ export default function PermissionManagement() {
                     {changedRows.slice(0, 14).map((row) => (
                       <tr key={permissionCode(row)}>
                         <td>
-                          <p className="font-mono text-[11px] text-slate-200">{permissionCode(row)}</p>
+                          <p className="font-mono text-[11px] text-token-text-muted">{permissionCode(row)}</p>
                           {row.is_sensitive ? <Badge tone="amber">Sensitive</Badge> : null}
                         </td>
                         <td><Badge tone={row.old_allowed ? "green" : "slate"}>{row.old_allowed ? "Allowed" : "Denied"}</Badge></td>
@@ -1008,7 +996,7 @@ export default function PermissionManagement() {
                     ))}
                     {changedRows.length > 14 ? (
                       <tr>
-                        <td colSpan={3} className="text-center text-slate-500">+{changedRows.length - 14} more change(s)</td>
+                        <td colSpan={3} className="text-center text-token-text-muted">+{changedRows.length - 14} more change(s)</td>
                       </tr>
                     ) : null}
                   </tbody>
@@ -1029,7 +1017,7 @@ export default function PermissionManagement() {
         open={roleModal.open}
         onClose={() => setRoleModal({ open: false, mode: "create", values: { ...DEFAULT_ROLE_FORM } })}
         title={roleModal.mode === "create" ? "Create Role" : "Edit Role"}
-        panelClassName="max-w-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10"
+        panelClassName="max-w-xl bg-white dark: border border-slate-200 dark:border-white/10"
       >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 p-4">
               <Input
@@ -1058,7 +1046,7 @@ export default function PermissionManagement() {
                 onChange={(e) => setRoleModal((prev) => ({ ...prev, values: { ...prev.values, level: Number(e.target.value || 1) } }))}
               />
             </div>
-            <div className="flex justify-end gap-2 border-t border-white/10 bg-white/[0.02] p-4">
+            <div className="flex justify-end gap-2 border-t border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02] p-4">
               <Button variant="secondary" onClick={() => setRoleModal({ open: false, mode: "create", values: { ...DEFAULT_ROLE_FORM } })}>
                 Cancel
               </Button>

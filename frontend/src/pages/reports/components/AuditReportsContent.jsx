@@ -24,7 +24,7 @@ import { parseUtcIso, parseLocalDate } from "../../../lib/dateParser";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const PIE_COLORS = ["#22c55e", "#38bdf8", "#f59e0b", "#ef4444", "#a78bfa", "#14b8a6"];
+const PIE_COLORS = ["var(--chart-3)", "var(--chart-1)", "var(--chart-4)", "#ef4444", "#a78bfa", "#14b8a6"];
 const SUB_REPORT_TABS = [
   { key: "system-activity", label: "System Activity Log" },
   { key: "invoice-edits", label: "Invoice Edit Log" },
@@ -142,7 +142,7 @@ function parseBackupFilename(name) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -154,7 +154,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -1334,7 +1334,7 @@ export default function AuditReportsContent({
                 <XAxis dataKey="user" stroke="#94a3b8" />
                 <YAxis stroke="#94a3b8" />
                 <Tooltip />
-                <Bar dataKey="actions" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="actions" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1360,11 +1360,11 @@ export default function AuditReportsContent({
         <SectionCard title="Activity Timeline (Hour-by-Hour Heatmap)">
           <div className="space-y-2">
             {activityHeatmapRows.length === 0 && (
-              <p className="text-xs text-slate-400">No activity data for heatmap.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No activity data for heatmap.</p>
             )}
             {activityHeatmapRows.map((dayRow) => (
               <div key={dayRow.day} className="grid grid-cols-[70px_1fr] items-center gap-2">
-                <p className="text-[11px] text-slate-300">{dayRow.label}</p>
+                <p className="text-[11px] text-slate-700 dark:text-slate-300">{dayRow.label}</p>
                 <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-1">
                   {dayRow.hours.map((hourRow) => {
                     const intensity = hourRow.count / maxHeat;
@@ -1388,18 +1388,18 @@ export default function AuditReportsContent({
         <SectionCard title="Critical Events Timeline">
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
             {criticalEventsRows.length === 0 && (
-              <p className="text-xs text-slate-400">No critical events in selected range.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No critical events in selected range.</p>
             )}
             {criticalEventsRows.map((row) => (
               <div key={row.id} className="rounded-lg border border-red-500/30 bg-red-500/10 p-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-red-200">
+                  <p className="text-xs font-bold text-red-700 dark:text-red-200">
                     {row.actionType} - {row.module}
                   </p>
                   <Badge tone="red">Critical</Badge>
                 </div>
-                <p className="text-[11px] text-slate-200">{row.description || safeJsonText(row.newValue)}</p>
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="text-[11px] text-slate-700 dark:text-slate-200">{row.description || safeJsonText(row.newValue)}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
                   {row.timestamp ? new Date(row.timestamp).toLocaleString() : "-"} | {row.user || "System"}
                 </p>
               </div>
@@ -1420,7 +1420,7 @@ export default function AuditReportsContent({
             </button>
           ))}
         </div>
-        <p className="mt-2 text-xs text-slate-400">
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
           IP and device fields now use best-available security audit telemetry and may be blank only for legacy events.
         </p>
       </SectionCard>

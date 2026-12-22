@@ -1,6 +1,6 @@
 import re
 import json
-import urllib.parse
+import logging
 from datetime import datetime, time
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
@@ -10,7 +10,8 @@ from app.models import (
     Customer, Sale, RepairTicket, WarrantyRecord, WhatsAppTemplate,
     WhatsAppBotRule, WhatsAppAutomationRule, SecuritySetting, WhatsAppConversationSession
 )
-from app.services.supabase_pos_sync import generate_invoice_token
+from app.services.portal_links import CUSTOMER_PORTAL_BASE_URL, invoice_link, repair_link
+from app.services.shop_details import fill_shop_text
 from app.utils.time import utcnow
 from app.utils.whatsapp_helper import (
     resolve_store_variables,
@@ -18,6 +19,23 @@ from app.utils.whatsapp_helper import (
     DEFAULT_TEMPLATES,
     whatsapp_provider
 )
+
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_AWAY_TEXT = (
+    "🌙 *Hello {{customer_name}}!*\n"
+    "Thank you for contacting *{{store_name}}*.\n\n"
+    "Our store is currently closed.\n"
+    "⏰ *Opening hours:* {{store_hours}}\n\n"
+    "Your message has been received and our team will get back to you as soon as we open!\n\n"
+    "📞 Hotline: {{store_phone}}"
+)
+
+
+def away_text(saved: str | None) -> str:
+    """The shop's own away message. The old default had fixed opening hours, so it counts as not written yet."""
+    return DEFAULT_AWAY_TEXT if not saved or "⏰ *Mon – Sun: 9:00 AM – 8:00 PM*" in saved else saved
 
 
 def _render_bot_template(db: Session, event_type: str, context: Dict[str, Any], fallback: str) -> str:
@@ -31,11 +49,7 @@ def _render_bot_template(db: Session, event_type: str, context: Dict[str, Any], 
     except Exception:
         body = DEFAULT_TEMPLATES.get(event_type, fallback)
 
-    # Perform placeholder substitution
-    for k, v in context.items():
-        placeholder = "{{" + str(k) + "}}"
-        body = body.replace(placeholder, str(v if v is not None else ""))
-    return body
+    return fill_shop_text(body, context)
 
 
 def _check_away_message(db: Session, store_info: Dict[str, Any], cust_name: str) -> Optional[str]:
@@ -70,26 +84,7 @@ def _check_away_message(db: Session, store_info: Dict[str, Any], cust_name: str)
             is_away = not (current_hm >= start_str or current_hm < end_str)
 
         if is_away:
-            default_away = (
-                "🌙 *Hello {{customer_name}}!*\n"
-                "Thank you for contacting *{{store_name}}*.\n\n"
-                "Our store is currently closed. Our business hours are:\n"
-                "⏰ *Mon – Sun: 9:00 AM – 8:00 PM*\n\n"
-                "Your message has been received and our team will get back to you as soon as we open!\n\n"
-                "📞 Hotline: {{store_phone}}"
-            )
-            raw_body = settings.get("whatsapp_away_text") or default_away
-            ctx = {
-                "customer_name": cust_name,
-                "store_name": store_info.get("store_name", "I-Store"),
-                "store_phone": store_info.get("store_phone", "+94 77 123 4567"),
-                "store_address": store_info.get("store_address", "Colombo, Sri Lanka"),
-                "current_time": now.strftime("%I:%M %p"),
-                "current_date": now.strftime("%Y-%m-%d"),
-            }
-            for k, v in ctx.items():
-                raw_body = raw_body.replace("{{" + k + "}}", str(v))
-            return raw_body
+            return fill_shop_text(away_text(settings.get("whatsapp_away_text")), {**store_info, "customer_name": cust_name})
     except Exception:
         pass
     return None
@@ -106,14 +101,6 @@ def _check_custom_bot_rules(db: Session, text: str, store_info: Dict[str, Any], 
         )
         norm_text = text.lower().strip()
         
-        ctx = {
-            "customer_name": cust_name,
-            "store_name": store_info.get("store_name", "I-Store"),
-            "store_phone": store_info.get("store_phone", "+94 77 123 4567"),
-            "store_address": store_info.get("store_address", "Colombo, Sri Lanka"),
-            "store_website": "https://i-store-customer-portal-one.vercel.app"
-        }
-
         for rule in rules:
             keywords = [k.strip().lower() for k in (rule.keywords or "").split(",") if k.strip()]
             matched = False
@@ -126,10 +113,7 @@ def _check_custom_bot_rules(db: Session, text: str, store_info: Dict[str, Any], 
                 matched = any(kw in norm_text for kw in keywords)
 
             if matched:
-                rendered = rule.response_body
-                for k, v in ctx.items():
-                    rendered = rendered.replace("{{" + k + "}}", str(v))
-                return rendered
+                return fill_shop_text(rule.response_body, {**store_info, "customer_name": cust_name})
     except Exception:
         pass
     return None
@@ -245,9 +229,8 @@ def process_incoming_bot_message(
         return None
 
     store_info = resolve_store_variables(db)
-    store_name = store_info.get("store_name", "I-Store")
-    store_phone = store_info.get("store_phone", "+94 77 123 4567")
-    store_addr = store_info.get("store_address", "Colombo, Sri Lanka")
+    store_name = store_info.get("store_name", "E Store")
+    store_phone = store_info.get("store_phone", "")
 
     # Match customer in database by phone (check local formats: 07..., 947..., 7...)
     phone_variants = [clean_phone]
@@ -427,7 +410,6 @@ def process_incoming_bot_message(
         except Exception as e:
             logger.warning(f"AI Vision processing failed: {e}")
 
-    portal_base = "https://i-store-customer-portal-one.vercel.app"
 
     # Match intent flags
     is_opt1 = (
@@ -467,20 +449,11 @@ def process_incoming_bot_message(
 
         if sale:
             inv_no = getattr(sale, "invoice_no", None) or f"INV-2026-{sale.id:06d}"
-            token = generate_invoice_token(inv_no)
             total_amt = float(getattr(sale, "total", 0) or 0)
             subtotal_amt = float(getattr(sale, "subtotal", total_amt) or total_amt)
             disc_amt = float(getattr(sale, "discount_amount", 0) or 0)
             pay_method = getattr(sale, "payment_method", "Cash") or "Cash"
-            bill_url = (
-                f"{portal_base}/invoice/{inv_no}?token={token}"
-                f"&name={urllib.parse.quote(cust_name)}"
-                f"&total={total_amt:.2f}"
-                f"&subtotal={subtotal_amt:.2f}"
-                f"&disc={disc_amt:.2f}"
-                f"&phone={clean_phone}"
-                f"&method={urllib.parse.quote(pay_method)}"
-            )
+            bill_url = invoice_link(inv_no)
 
             ctx = {
                 "customer_name": cust_name,
@@ -524,15 +497,13 @@ def process_incoming_bot_message(
             ticket = db.query(RepairTicket).filter(
                 (RepairTicket.ticket_no == ticket_id_str) | (RepairTicket.id == int(re.sub(r'[^\d]', '', ticket_id_str) or 0))
             ).first()
+            # A job number alone is easy to guess, so details go only to the phone the job belongs to.
+            if ticket and (not customer or ticket.customer_id != customer.id):
+                ticket = None
 
-        if not ticket and customer:
+        if not ticket and not job_match and customer:
             ticket = db.query(RepairTicket).filter(
                 RepairTicket.customer_id == customer.id,
-                RepairTicket.is_deleted == False  # noqa: E712
-            ).order_by(desc(RepairTicket.id)).first()
-
-        if not ticket:
-            ticket = db.query(RepairTicket).filter(
                 RepairTicket.is_deleted == False  # noqa: E712
             ).order_by(desc(RepairTicket.id)).first()
 
@@ -546,17 +517,7 @@ def process_incoming_bot_message(
             bal_due = float(ticket.outstanding_balance or (est_cost - adv_paid))
             note_str = f"{ticket.condition_notes or ticket.notes}" if (ticket.condition_notes or ticket.notes) else "Device undergoing diagnostics"
 
-            tracking_url = (
-                f"{portal_base}/repair/{t_no}"
-                f"?model={urllib.parse.quote(dev_model)}"
-                f"&issue={urllib.parse.quote(issue_desc)}"
-                f"&status={urllib.parse.quote(status_label)}"
-                f"&est={est_cost:.2f}"
-                f"&adv={adv_paid:.2f}"
-                f"&bal={bal_due:.2f}"
-                f"&name={urllib.parse.quote(cust_name)}"
-                f"&phone={clean_phone}"
-            )
+            tracking_url = repair_link(t_no)
 
             ctx = {
                 "customer_name": cust_name,
@@ -590,8 +551,8 @@ def process_incoming_bot_message(
         else:
             return (
                 f"🛠️ *No Active Repairs Found*\n\n"
-                f"We couldn't find an open repair ticket for this phone number.\n"
-                f"If you have a ticket code (e.g. *JOB-2026-000001*), reply with your ticket code directly!"
+                f"We couldn't find this repair under your phone number.\n"
+                f"If you left another number with us, please call {store_phone}."
             )
 
     # ─── Option 3: Active Warranty Check ──────────────────────────────────────
@@ -608,18 +569,18 @@ def process_incoming_bot_message(
             ctx = {
                 "customer_name": cust_name,
                 "store_name": store_name,
-                "product_name": w.product_name or "Device",
-                "serial_number": w.serial_number or "N/A",
-                "expiry_date": w.expiry_date.strftime("%B %d, %Y") if w.expiry_date else "Active",
+                "product_name": w.product_or_service_name or "Device",
+                "serial_number": w.imei_or_serial or w.serial_number or "N/A",
+                "expiry_date": w.end_date.strftime("%B %d, %Y") if w.end_date else "Active",
                 "store_phone": store_phone
             }
             return _render_bot_template(db, "bot_warranty_check", ctx, (
                 f"🛡️ *YOUR ACTIVE DEVICE WARRANTIES*\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n"
                 f"👋 Hello *{cust_name}*,\n\n"
-                f"📱 *Product:* {w.product_name or 'Device'}\n"
-                f"🔢 *Serial / IMEI:* {w.serial_number or 'N/A'}\n"
-                f"📅 *Valid Until:* {w.expiry_date.strftime('%B %d, %Y') if w.expiry_date else 'Active'}\n\n"
+                f"📱 *Product:* {w.product_or_service_name or 'Device'}\n"
+                f"🔢 *Serial / IMEI:* {w.imei_or_serial or w.serial_number or 'N/A'}\n"
+                f"📅 *Valid Until:* {w.end_date.strftime('%B %d, %Y') if w.end_date else 'Active'}\n\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n"
                 f"_For warranty claims or service support, contact {store_phone}._"
             ))
@@ -632,23 +593,7 @@ def process_incoming_bot_message(
 
     # ─── Option 4: Store Location, Hours & Support ────────────────────────────
     if is_opt4:
-        ctx = {
-            "store_name": store_name,
-            "store_address": store_addr,
-            "store_phone": store_phone,
-            "store_website": portal_base
-        }
-        return _render_bot_template(db, "bot_store_info", ctx, (
-            f"📍 *{store_name} — STORE INFORMATION*\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🏬 *Address:* {store_addr}\n"
-            f"⏰ *Opening Hours:* Monday – Sunday: 9:00 AM – 8:00 PM\n"
-            f"📞 *Hotline:* {store_phone}\n"
-            f"🌐 *Customer Portal:* {portal_base}\n\n"
-            f"💬 Need to speak with a staff member? Just leave your question here and our team will get back to you shortly!\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"_Reply 1 for Bills, 2 for Repairs, 3 for Warranty._"
-        ))
+        return _render_bot_template(db, "bot_store_info", store_info, DEFAULT_TEMPLATES["bot_store_info"])
 
     # ─── 5. Gemini AI Conversational Assistant Fallback ───────────────────────
     # If customer is asking a natural question (not a simple greeting/command keyword),

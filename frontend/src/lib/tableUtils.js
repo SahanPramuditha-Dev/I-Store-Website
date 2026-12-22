@@ -1,5 +1,4 @@
 import api from "./api";
-import JSZip from "jszip";
 import { createWorkbookBlob } from "./workbook";
 export { parseUtcIso, parseLocalDate, formatDateTime, formatDate, formatTime } from "./dateParser";
 
@@ -120,6 +119,7 @@ export async function downloadXlsx(filename, columns, rows, sheetName = "Report"
 }
 
 export async function downloadZipBundle(filename, files) {
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   for (const file of files || []) {
     if (!file?.name || !file?.content) continue;

@@ -57,7 +57,7 @@ export default function VariantMatrixModal({ isOpen, onClose, masterItem, onSele
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
           >
             <X size={18} />
           </button>
@@ -116,7 +116,7 @@ export default function VariantMatrixModal({ isOpen, onClose, masterItem, onSele
         {/* Stock & Price Summary for Matched Variant */}
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase text-slate-400">Available Stock</span>
+            <span className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400">Available Stock</span>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-lg font-black text-slate-900 dark:text-white font-mono">
                 {matchedVariant?.stock_quantity ?? matchedVariant?.quantity ?? masterItem.quantity ?? 0} {masterItem.unit_of_measure || 'pcs'}
@@ -134,9 +134,9 @@ export default function VariantMatrixModal({ isOpen, onClose, masterItem, onSele
           </div>
 
           <div className="text-right">
-            <span className="text-[10px] font-black uppercase text-slate-400">Unit Price</span>
+            <span className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400">Unit Price</span>
             <p className="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono mt-0.5">
-              Rs. {Number(matchedVariant?.sale_price || masterItem.sale_price || 0).toLocaleString()}
+              LKR {Number(matchedVariant?.sale_price || masterItem.sale_price || 0).toLocaleString()}
             </p>
           </div>
         </div>

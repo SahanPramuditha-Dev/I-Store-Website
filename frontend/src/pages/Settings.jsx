@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { OPEN_TERMINAL_SETUP } from "../components/TerminalOnboardingModal";
 import {
   Bell,
   BriefcaseBusiness,
@@ -12,7 +13,6 @@ import {
   Receipt,
   Save,
   Settings as SettingsIcon,
-  Shield,
   Store,
   Trash2,
   UserPlus,
@@ -21,8 +21,9 @@ import {
 } from "lucide-react";
 import api from "../lib/api";
 import { useFeedback } from "../components/FeedbackProvider";
-import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, Input, Loading, SectionCard, Select, Table } from "../components/UI";
+import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, Input, Loading, PageHeader, SectionCard, Select, Table } from "../components/UI";
 import AppModal from "../components/layout/AppModal";
+import { SettingsPageState } from "../components/settings/SettingsSectionShell";
 
 const InvoiceJobLabelCustomizer = lazy(() => import("../components/settings/InvoiceJobLabelCustomizer"));
 const StoreProfileSettings = lazy(() => import("../components/settings/StoreProfileSettings"));
@@ -38,18 +39,18 @@ const SoftwareUpdatesSettingsPanel = lazy(() => import("../components/settings/S
 const BackupDataSettingsPanel = lazy(() => import("../components/settings/BackupDataSettingsPanel"));
 
 const TABS = [
-  { id: "store_profile", label: "Store Profile", group: "Core", description: "Business identity, branches, contact details, and document branding.", icon: Store },
-  { id: "access_control", label: "Access Control", group: "Security", description: "Staff accounts, permissions, sessions, and security policies.", icon: Users },
-  { id: "business_ops", label: "Business Ops", group: "Operations", description: "Rules for POS, discounts, inventory, customers, and expenses.", icon: BriefcaseBusiness },
-  { id: "financial_settings", label: "Financial Settings", group: "Finance", description: "Currency, taxes, payments, cash operations, and commissions.", icon: Coins },
-  { id: "repair_settings", label: "Repair Settings", group: "Operations", description: "Repair workflow, status rules, service catalogs, and terms.", icon: Wrench },
-  { id: "customer_portal", label: "Customer Portal", group: "Online", description: "Customer-facing portal, loyalty, cloud vault, and communication settings.", icon: Globe },
-  { id: "invoice_receipt_design", label: "Invoice & Receipt Design", group: "Documents", description: "Templates and live previews for invoices, job cards, and labels.", icon: Receipt },
-  { id: "notifications_alerts", label: "Notifications & Alerts", group: "System", description: "In-app alerts, recipients, templates, and notification thresholds.", icon: Bell },
-  { id: "appearance_display", label: "Appearance & Display", group: "System", description: "Theme, layout density, visual preferences, and formatting.", icon: Palette },
-  { id: "backup_data", label: "Backup & Data", group: "System", description: "Backups, restore safeguards, exports, and controlled cleanup.", icon: HardDriveDownload },
-  { id: "system_apis", label: "System & APIs", group: "System", description: "Workstation connections, printers, scanners, integrations, and APIs.", icon: SettingsIcon },
-  { id: "software_updates", label: "Software Updates", group: "System", description: "Installed version, update history, and workstation diagnostics.", icon: SettingsIcon },
+  { id: "store_profile", label: "Store details", group: "Core", description: "Business identity, branches, contact details, and document branding.", icon: Store },
+  { id: "access_control", label: "Staff accounts", group: "Security", description: "Staff accounts, permissions, sessions, and security policies.", icon: Users },
+  { id: "business_ops", label: "Selling and stock rules", group: "Operations", description: "Rules for POS, discounts, inventory, customers, and expenses.", icon: BriefcaseBusiness },
+  { id: "financial_settings", label: "Money and tax", group: "Finance", description: "Currency, taxes, payments, cash operations, and commissions.", icon: Coins },
+  { id: "repair_settings", label: "Repairs", group: "Operations", description: "Repair workflow, status rules, service catalogs, and terms.", icon: Wrench },
+  { id: "customer_portal", label: "Customer portal", group: "Online", description: "Customer-facing portal, loyalty, cloud vault, and communication settings.", icon: Globe },
+  { id: "invoice_receipt_design", label: "Invoices and receipts", group: "Documents", description: "Templates and live previews for invoices, job cards, and labels.", icon: Receipt },
+  { id: "notifications_alerts", label: "Notifications", group: "System", description: "In-app alerts, recipients, templates, and notification thresholds.", icon: Bell },
+  { id: "appearance_display", label: "Appearance", group: "System", description: "Theme, layout density, visual preferences, and formatting.", icon: Palette },
+  { id: "backup_data", label: "Backup settings", group: "System", description: "Backups, restore safeguards, exports, and controlled cleanup.", icon: HardDriveDownload },
+  { id: "system_apis", label: "Devices and connections", group: "System", description: "Workstation connections, printers, scanners, integrations, and APIs.", icon: SettingsIcon },
+  { id: "software_updates", label: "Software updates", group: "System", description: "Installed version, update history, and workstation diagnostics.", icon: SettingsIcon },
 ];
 
 const EMPTY_EMPLOYEE_FORM = {
@@ -461,6 +462,10 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function unsavedSections(state, dirty) {
+  return Object.fromEntries(Object.keys(dirty).filter((name) => dirty[name] && state?.[name]).map((name) => [name, state[name]]));
+}
+
 function formatDateTime(value) {
   if (!value) return "-";
   const parsed = new Date(value);
@@ -478,15 +483,15 @@ function ObjectEditor({ value, path = "", onChange, depth = 0 }) {
 
   const entries = Object.entries(value);
   return (
-    <div className={`space-y-3 ${depth > 0 ? "rounded-xl border border-white/10 bg-black/20 p-3" : ""}`}>
+    <div className={`space-y-3 ${depth > 0 ? "rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3" : ""}`}>
       {entries.map(([key, val]) => {
         const label = titleCase(key);
         const nextPath = path ? `${path}.${key}` : key;
 
         if (typeof val === "boolean") {
           return (
-            <label key={nextPath} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5">
-              <span className="text-xs font-semibold text-slate-200">{label}</span>
+            <label key={nextPath} className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{label}</span>
               <input type="checkbox" checked={val} onChange={(event) => onChange(nextPath, event.target.checked)} />
             </label>
           );
@@ -495,7 +500,7 @@ function ObjectEditor({ value, path = "", onChange, depth = 0 }) {
         if (typeof val === "number") {
           return (
             <label key={nextPath} className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
               <Input type="number" value={val} onChange={(event) => onChange(nextPath, toNumber(event.target.value, 0))} />
             </label>
           );
@@ -505,7 +510,7 @@ function ObjectEditor({ value, path = "", onChange, depth = 0 }) {
           const isLong = val.length > 80 || val.includes("\n");
           return (
             <label key={nextPath} className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
               {isLong ? (
                 <textarea className="field min-h-[90px]" value={val} onChange={(event) => onChange(nextPath, event.target.value)} />
               ) : (
@@ -520,7 +525,7 @@ function ObjectEditor({ value, path = "", onChange, depth = 0 }) {
           if (primitiveList) {
             return (
               <label key={nextPath} className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
                 <textarea
                   className="field min-h-[90px]"
                   value={val.join("\n")}
@@ -538,7 +543,7 @@ function ObjectEditor({ value, path = "", onChange, depth = 0 }) {
           }
           return (
             <label key={nextPath} className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
               <textarea
                 className="field min-h-[120px] font-mono text-[11px]"
                 value={JSON.stringify(val, null, 2)}
@@ -572,16 +577,19 @@ function ObjectEditor({ value, path = "", onChange, depth = 0 }) {
 
 export default function Settings() {
   const { toast, confirm, prompt } = useFeedback();
-  const [activeTab, setActiveTab] = useState(() => {
-    const savedTab = localStorage.getItem("settings_active_tab");
-    return TABS.some((tab) => tab.id === savedTab) ? savedTab : "store_profile";
-  });
-  const [activeGroup, setActiveGroup] = useState(() => {
-    const savedTab = localStorage.getItem("settings_active_tab");
-    return TABS.find((tab) => tab.id === savedTab)?.group || "Core";
-  });
-  const [settingsQuery, setSettingsQuery] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const activeTab = TABS.some((tab) => tab.id === requestedTab) ? requestedTab : "store_profile";
+  const setActiveTab = useCallback((id) => setSearchParams({ tab: id }), [setSearchParams]);
+  useEffect(() => {
+    // The side panel marks the open settings page by its address, so always keep one there.
+    if (activeTab !== requestedTab) {
+      const saved = localStorage.getItem("settings_active_tab");
+      setSearchParams({ tab: TABS.some((tab) => tab.id === saved) ? saved : activeTab }, { replace: true });
+    }
+  }, [activeTab, requestedTab, setSearchParams]);
   const [dirtySections, setDirtySections] = useState({});
+  const savedState = useRef(null);
   const [lastSavedAt, setLastSavedAt] = useState(null);
   const [state, setState] = useState(() => buildClientFallbackState());
   const [legacyMode, setLegacyMode] = useState(false);
@@ -597,15 +605,6 @@ export default function Settings() {
     return defs.map((role) => role.role).filter(Boolean);
   }, [state]);
   const activeTabMeta = TABS.find((tab) => tab.id === activeTab) || TABS[0];
-  const tabGroups = useMemo(() => [...new Set(TABS.map((tab) => tab.group))], []);
-  const visibleTabs = useMemo(() => {
-    const query = settingsQuery.trim().toLowerCase();
-    return TABS.filter((tab) => {
-      const matchesGroup = query ? true : tab.group === activeGroup;
-      const matchesQuery = !query || `${tab.label} ${tab.description} ${tab.group}`.toLowerCase().includes(query);
-      return matchesGroup && matchesQuery;
-    });
-  }, [activeGroup, settingsQuery]);
   const setupChecklist = useMemo(() => {
     const profile = state?.store_profile || {};
     const shopName = String(profile?.business_identity?.shop_name || "").trim();
@@ -648,7 +647,10 @@ export default function Settings() {
         if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
           throw new Error("Invalid settings payload");
         }
-        setState(hydrateSections(payload));
+        const loaded = hydrateSections(payload);
+        savedState.current = clone(loaded);
+        // A refresh must not lose edits that are not saved yet.
+        setState((prev) => ({ ...loaded, ...unsavedSections(prev, dirtySections) }));
         setLegacyMode(false);
       } catch (stateError) {
         const status = stateError?.response?.status;
@@ -687,6 +689,14 @@ export default function Settings() {
   useEffect(() => {
     load();
   }, []);
+
+  const hasUnsaved = Object.values(dirtySections).some(Boolean);
+  useEffect(() => {
+    if (!hasUnsaved) return undefined;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsaved]);
 
   const setSection = (section, updater) => {
     setDirtySections((prev) => ({ ...prev, [section]: true }));
@@ -727,8 +737,12 @@ export default function Settings() {
     try {
       await api.put(`/settings/section/${section}`, state[section]);
       const refreshed = await api.get("/settings/state");
-      setState(hydrateSections(refreshed.data));
+      const saved = hydrateSections(refreshed.data);
+      savedState.current = clone(saved);
+      // Keep edits that are still waiting on other pages.
+      setState((prev) => ({ ...saved, ...unsavedSections(prev, { ...dirtySections, [section]: false }) }));
       setDirtySections((prev) => ({ ...prev, [section]: false }));
+      window.dispatchEvent(new Event("estore:settings-saved"));
       setLastSavedAt(new Date());
       toast(`${titleCase(section)} saved`, "success");
       return true;
@@ -743,7 +757,7 @@ export default function Settings() {
   const saveAll = async () => {
     if (!state) return;
     if (legacyMode) {
-      toast("Legacy backend detected. Restart backend to enable full Save All.", "warning");
+      toast("Legacy backend detected. Restart backend to save every page at once.", "warning");
       return;
     }
     setSaving((prev) => ({ ...prev, all: true }));
@@ -751,8 +765,11 @@ export default function Settings() {
       const payload = clone(state);
       delete payload._header;
       const res = await api.put("/settings/state", payload);
-      setState(hydrateSections(res.data));
+      const saved = hydrateSections(res.data);
+      savedState.current = clone(saved);
+      setState(saved);
       setDirtySections({});
+      window.dispatchEvent(new Event("estore:settings-saved"));
       setLastSavedAt(new Date());
       toast("All settings saved", "success");
     } catch (error) {
@@ -844,18 +861,18 @@ export default function Settings() {
       <div className="space-y-4">
         <SectionCard title="Create New Account">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <Input placeholder="Username" value={employeeForm.username} onChange={(e) => setEmployeeForm((p) => ({ ...p, username: e.target.value }))} />
+            <Input autoComplete="off" placeholder="Username" value={employeeForm.username} onChange={(e) => setEmployeeForm((p) => ({ ...p, username: e.target.value }))} />
             <Input placeholder="Full Name" value={employeeForm.full_name} onChange={(e) => setEmployeeForm((p) => ({ ...p, full_name: e.target.value }))} />
             <Input placeholder="Phone Number" value={employeeForm.phone_number} onChange={(e) => setEmployeeForm((p) => ({ ...p, phone_number: e.target.value }))} />
-            <Input placeholder="Email" value={employeeForm.email} onChange={(e) => setEmployeeForm((p) => ({ ...p, email: e.target.value }))} />
+            <Input autoComplete="off" placeholder="Email" value={employeeForm.email} onChange={(e) => setEmployeeForm((p) => ({ ...p, email: e.target.value }))} />
             <Select value={employeeForm.role} onChange={(e) => setEmployeeForm((p) => ({ ...p, role: e.target.value }))}>
               {(roleOptions.length ? roleOptions : ["Cashier / Staff", "Manager", "Admin", "Owner"]).map((role) => (
                 <option key={role} value={role}>{role}</option>
               ))}
             </Select>
             <Input placeholder="PIN (4-digit)" value={employeeForm.pin} onChange={(e) => setEmployeeForm((p) => ({ ...p, pin: e.target.value }))} />
-            <Input type="password" placeholder="Password" value={employeeForm.password} onChange={(e) => setEmployeeForm((p) => ({ ...p, password: e.target.value }))} />
-            <Input type="password" placeholder="Confirm Password" value={employeeForm.confirm_password} onChange={(e) => setEmployeeForm((p) => ({ ...p, confirm_password: e.target.value }))} />
+            <Input type="password" autoComplete="new-password" placeholder="Password" value={employeeForm.password} onChange={(e) => setEmployeeForm((p) => ({ ...p, password: e.target.value }))} />
+            <Input type="password" autoComplete="new-password" placeholder="Confirm Password" value={employeeForm.confirm_password} onChange={(e) => setEmployeeForm((p) => ({ ...p, confirm_password: e.target.value }))} />
             <Input placeholder="Notes" value={employeeForm.notes} onChange={(e) => setEmployeeForm((p) => ({ ...p, notes: e.target.value }))} />
           </div>
           <div className="mt-3 flex justify-end">
@@ -888,9 +905,9 @@ export default function Settings() {
                     <td>{formatDateTime(employee.last_login)}</td>
                     <td>
                       <div className="flex gap-1">
-                        <button className="px-2 py-1 rounded bg-sky-500/20 text-sky-200" onClick={() => setEditingEmployee({ ...employee, new_password: "" })}><Edit3 size={12} /></button>
-                        <button className="px-2 py-1 rounded bg-amber-500/20 text-amber-100" onClick={() => toggleEmployee(employee)}>{employee.is_active ? "Disable" : "Enable"}</button>
-                        <button className="px-2 py-1 rounded bg-rose-500/20 text-rose-200" onClick={() => deleteEmployee(employee)}><Trash2 size={12} /></button>
+                        <button className="px-2 py-1 rounded bg-sky-500/20 text-sky-800 dark:text-sky-200" onClick={() => setEditingEmployee({ ...employee, new_password: "" })}><Edit3 size={12} /></button>
+                        <button className="px-2 py-1 rounded bg-amber-500/20 text-amber-800 dark:text-amber-100" onClick={() => toggleEmployee(employee)}>{employee.is_active ? "Disable" : "Enable"}</button>
+                        <button className="px-2 py-1 rounded bg-rose-500/20 text-rose-800 dark:text-rose-200" onClick={() => deleteEmployee(employee)}><Trash2 size={12} /></button>
                       </div>
                     </td>
                   </tr>
@@ -900,7 +917,7 @@ export default function Settings() {
         </SectionCard>
 
         <SectionCard title="Permission Matrix">
-          <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+          <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
             <Table className="text-xs">
               <thead>
                 <tr>
@@ -956,7 +973,7 @@ export default function Settings() {
       <div className="space-y-4">
         <SectionCard title={titleCase(section)}>
           {isEmptyObject ? (
-            <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-100">
+            <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-800 dark:text-amber-100">
               <p className="font-semibold">No fields found for this section.</p>
               <p className="mt-1 text-amber-200/80">You can restore the default structure for this tab.</p>
               <div className="mt-3">
@@ -1104,37 +1121,63 @@ export default function Settings() {
     />
   );
 
-  if (loading) return <Loading text="Loading settings module..." />;
+  const unsavedElsewhere = TABS.filter((tab) => tab.id !== activeTab && dirtySections[tab.id]).map((tab) => tab.label);
+  const pageState = {
+    dirty: Boolean(dirtySections[activeTab]),
+    discard: () => {
+      setState((prev) => ({ ...prev, [activeTab]: clone(savedState.current?.[activeTab] ?? prev[activeTab]) }));
+      setDirtySections((prev) => ({ ...prev, [activeTab]: false }));
+    },
+  };
+
+  if (loading) return <Loading text="Loading settings…" />;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader title="Settings" />
       <div className="flex flex-wrap items-end justify-between gap-3 shrink-0">
         <div>
-          <h1 className="text-xl font-black tracking-tight text-white flex items-center gap-3">
-            <Shield className="text-indigo-300" /> Settings - System Configuration
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">Complete store, operations, finance, repair, notification, and infrastructure settings.</p>
+          <h2 className="text-lg font-semibold tracking-tight">{activeTabMeta.label}</h2>
+          <p className="mt-0.5 text-sm text-token-text-secondary">{activeTabMeta.description}</p>
+          <p className="mt-1 text-xs text-token-text-secondary" role="status">
+            {dirtySections[activeTab]
+              ? "You have unsaved changes on this page."
+              : lastSavedAt
+              ? `Last saved ${lastSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+              : unsavedElsewhere.length ? "This page is saved." : "All changes saved."}
+            {unsavedElsewhere.length > 0 && ` Not saved yet: ${unsavedElsewhere.join(", ")}.`}
+          </p>
           {legacyMode && (
-            <p className="text-xs text-amber-300 mt-1">
+            <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
               Legacy backend mode: `/settings/state` is unavailable. Restart backend to enable full settings persistence.
             </p>
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <a href="https://e-store-control-center-frontend.vercel.app" target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+            Open Control Center
+          </a>
           <Link to="/print-center" className="btn btn-secondary btn-sm">
             <Printer size={14} /> Print Center
           </Link>
-          <Button onClick={saveAll} disabled={saving.all}><Save size={14} /> {saving.all ? "Saving..." : "Save All"}</Button>
+          {unsavedElsewhere.length > 0 && (
+            <Button onClick={saveAll} disabled={saving.all}><Save size={14} /> {saving.all ? "Saving…" : "Save every page"}</Button>
+          )}
         </div>
       </div>
 
-      <section className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-500/20 dark:bg-indigo-500/10" aria-label="Store setup checklist">
+      {activeTab === "store_profile" && completedSetupItems < setupChecklist.length && <section className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-500/20 dark:bg-indigo-500/10" aria-label="Store setup checklist">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-indigo-950 dark:text-indigo-100">Store readiness</h2>
             <p className="text-[11px] text-indigo-800/80 dark:text-indigo-200/70">Complete the essentials to prepare this workstation for daily operations.</p>
           </div>
-          <Badge tone={completedSetupItems === setupChecklist.length ? "success" : "warning"}>{completedSetupItems}/{setupChecklist.length} complete</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={completedSetupItems === setupChecklist.length ? "success" : "warning"}>{completedSetupItems}/{setupChecklist.length} complete</Badge>
+            <Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new Event(OPEN_TERMINAL_SETUP))}>
+              Workstation setup
+            </Button>
+          </div>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
           {setupChecklist.map((item) => (
@@ -1143,7 +1186,7 @@ export default function Settings() {
               key={item.id}
               onClick={() => {
                 const tab = TABS.find((entry) => entry.id === item.id);
-                if (tab) { setActiveTab(tab.id); setActiveGroup(tab.group); }
+                if (tab) setActiveTab(tab.id);
               }}
               className={`rounded-xl border px-3 py-2 text-left transition ${item.done ? "border-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/15" : "border-amber-300 bg-amber-50 hover:bg-amber-100 dark:border-amber-500/25 dark:bg-amber-500/10 dark:hover:bg-amber-500/15"}`}
             >
@@ -1153,71 +1196,12 @@ export default function Settings() {
             </button>
           ))}
         </div>
-      </section>
+      </section>}
 
-      <div className="app-tab-strip shrink-0 rounded-2xl border border-white/10 bg-slate-900/60 p-2 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Input
-            value={settingsQuery}
-            onChange={(event) => setSettingsQuery(event.target.value)}
-            placeholder="Search settings"
-            aria-label="Search settings pages"
-            className="h-8 max-w-xs text-xs"
-          />
-          <span className="text-[10px] font-semibold text-slate-500">
-            {lastSavedAt ? `Last saved ${lastSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Changes are saved per section or with Save All"}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-1.5" aria-label="Settings categories">
-          {tabGroups.map((group) => (
-            <button
-              type="button"
-              key={group}
-              onClick={() => {
-                setActiveGroup(group);
-                const firstTab = TABS.find((tab) => tab.group === group);
-                if (firstTab) setActiveTab(firstTab.id);
-              }}
-              aria-pressed={activeGroup === group}
-              className={`rounded-md px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition ${activeGroup === group ? "bg-indigo-500 text-white" : "text-slate-400 hover:bg-white/10 hover:text-white"}`}
-            >
-              {group}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => { setActiveTab(tab.id); setActiveGroup(tab.group); }}
-              aria-current={activeTab === tab.id ? "page" : undefined}
-              className={`px-3 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider border transition flex items-center gap-2 ${
-                activeTab === tab.id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-100" : "bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
-              }`}
-            >
-              <Icon size={13} /> {tab.label}
-              {dirtySections[tab.id] ? <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-label="Unsaved changes" /> : null}
-            </button>
-          );
-        })}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/35 px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="rounded-lg border border-indigo-400/30 bg-indigo-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-widest text-indigo-200">
-            {activeTabMeta.group}
-          </span>
-          <span className="truncate text-sm font-bold text-slate-100">{activeTabMeta.label}</span>
-        </div>
-          <span className="text-[11px] text-slate-400">{activeTabMeta.description}</span>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 custom-scrollbar">
-        <div className="min-h-0 pr-1">
+      <div>
+        <div>
         <Suspense fallback={<Loading text={`Loading ${activeTabMeta.label}...`} />}>
+        <SettingsPageState.Provider value={pageState}>
         {activeTab === "access_control"
           ? renderAccessControlPanel()
           : activeTab === "store_profile"
@@ -1243,6 +1227,7 @@ export default function Settings() {
           : activeTab === "software_updates"
           ? <SoftwareUpdatesSettingsPanel toast={toast} />
           : renderGenericSection(activeTab)}
+        </SettingsPageState.Provider>
         </Suspense>
         </div>
       </div>
@@ -1251,7 +1236,7 @@ export default function Settings() {
         open={!!editingEmployee}
         onClose={() => setEditingEmployee(null)}
         title="Edit Employee"
-        panelClassName="max-w-2xl bg-slate-950"
+        panelClassName="max-w-2xl"
       >
         {editingEmployee && (
           <>
@@ -1261,10 +1246,10 @@ export default function Settings() {
               <Input placeholder="Phone" value={editingEmployee.phone_number || ""} onChange={(e) => setEditingEmployee((p) => ({ ...p, phone_number: e.target.value }))} />
               <Input placeholder="Email" value={editingEmployee.email || ""} onChange={(e) => setEditingEmployee((p) => ({ ...p, email: e.target.value }))} />
               <Input placeholder="PIN" value={editingEmployee.pin || ""} onChange={(e) => setEditingEmployee((p) => ({ ...p, pin: e.target.value }))} />
-              <Input placeholder="New Password" type="password" value={editingEmployee.new_password || ""} onChange={(e) => setEditingEmployee((p) => ({ ...p, new_password: e.target.value }))} />
+              <Input placeholder="New Password" type="password" autoComplete="new-password" value={editingEmployee.new_password || ""} onChange={(e) => setEditingEmployee((p) => ({ ...p, new_password: e.target.value }))} />
               <Input className="md:col-span-2" placeholder="Notes" value={editingEmployee.notes || ""} onChange={(e) => setEditingEmployee((p) => ({ ...p, notes: e.target.value }))} />
             </div>
-            <div className="flex justify-end gap-2 border-t border-white/10 bg-white/[0.02] p-5">
+            <div className="flex justify-end gap-2 border-t border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02] p-5">
               <Button variant="secondary" onClick={() => setEditingEmployee(null)}>Cancel</Button>
               <Button onClick={saveEmployeeEdit}>Save</Button>
             </div>

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.models import (
     Customer,
@@ -40,7 +40,7 @@ VALID_RETURN_TYPES = {
     "Warranty Replacement",
 }
 
-VALID_REFUND_METHODS = {"Cash", "Card", "Bank Transfer"}
+VALID_REFUND_METHODS = {"Cash", "Card", "Bank Transfer", "Store Credit"}
 
 VALID_RETURN_REASONS = {
     "Defective item",
@@ -98,9 +98,53 @@ def get_returned_qty_for_sale_item(db: Session, sale_item_id: int) -> int:
     return int(returned)
 
 
-def get_sale_item_max_refund_amount(sale_item: SaleItem, quantity: int) -> float:
-    qty = max(0, int(quantity or 0))
-    return round(max(0.0, float(sale_item.price or 0)) * qty, 2)
+def get_paid_unit_price(db: Session, sale_item: SaleItem) -> float:
+    """
+    Price the customer really paid for one unit.
+
+    ``SaleItem.price`` already excludes the line discount. The invoice discount, discount
+    lines and tax are shared across the sold lines in proportion to their value.
+    """
+    unit_price = max(0.0, float(sale_item.price or 0))
+    sale = db.query(Sale).filter(Sale.id == sale_item.sale_id).first()
+    if not sale:
+        return unit_price
+    lines = db.query(SaleItem).filter(SaleItem.sale_id == sale.id, SaleItem.line_type != "discount").all()
+    gross = sum(max(0.0, float(row.quantity or 0) * float(row.price or 0)) for row in lines)
+    if gross <= 0:
+        return 0.0
+    return unit_price * max(0.0, float(sale.total or 0)) / gross
+
+
+def get_sale_item_max_refund_amount(
+    sale_item: SaleItem,
+    quantity: int,
+    *,
+    db: Session | None = None,
+    already_returned: int = 0,
+) -> float:
+    """
+    Refund value for ``quantity`` units after ``already_returned`` earlier ones.
+
+    Rounding is done on the running total, so returning a line one unit at a time gives
+    back exactly the same money as returning it all at once.
+    """
+    session = db or object_session(sale_item)
+    unit_price = get_paid_unit_price(session, sale_item) if session else max(0.0, float(sale_item.price or 0))
+    before = max(0, int(already_returned or 0))
+    after = before + max(0, int(quantity or 0))
+    return round(round(unit_price * after, 2) - round(unit_price * before, 2), 2)
+
+
+def return_period_error(sale: Sale, period_days: int, now: datetime | None = None) -> str | None:
+    """Explain why a sale is too old to return, or None when it is still inside the period."""
+    days_allowed = int(period_days or 0)
+    if days_allowed <= 0 or not sale.created_at:
+        return None
+    age_days = ((now or utcnow()).replace(tzinfo=None) - sale.created_at.replace(tzinfo=None)).days
+    if age_days <= days_allowed:
+        return None
+    return f"This sale is {age_days} days old and the return limit is {days_allowed} days."
 
 
 def create_return_record(
@@ -139,12 +183,14 @@ def create_return_record(
 
     if return_type not in VALID_RETURN_TYPES:
         raise HTTPException(status_code=400, detail="Invalid return type")
-    if return_reason not in VALID_RETURN_REASONS:
-        raise HTTPException(status_code=400, detail="Invalid return reason")
+    if not str(return_reason or "").strip():
+        raise HTTPException(status_code=400, detail="Return reason is required")
 
     item = db.query(InventoryItem).filter(InventoryItem.id == sale_item.item_id).first()
     customer = db.query(Customer).filter(Customer.id == sale.customer_id).first() if sale.customer_id else None
     row = ReturnRecord(
+        organization_id=sale.organization_id,
+        branch_id=sale.branch_id,
         return_type=return_type,
         original_sale_id=sale.id,
         original_sale_item_id=sale_item.id,
@@ -184,7 +230,7 @@ def apply_return_stock(
         raise HTTPException(status_code=404, detail="Original item no longer exists in inventory")
 
     condition_text = str(record.item_condition or "").lower()
-    is_damaged = condition_text == "damaged" or "damaged" in condition_text
+    is_damaged = "damaged" in condition_text or condition_text in {"defective", "missing_parts"}
     if is_damaged:
         item.damaged_quantity = max(0, int(item.damaged_quantity or 0)) + int(record.quantity or 0)
         db.add(
@@ -304,7 +350,10 @@ def process_return_record(
         record.approved_by_user_id = actor_user_id
         apply_return_stock(db, record=record, user_id=actor_user_id, process_note=process_note)
         if status == RETURN_STATUS_REFUNDED:
-            max_refundable = get_sale_item_max_refund_amount(record.sale_item, record.quantity)
+            earlier = get_returned_qty_for_sale_item(db, record.original_sale_item_id) - int(record.quantity or 0)
+            max_refundable = get_sale_item_max_refund_amount(
+                record.sale_item, record.quantity, db=db, already_returned=earlier
+            )
             amount = max_refundable if refund_amount is None else round(float(refund_amount or 0), 2)
             if amount < 0:
                 raise HTTPException(status_code=400, detail="Refund amount cannot be negative")

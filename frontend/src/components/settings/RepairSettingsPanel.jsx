@@ -58,9 +58,9 @@ function validate(data) {
 
 function RowToggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -71,10 +71,10 @@ function RowToggle({ label, checked, onChange, hint }) {
 function NumberField({ label, value, onChange, suffix }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <div className="flex gap-2">
         <Input type="number" value={Number(value || 0)} onChange={(e) => onChange(Number(e.target.value || 0))} />
-        {suffix ? <span className="px-3 py-2 rounded-lg border border-white/10 bg-white/5 text-xs text-slate-300 grid place-items-center">{suffix}</span> : null}
+        {suffix ? <span className="px-3 py-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-xs text-token-text-secondary dark:text-slate-300 grid place-items-center">{suffix}</span> : null}
       </div>
     </label>
   );
@@ -83,7 +83,7 @@ function NumberField({ label, value, onChange, suffix }) {
 function TextField({ label, value, onChange }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <Input value={value || ""} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
@@ -117,7 +117,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
               </Button>
             }
           >
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+            <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
               <Table className="text-xs">
                 <thead>
                   <tr>
@@ -158,7 +158,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
                         <div className="flex gap-1">
                           <button
                             type="button"
-                            className="px-1.5 py-1 rounded bg-white/10 text-slate-200"
+                            className="px-1.5 py-1 rounded bg-surface-ground dark:bg-white/10 text-token-text-secondary dark:text-slate-200"
                             onClick={() =>
                               updateMany((next) => {
                                 if (idx === 0) return;
@@ -171,7 +171,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
                           </button>
                           <button
                             type="button"
-                            className="px-1.5 py-1 rounded bg-white/10 text-slate-200"
+                            className="px-1.5 py-1 rounded bg-surface-ground dark:bg-white/10 text-token-text-secondary dark:text-slate-200"
                             onClick={() =>
                               updateMany((next) => {
                                 const rows = next.repair_status_workflow;
@@ -187,7 +187,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
                       <td>
                         <button
                           type="button"
-                          className="text-rose-300 hover:text-rose-200"
+                          className="text-rose-700 dark:text-rose-300 hover:text-rose-200"
                           onClick={() =>
                             updateMany((next) => {
                               next.repair_status_workflow.splice(idx, 1);
@@ -231,7 +231,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
                   </div>
                   <button
                     type="button"
-                    className="col-span-1 grid place-items-center text-rose-300 hover:text-rose-200"
+                    className="col-span-1 grid place-items-center text-rose-700 dark:text-rose-300 hover:text-rose-200"
                     onClick={() => updateMany((next) => next.repair_categories.splice(idx, 1))}
                   >
                     <Trash2 size={14} />
@@ -257,7 +257,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
                   </div>
                   <button
                     type="button"
-                    className="col-span-1 grid place-items-center text-rose-300 hover:text-rose-200"
+                    className="col-span-1 grid place-items-center text-rose-700 dark:text-rose-300 hover:text-rose-200"
                     onClick={() => updateMany((next) => next.device_brands.splice(idx, 1))}
                   >
                     <Trash2 size={14} />
@@ -284,7 +284,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
         >
           <div className="space-y-2">
             {(data.priority_levels || []).map((row, idx) => (
-              <div key={`${row.name}-${idx}`} className="grid grid-cols-12 gap-2 items-center rounded-xl border border-white/10 bg-black/20 p-2">
+              <div key={`${row.name}-${idx}`} className="grid grid-cols-12 gap-2 items-center rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2">
                 <div className="col-span-4">
                   <Input value={row.name || ""} onChange={(e) => updatePath(`priority_levels.${idx}.name`, e.target.value)} />
                 </div>
@@ -298,7 +298,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
                     ))}
                   </Select>
                 </div>
-                <button type="button" className="col-span-1 grid place-items-center text-rose-300 hover:text-rose-200" onClick={() => updateMany((next) => next.priority_levels.splice(idx, 1))}>
+                <button type="button" className="col-span-1 grid place-items-center text-rose-700 dark:text-rose-300 hover:text-rose-200" onClick={() => updateMany((next) => next.priority_levels.splice(idx, 1))}>
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -315,7 +315,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <NumberField label="Default warranty period" value={data.warranty_quality.default_warranty_days} onChange={(v) => updatePath("warranty_quality.default_warranty_days", v)} suffix="days" />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Warranty counted from</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Warranty counted from</span>
             <Select value={data.warranty_quality.warranty_counted_from || "Delivery date"} onChange={(e) => updatePath("warranty_quality.warranty_counted_from", e.target.value)}>
               <option>Delivery date</option>
               <option>Repair completion date</option>
@@ -323,12 +323,12 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
             </Select>
           </label>
           <label className="flex flex-col gap-1.5 md:col-span-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Warranty void conditions</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Warranty void conditions</span>
             <textarea className="field min-h-[100px]" value={data.warranty_quality.warranty_void_conditions || ""} onChange={(e) => updatePath("warranty_quality.warranty_void_conditions", e.target.value)} />
           </label>
           <RowToggle label="Allow warranty repair reopening" checked={data.warranty_quality.allow_warranty_repair_reopening} onChange={(v) => updatePath("warranty_quality.allow_warranty_repair_reopening", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Who can open warranty jobs</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Who can open warranty jobs</span>
             <Select value={data.warranty_quality.who_can_open_warranty_job || "Manager+"} onChange={(e) => updatePath("warranty_quality.who_can_open_warranty_job", e.target.value)}>
               <option>Manager+</option>
               <option>Admin+</option>
@@ -347,7 +347,7 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
       render: ({ data, updatePath }) => (
         <div className="space-y-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Default job card terms</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Default job card terms</span>
             <textarea className="field min-h-[180px]" value={data.repair_notes_terms.default_job_card_terms || ""} onChange={(e) => updatePath("repair_notes_terms.default_job_card_terms", e.target.value)} />
           </label>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
@@ -364,8 +364,8 @@ export default function RepairSettingsPanel({ sectionValue, onSectionChange, onS
     <SectionCard title="Workflow Snapshot">
       <div className="space-y-1.5">
         {(data.repair_status_workflow || []).slice(0, 8).map((row, idx) => (
-          <div key={`${row.name}-${idx}`} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-xs">
-            <span className="text-slate-200">{row.name}</span>
+          <div key={`${row.name}-${idx}`} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5 text-xs">
+            <span className="text-slate-700 dark:text-slate-200">{row.name}</span>
             <Badge tone={row.default ? "green" : "slate"}>{row.default ? "Default" : row.color || "Color"}</Badge>
           </div>
         ))}

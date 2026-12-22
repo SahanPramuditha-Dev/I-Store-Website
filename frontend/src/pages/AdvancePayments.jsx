@@ -4,10 +4,14 @@ import { Ban, BadgeCheck, Printer, RefreshCw, RotateCcw, Search, Wallet } from "
 import api from "../lib/api";
 import { useFetch } from "../hooks/useFetch";
 import { useFeedback } from "../components/FeedbackProvider";
-import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, EmptyState, ErrorState, Input, Loading, PageHeader, Select, SensitiveActionIndicators, StatusBadge, WorkstationNotice } from "../components/UI";
+import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, EmptyState, ErrorState, Input, KpiCard, Loading, PageHeader, Select, SensitiveActionIndicators, StatusBadge, WorkstationNotice } from "../components/UI";
 import AppModal from "../components/layout/AppModal";
 import { openPrintCenter } from "../lib/printCenter";
 import usePermissionUI from "../hooks/usePermissionUI";
+
+function cx(...parts) {
+  return parts.filter(Boolean).join(" ");
+}
 
 function money(value) {
   return `LKR ${Number(value || 0).toLocaleString("en-LK", { maximumFractionDigits: 2 })}`;
@@ -107,7 +111,7 @@ export default function AdvancePayments() {
   if (loading) return <Loading text="Loading advance payments..." />;
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pb-2 text-slate-200 xl:h-full overflow-y-auto">
+    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pb-2 text-slate-800 dark:text-slate-200 xl:h-full">
       <PageHeader
         eyebrow="Customers / Money Control"
         title="Advance Payments"
@@ -123,22 +127,10 @@ export default function AdvancePayments() {
       />
 
       <div className="grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/60 p-3 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Total Advances</p>
-          <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{stats.count}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/60 p-3 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Received</p>
-          <p className="mt-1 text-2xl font-black text-emerald-600 dark:text-emerald-300">{stats.received}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/60 p-3 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Available Balance</p>
-          <p className="mt-1 text-xl font-black text-sky-600 dark:text-sky-300">{money(stats.available)}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900/60 p-3 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Refunded</p>
-          <p className="mt-1 text-2xl font-black text-rose-600 dark:text-rose-300">{stats.refunded}</p>
-        </div>
+        <KpiCard tone="brand" title="Total advances" value={stats.count} icon={<Wallet size={18} />} />
+        <KpiCard tone="success" title="Received" value={stats.received} icon={<BadgeCheck size={18} />} />
+        <KpiCard tone="info" title="Available balance" value={money(stats.available)} icon={<Wallet size={18} />} />
+        <KpiCard tone="neutral" title="Refunded" value={stats.refunded} icon={<RotateCcw size={18} />} />
       </div>
 
       <div className={cx("grid min-h-0 flex-1 grid-cols-1 gap-3", filtered.length > 0 ? "xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_400px]" : "grid-cols-1")}>
@@ -192,7 +184,7 @@ export default function AdvancePayments() {
                   >
                     <td className="px-4 py-3">
                       <p className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">{row.advance_number}</p>
-                      <p className="text-[10px] text-slate-500">{time(row.created_at)}</p>
+                      <p className="text-[10px] text-slate-500">{dateTime(row.created_at)}</p>
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-800 dark:text-slate-200">{row.customer_name || "Walk-in customer"}</p>
@@ -268,8 +260,8 @@ export default function AdvancePayments() {
                 >
                   <Ban size={13} /> Cancel Advance
                 </Button>
-                <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/20 p-2 text-[11px] text-slate-400">
-                  <BadgeCheck size={13} className="text-emerald-300" />
+                <div className="flex items-center gap-2 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2 text-[11px] text-token-text-secondary dark:text-slate-400">
+                  <BadgeCheck size={13} className="text-emerald-700 dark:text-emerald-300" />
                   Receipt branding is loaded from Store Profile via the backend receipt payload.
                 </div>
               </div>
@@ -285,11 +277,11 @@ export default function AdvancePayments() {
           {action?.kind === "refund" ? (
             <>
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-slate-400">Refund amount</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">Refund amount</span>
                 <Input type="number" min="0" value={action.amount || ""} onChange={(e) => setAction((prev) => ({ ...prev, amount: e.target.value }))} />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-slate-400">Refund method</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">Refund method</span>
                 <Select value={action.method || "cash"} onChange={(e) => setAction((prev) => ({ ...prev, method: e.target.value }))}>
                   <option value="cash">Cash</option>
                   <option value="card">Card</option>
@@ -300,11 +292,11 @@ export default function AdvancePayments() {
             </>
           ) : null}
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-slate-400">Reason</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">Reason</span>
             <Input value={action?.reason || ""} onChange={(e) => setAction((prev) => ({ ...prev, reason: e.target.value }))} placeholder="Required reason..." />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-slate-400">Notes</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">Notes</span>
             <textarea className="field min-h-[84px]" value={action?.notes || ""} onChange={(e) => setAction((prev) => ({ ...prev, notes: e.target.value }))} />
           </label>
           <div className="flex justify-end gap-2 border-t border-white/10 pt-3">

@@ -2,8 +2,9 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from app.core.tenant_guard import scope_query, stamp_tenant
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
@@ -233,6 +234,7 @@ def labels_meta(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
 @router.get("/dashboard", dependencies=[Depends(require_permission("labels.view"))])
 def labels_dashboard(
+    request: Request,
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -245,7 +247,7 @@ def labels_dashboard(
     range_start = _parse_date(date_from) or month_start
     range_end = _parse_date(date_to, end_exclusive=True)
 
-    jobs_query = db.query(LabelPrintJob).options(joinedload(LabelPrintJob.generated_by), joinedload(LabelPrintJob.template))
+    jobs_query = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).options(joinedload(LabelPrintJob.generated_by), joinedload(LabelPrintJob.template))
     if range_start:
         jobs_query = jobs_query.filter(LabelPrintJob.created_at >= range_start)
     if range_end:
@@ -750,10 +752,11 @@ def duplicate_label_template(
 @router.get("/templates/{template_id}/export", dependencies=[Depends(require_permission("labels.export"))])
 def export_label_template(
     template_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    row = db.query(LabelTemplate).filter(LabelTemplate.id == template_id).first()
+    row = scope_query(db.query(LabelTemplate), LabelTemplate, request).filter(LabelTemplate.id == template_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Template not found")
     return {"template": _serialize_template(row)}
@@ -761,6 +764,7 @@ def export_label_template(
 
 @router.post("/queue", dependencies=[Depends(require_permission("labels.print"))])
 def add_print_queue_items(
+    request: Request,
     payload: LabelQueueBatchIn,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -768,7 +772,7 @@ def add_print_queue_items(
     ensure_label_defaults(db)
     preferences = _get_setting_json(db, "labels_preferences", {"max_queue_size": 1000})
     max_queue_size = int(preferences.get("max_queue_size") or 1000)
-    waiting_count = db.query(LabelPrintJob).filter(LabelPrintJob.status.in_(["Waiting", "Printing", "Paused"])).count()
+    waiting_count = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).filter(LabelPrintJob.status.in_(["Waiting", "Printing", "Paused"])).count()
     if waiting_count + len(payload.items) > max_queue_size:
         raise HTTPException(status_code=400, detail=f"Queue limit exceeded. Max queue size is {max_queue_size}.")
 
@@ -811,6 +815,7 @@ def add_print_queue_items(
             generated_by_user_id=current_user.id if current_user else None,
             metadata_json=safe_json_dumps(item.metadata or {}),
         )
+        stamp_tenant(row, request)
         db.add(row)
         db.flush()
         row.job_code = f"LBLJOB-{row.id:07d}"
@@ -823,6 +828,7 @@ def add_print_queue_items(
 
 @router.get("/queue", dependencies=[Depends(require_permission("labels.view"))])
 def list_print_queue(
+    request: Request,
     status: str | None = Query(default=None),
     label_type: str | None = Query(default=None),
     q: str | None = Query(default=None),
@@ -831,7 +837,7 @@ def list_print_queue(
     _=Depends(get_current_user),
 ):
     ensure_label_defaults(db)
-    query = db.query(LabelPrintJob).options(joinedload(LabelPrintJob.generated_by), joinedload(LabelPrintJob.template))
+    query = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).options(joinedload(LabelPrintJob.generated_by), joinedload(LabelPrintJob.template))
     if status and status.lower() != "all":
         query = query.filter(LabelPrintJob.status == status)
     else:
@@ -862,6 +868,7 @@ def list_print_queue(
 
 @router.get("/print-document", dependencies=[Depends(require_permission("labels.print"))], response_class=HTMLResponse)
 def print_label_document(
+    request: Request,
     document_type: str = Query(default="barcode_sheet"),
     reference: str | None = Query(default=None),
     paper: str = Query(default="label_50x30"),
@@ -877,7 +884,7 @@ def print_label_document(
         token = str(reference or "").strip()
         if not token:
             raise HTTPException(status_code=400, detail="Product ID, SKU, or barcode is required for product labels")
-        query = db.query(InventoryItem).filter(InventoryItem.is_deleted == False)  # noqa: E712
+        query = scope_query(db.query(InventoryItem), InventoryItem, request, branch_scoped=True).filter(InventoryItem.is_deleted == False)  # noqa: E712
         if token.isdigit():
             query = query.filter(InventoryItem.id == int(token))
         else:
@@ -894,7 +901,7 @@ def print_label_document(
             }
         )
     else:
-        query = db.query(LabelPrintJob).filter(LabelPrintJob.status != "Archived")
+        query = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).filter(LabelPrintJob.status != "Archived")
         token = str(reference or "").strip()
         if token:
             id_filter = LabelPrintJob.id == int(token) if token.isdigit() else False
@@ -936,12 +943,13 @@ def print_label_document(
 
 @router.put("/queue/{job_id}/status", dependencies=[Depends(require_permission("labels.print"))])
 def update_queue_item_status(
+    request: Request,
     job_id: int,
     payload: LabelQueueStatusUpdateIn,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    row = db.query(LabelPrintJob).filter(LabelPrintJob.id == job_id).first()
+    row = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).filter(LabelPrintJob.id == job_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Queue item not found")
     if payload.status not in LABEL_QUEUE_STATUSES:
@@ -960,12 +968,13 @@ def update_queue_item_status(
 
 @router.post("/queue/{job_id}/print-now", dependencies=[Depends(require_permission("labels.print"))])
 def print_queue_item_now(
+    request: Request,
     job_id: int,
     payload: LabelPrintNowIn,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    row = db.query(LabelPrintJob).filter(LabelPrintJob.id == job_id).first()
+    row = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).filter(LabelPrintJob.id == job_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Queue item not found")
     row.status = "Printing"
@@ -980,13 +989,14 @@ def print_queue_item_now(
 
 @router.post("/queue/reorder", dependencies=[Depends(require_permission("labels.print"))])
 def reorder_queue(
+    request: Request,
     payload: LabelQueueReorderIn,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     if not payload.ordered_job_ids:
         return {"ok": True, "updated": 0}
-    rows = db.query(LabelPrintJob).filter(LabelPrintJob.id.in_(payload.ordered_job_ids)).all()
+    rows = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).filter(LabelPrintJob.id.in_(payload.ordered_job_ids)).all()
     row_map = {row.id: row for row in rows}
     for idx, job_id in enumerate(payload.ordered_job_ids, start=1):
         row = row_map.get(job_id)
@@ -998,12 +1008,13 @@ def reorder_queue(
 
 @router.post("/queue/clear-completed", dependencies=[Depends(require_permission("labels.delete"))])
 def clear_completed_queue(
+    request: Request,
     limit: int = Query(default=1000, ge=1, le=5000),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     rows = (
-        db.query(LabelPrintJob)
+        scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True)
         .filter(LabelPrintJob.status.in_(["Completed", "Cancelled"]))
         .order_by(LabelPrintJob.updated_at.asc(), LabelPrintJob.created_at.asc())
         .limit(int(limit))
@@ -1019,12 +1030,13 @@ def clear_completed_queue(
 
 @router.post("/queue/retry-failed", dependencies=[Depends(require_permission("labels.print"))])
 def retry_failed_queue(
+    request: Request,
     limit: int = Query(default=1000, ge=1, le=5000),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     rows = (
-        db.query(LabelPrintJob)
+        scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True)
         .filter(LabelPrintJob.status == "Failed")
         .order_by(LabelPrintJob.updated_at.asc(), LabelPrintJob.created_at.asc())
         .limit(int(limit))
@@ -1072,6 +1084,7 @@ def update_printers(
 
 @router.get("/history", dependencies=[Depends(require_permission("labels.view"))])
 def label_history(
+    request: Request,
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     label_type: str | None = Query(default=None),
@@ -1086,7 +1099,7 @@ def label_history(
     _=Depends(get_current_user),
 ):
     ensure_label_defaults(db)
-    query = db.query(LabelPrintJob).options(joinedload(LabelPrintJob.generated_by), joinedload(LabelPrintJob.template))
+    query = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).options(joinedload(LabelPrintJob.generated_by), joinedload(LabelPrintJob.template))
     start = _parse_date(date_from)
     end = _parse_date(date_to, end_exclusive=True)
     if start:
@@ -1146,12 +1159,13 @@ def label_history(
 
 @router.post("/history/{job_id}/reprint", dependencies=[Depends(require_permission("labels.print"))])
 def reprint_history_item(
+    request: Request,
     job_id: int,
     payload: LabelReprintIn,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    source = db.query(LabelPrintJob).filter(LabelPrintJob.id == job_id).first()
+    source = scope_query(db.query(LabelPrintJob), LabelPrintJob, request, branch_scoped=True).filter(LabelPrintJob.id == job_id).first()
     if not source:
         raise HTTPException(status_code=404, detail="Print record not found")
     qty = max(1, int(payload.qty or source.qty or 1))
@@ -1176,6 +1190,7 @@ def reprint_history_item(
         generated_by_user_id=current_user.id if current_user else None,
         metadata_json=source.metadata_json,
     )
+    stamp_tenant(cloned, request)
     db.add(cloned)
     db.flush()
     cloned.job_code = f"LBLJOB-{cloned.id:07d}"
@@ -1359,15 +1374,17 @@ def scanner_history(
 
 @router.get("/state", dependencies=[Depends(require_permission("labels.view"))])
 def labels_state(
+    request: Request,
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     meta = labels_meta(db=db, _=_)
-    dashboard = labels_dashboard(date_from=date_from, date_to=date_to, db=db, _=_)
-    queue_rows = list_print_queue(status="all", label_type="all", q=None, limit=500, db=db, _=_)
+    dashboard = labels_dashboard(request=request, date_from=date_from, date_to=date_to, db=db, _=_)
+    queue_rows = list_print_queue(request=request, status="all", label_type="all", q=None, limit=500, db=db, _=_)
     history = label_history(
+        request=request,
         date_from=date_from,
         date_to=date_to,
         label_type=None,

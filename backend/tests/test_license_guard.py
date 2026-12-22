@@ -195,3 +195,43 @@ def test_legacy_electron_cache_is_unwrapped_and_migrated(tmp_path, monkeypatch):
     assert cached["signature"] == token["signature"]
     assert "token" not in cached
     assert "token" not in json.loads(cache_path.read_text(encoding="utf-8"))
+
+
+def test_master_unlock_opens_one_machine_for_seven_days(tmp_path, monkeypatch):
+    from app.core import license_guard
+
+    priv, _pub, pub_b64 = _generate_ed25519_keypair()
+    now = datetime.now(timezone.utc)
+
+    def install(**changes):
+        payload = {
+            "license_id": "MASTER-ACCESS", "key_id": license_guard.MASTER_KEY_ID, "tenant_code": "SHOP-A", "machine_fingerprint": "pc-1",
+            "entitlements": ["all"], "issued_at": now.isoformat(), "expires_at": (now + timedelta(days=7)).isoformat(), "grace_period_days": 0,
+            **changes,
+        }
+        (tmp_path / "master_access.json").write_text(json.dumps(_sign_token(payload, priv)), encoding="utf-8")
+        return get_cached_license()
+
+    monkeypatch.setenv("LICENSE_CACHE_FILE", str(tmp_path / "license_cache.json"))
+    monkeypatch.setenv("ESTORE_MACHINE_FINGERPRINT", "pc-1")
+    monkeypatch.setattr(license_guard, "ALLOW_DEV_LICENSE_BYPASS", False)
+    assert install() is None  # signed by someone else
+
+    monkeypatch.setattr(license_guard, "MASTER_PUBLIC_KEY_B64", pub_b64)
+    token = install()
+    assert verify_license_token(token)[0] is True
+    assert install(machine_fingerprint="pc-2") is None
+    assert install(expires_at=(now + timedelta(days=8)).isoformat()) is None
+    assert install(issued_at=(now - timedelta(days=7)).isoformat(), expires_at=now.isoformat()) is None
+    assert install(issued_at=(now + timedelta(days=1)).isoformat()) is None
+
+
+def test_a_valid_license_comes_before_the_master_unlock(tmp_path, monkeypatch):
+    from app.core import license_guard
+
+    priv, _pub, pub_b64 = _generate_ed25519_keypair()
+    monkeypatch.setenv("LICENSE_CACHE_FILE", str(tmp_path / "license_cache.json"))
+    monkeypatch.setattr(license_guard, "ESTORE_PUBLIC_KEY_B64", pub_b64)
+    real = _sign_token({"license_id": "REAL", "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()}, priv)
+    (tmp_path / "license_cache.json").write_text(json.dumps(real), encoding="utf-8")
+    assert get_cached_license()["payload"]["license_id"] == "REAL"

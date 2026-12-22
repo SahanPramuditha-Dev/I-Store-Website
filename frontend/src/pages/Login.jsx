@@ -1,19 +1,13 @@
 import { Eye, EyeOff, AlertTriangle, CheckCircle2, KeyRound, Loader2, LockKeyhole, ShieldCheck, Sun, Moon, Database, Server } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { switchThemeWithRipple } from "../lib/themeTransition";
+import { useCapabilities } from "../context/CapabilityContext";
 import { useNavigate } from "react-router-dom";
 import api from "../lib/api";
-import { clearAuthState, getAuthValue, hasPermission, NAV_PERMISSION_MAP, savePermissions, setSessionAuthValue } from "../lib/rbac";
+import { clearAuthState, getAuthValue, hasPermission, NAV_PERMISSION_MAP, roleToLabel, savePermissions, setSessionAuthValue } from "../lib/rbac";
 import { useStoreProfile } from "../hooks/useStoreProfile";
+import { version as frontendVersion } from "../../package.json";
 import "./Login.css";
-
-function roleToLabel(role) {
-  const raw = String(role || "").trim();
-  if (!raw) return "Staff";
-  return raw
-    .split("_")
-    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part))
-    .join(" ");
-}
 
 function pickLandingPath(permissions) {
   if (!Array.isArray(permissions) || permissions.length === 0) return "/dashboard";
@@ -24,56 +18,12 @@ function pickLandingPath(permissions) {
   return "/access-denied";
 }
 
-const slides = [
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-1.png`,
-    title: "Enterprise POS / Billing",
-    text: "Seamless checkout, thermal receipt generation, and intelligent inventory deduction in dark mode."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-2.png`,
-    title: "Comprehensive Repair Tracking",
-    text: "Interactive kanban board to monitor device repairs from diagnostic to delivery in real time."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-3.png`,
-    title: "Advanced Inventory Control",
-    text: "Effortlessly manage low stock alerts, product variants, and barcode scanning at your fingertips."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-4.png`,
-    title: "Offline-First Reliability",
-    text: "Fully functional without internet connection. Your store stays operational under any circumstances."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-5.png`,
-    title: "Secure Cloud Backups",
-    text: "Automated and encrypted metadata backups ensure your disaster recovery strategy is flawless."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-6.png`,
-    title: "Role-Based Access Control",
-    text: "Granular permission handling and audit trails keeping your sensitive store data absolutely secure."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-7.png`,
-    title: "CRM & Customer Management",
-    text: "Build loyalty with rich customer profiles, repair histories, and outstanding balance tracking."
-  },
-  {
-    image: `${import.meta.env.BASE_URL}login-sys-8.png`,
-    title: "Deep Financial Analytics",
-    text: "Generate instant profit/loss statements and performance reports for your entire business."
-  }
-];
-
 export default function Login() {
   const navigate = useNavigate();
+  const { refreshCapabilities } = useCapabilities();
   const { identity } = useStoreProfile();
   const pinPanelRef = useRef(null);
-  const [dark, setDark] = useState(() => (localStorage.getItem("theme") ?? "dark") === "dark");
-  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
-  const [fading, setFading] = useState(false);
+  const [dark, setDark] = useState(() => (localStorage.getItem("theme") ?? "light") === "dark");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -102,7 +52,7 @@ export default function Login() {
     phone_number: "",
     email: "",
   });
-  const [appVersion, setAppVersion] = useState("v1.1.127");
+  const [appVersion, setAppVersion] = useState(`v${frontendVersion}`);
   const [pinSetupModal, setPinSetupModal] = useState(false);
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -110,21 +60,14 @@ export default function Login() {
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoverySubmitting, setRecoverySubmitting] = useState(false);
   const [recoveryRequested, setRecoveryRequested] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryConfirmation, setRecoveryConfirmation] = useState("");
+  const [recoveryDone, setRecoveryDone] = useState(false);
 
   const [showSetupPassword, setShowSetupPassword] = useState(false);
   const [showSetupConfirmPassword, setShowSetupConfirmPassword] = useState(false);
-  const particles = useMemo(() => Array.from({ length: 10 }, () => ({
-    left: `${Math.random() * 100}%`,
-    top: `${Math.random() * 100}%`,
-    animationDelay: `${Math.random() * 5}s`,
-    animationDuration: `${15 + Math.random() * 25}s`,
-  })), []);
-  const deviceContext = useMemo(() => {
-    const platform = navigator.userAgentData?.platform || navigator.platform || "This device";
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "local timezone";
-    return `${platform} · ${timezone}`;
-  }, []);
-
   const pwdChecks = useMemo(() => {
     const pwd = setupForm.password || "";
     return {
@@ -174,9 +117,6 @@ export default function Login() {
     [setupForm, pwdChecks, submitting],
   );
   const shopName = identity?.shopName || identity?.softwareName || "E Store";
-  const statusLabel = serviceStatus === "online" ? "Online" : serviceStatus === "offline" ? "Offline" : "Checking";
-  const modeLabel = setupRequired ? "Owner Setup" : loginMode === "pin" ? "Staff PIN" : "Password";
-
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.setItem("theme", dark ? "dark" : "light");
@@ -226,7 +166,7 @@ export default function Login() {
     } catch (err) {
       setSetupRequired(false);
       setServiceStatus("offline");
-      setBootstrapProblem(err?.message || "The local service could not be verified.");
+      setBootstrapProblem(err?.isAxiosError ? "" : err?.message || "");
       console.error("Failed bootstrap status check:", err);
     } finally {
       setSetupLoading(false);
@@ -244,20 +184,9 @@ export default function Login() {
     return () => clearTimeout(timer);
   }, [setupLoading]);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setFading(true);
-      setTimeout(() => {
-        setCurrentSlideIndex((prev) => (prev + 1) % slides.length);
-        setFading(false);
-      }, 400);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Global physical keyboard & numpad handler for Staff PIN entry
   useEffect(() => {
-    if (loginMode !== "pin" || setupRequired || pinSetupModal || loginSuccess) return;
+    if (loginMode !== "pin" || setupRequired || pinSetupModal || loginSuccess || setupLoading || serviceStatus !== "online") return;
 
     const handleGlobalKeyDown = (e) => {
       // Ignore if user is currently typing in an input/textarea/modal
@@ -281,12 +210,12 @@ export default function Login() {
         if (!submitting) {
           setPin((prev) => prev.slice(0, -1));
         }
-      } else if (e.key === "Enter") {
+      } else if (e.key === "Enter" && !e.target?.closest?.("button, summary, a")) {
         e.preventDefault();
         if (pin.length === 4 && !submitting) {
           handlePinSubmit();
         }
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && !submitting) {
         e.preventDefault();
         setLoginMode("password");
         setError("");
@@ -296,16 +225,7 @@ export default function Login() {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [loginMode, setupRequired, pinSetupModal, loginSuccess, pin, submitting, pinEntryReady]);
-
-  const handleDotClick = (index) => {
-    if (index === currentSlideIndex) return;
-    setFading(true);
-    setTimeout(() => {
-      setCurrentSlideIndex(index);
-      setFading(false);
-    }, 400);
-  };
+  }, [loginMode, setupRequired, pinSetupModal, loginSuccess, setupLoading, serviceStatus, pin, submitting, pinEntryReady, selectedStaffId, activeStaff]);
 
   const handleKeyDown = (e) => {
     if (e.getModifierState && e.getModifierState("CapsLock")) {
@@ -313,13 +233,6 @@ export default function Login() {
     } else {
       setCapsLockActive(false);
     }
-  };
-
-  const getGreeting = () => {
-    const hour = new Date().getHours();
-    if (hour < 12) return "Good morning";
-    if (hour < 17) return "Good afternoon";
-    return "Good evening";
   };
 
   const handlePinClick = (num) => {
@@ -330,40 +243,55 @@ export default function Login() {
     if (!submitting) setPin((prev) => prev.slice(0, -1));
   };
 
-  const handleRecoveryHelpRequest = async () => {
-    if (recoverySubmitting || recoveryRequested) return;
+  const handleRecoveryHelpRequest = async (event) => {
+    event.preventDefault();
+    if (recoverySubmitting) return;
+    setRecoveryError("");
+    if (recoveryRequested && recoveryPassword !== recoveryConfirmation) {
+      setRecoveryError("Passwords must match.");
+      return;
+    }
     setRecoverySubmitting(true);
     try {
-      await api.post("/auth/recovery-help", { username_hint: String(username || "").trim() || null });
-      setRecoveryRequested(true);
-    } catch (_err) {
-      // Keep the response intentionally neutral so this flow cannot reveal account information.
-      setRecoveryRequested(true);
+      if (recoveryRequested) {
+        await api.post("/auth/recovery-reset", { code: recoveryCode.trim(), new_password: recoveryPassword });
+        setRecoveryCode("");
+        setRecoveryPassword("");
+        setRecoveryConfirmation("");
+        setRecoveryDone(true);
+      } else {
+        await api.post("/auth/recovery-help", { username_hint: username.trim() });
+        setRecoveryRequested(true);
+      }
+    } catch (error) {
+      const detail = error?.response?.data?.detail;
+      setRecoveryError(typeof detail === "string" ? detail : "Password recovery could not complete. Try again or contact your administrator.");
     } finally {
       setRecoverySubmitting(false);
     }
   };
 
-  const completeLoginNavigation = (meRes, permissionRes, fallbackUsername) => {
+  const completeLoginNavigation = async (meRes, permissionRes, fallbackUsername) => {
     setLoginSuccess(true);
-    setTimeout(() => {
-      const me = meRes?.data || {};
-      const permissions = savePermissions(permissionRes?.data?.permissions || []);
+    const me = meRes?.data || {};
+    const permissions = savePermissions(permissionRes?.data?.permissions || []);
 
-      localStorage.setItem("username", me?.username || fallbackUsername);
-      localStorage.setItem("login_role", me?.role || "staff");
-      localStorage.setItem("login_role_label", roleToLabel(me?.role || "staff"));
+    localStorage.setItem("username", me?.username || fallbackUsername);
+    localStorage.setItem("full_name", me?.full_name || "");
+    localStorage.setItem("login_role", me?.role || "staff");
+    localStorage.setItem("login_role_label", roleToLabel(me?.role || "staff"));
 
-      navigate(pickLandingPath(permissions), { replace: true });
-    }, 1200);
+    // The features loaded before sign-in belong to no store, so load this store's own.
+    await refreshCapabilities();
+    navigate(window.istore?.desktop ? "/" : pickLandingPath(permissions), { replace: true });
   };
 
-  const finishLogin = async (tokenRes, fallbackUsername) => {
+  const finishLogin = async (tokenRes, fallbackUsername, persist = false) => {
     const accessToken = tokenRes?.data?.access_token;
     if (!accessToken) throw new Error("Missing access token");
 
-    setSessionAuthValue("token", accessToken);
-    if (tokenRes?.data?.session_id) setSessionAuthValue("session_id", tokenRes.data.session_id);
+    setSessionAuthValue("token", accessToken, persist);
+    if (tokenRes?.data?.session_id) setSessionAuthValue("session_id", tokenRes.data.session_id, persist);
 
     let meRes, permissionRes;
     try {
@@ -389,7 +317,7 @@ export default function Login() {
       return;
     }
 
-    completeLoginNavigation(meRes, permissionRes, fallbackUsername);
+    await completeLoginNavigation(meRes, permissionRes, fallbackUsername);
   };
 
   const handleSaveInitialPin = async (e) => {
@@ -413,7 +341,7 @@ export default function Login() {
       await api.post("/auth/set-pin", { pin: newPin });
       setPinSetupModal(false);
       if (pendingLoginData) {
-        completeLoginNavigation(
+        await completeLoginNavigation(
           pendingLoginData.meRes,
           pendingLoginData.permissionRes,
           pendingLoginData.fallbackUsername
@@ -426,10 +354,10 @@ export default function Login() {
     }
   };
 
-  const handleSkipPinSetup = () => {
+  const handleSkipPinSetup = async () => {
     setPinSetupModal(false);
     if (pendingLoginData) {
-      completeLoginNavigation(
+      await completeLoginNavigation(
         pendingLoginData.meRes,
         pendingLoginData.permissionRes,
         pendingLoginData.fallbackUsername
@@ -496,7 +424,15 @@ export default function Login() {
       setSetupForm((prev) => ({ ...prev, password: "", confirm_password: "" }));
     } catch (err) {
       const detail = err?.response?.data?.detail;
-      setError(typeof detail === "string" ? detail : "Owner setup failed.");
+      if (typeof detail === "string") {
+        setError(detail);
+      } else if (!err?.response) {
+        setError("Could not reach the store service. Make sure it is running, then try again.");
+      } else if (err.response.status === 422) {
+        setError("Some account details are invalid. Check the username, email, and password, then try again.");
+      } else {
+        setError("The store service could not create the Owner account. Try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -519,7 +455,7 @@ export default function Login() {
       const tokenRes = await api.post("/auth/login", form, {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
       });
-      await finishLogin(tokenRes, String(username || "").trim());
+      await finishLogin(tokenRes, String(username || "").trim(), rememberMe);
 
     } catch (err) {
       setSubmitting(false);
@@ -534,63 +470,25 @@ export default function Login() {
 
   return (
     <div className="exact-login-shell">
-      <div className="login-particles">
-        {particles.map((particle, i) => (
-          <div key={i} className="login-particle" style={{
-            left: particle.left,
-            top: particle.top,
-            animationDelay: particle.animationDelay,
-            animationDuration: particle.animationDuration,
-          }} />
-        ))}
-      </div>
       <section className="exact-login-window">
-        <div className="exact-login-visual">
-          {slides.map((slide, idx) => (
-            <div
-              key={slide.image}
-              className={`exact-login-slide-bg ${idx === currentSlideIndex ? "active" : ""}`}
-              style={{ backgroundImage: `url("${slide.image}")` }}
-            />
-          ))}
-
-          <div className="exact-login-brand brand-float flex items-center gap-2">
-            <span>{shopName}</span>
-            <span className="text-[10px] font-semibold tracking-wider text-slate-300 dark:text-slate-400 uppercase px-2 py-0.5 rounded-full bg-black/40 border border-white/10 backdrop-blur-sm flex items-center gap-1.5">
-              <img src={`${import.meta.env.BASE_URL}nexusis-icon.svg`} alt="NEXUSIS" className="w-3 h-3 object-contain dark:invert" />
-              by NEXUSIS
-            </span>
-          </div>
-
-          <div className={`exact-login-copy ${fading ? "fade-out" : ""}`}>
-            <h2>{slides[currentSlideIndex].title}</h2>
-            <p>{slides[currentSlideIndex].text}</p>
-          </div>
-
-          <div className="exact-login-dots" aria-label="Product feature slides">
-            {slides.map((_, idx) => (
-              <button
-                type="button"
-                key={idx}
-                className={idx === currentSlideIndex ? "active" : ""}
-                onClick={() => handleDotClick(idx)}
-                aria-label={`Show feature ${idx + 1}`}
-                aria-current={idx === currentSlideIndex ? "true" : undefined}
-              >
-                {idx === currentSlideIndex && <span className="dot-progress" />}
-              </button>
-            ))}
-          </div>
+        <div className="exact-login-visual" aria-hidden="true">
+          <div className="exact-login-retail-image" />
         </div>
 
         <div className="exact-login-auth">
           <div className="exact-login-form-shell">
             <header className="exact-login-head">
               <div className="exact-login-head-top">
-                <span className="exact-login-storeline">{shopName}</span>
+                <div className="exact-login-product">
+                  <img src={`${import.meta.env.BASE_URL}favicon.png`} width="44" height="44" alt="" />
+                  <div>
+                    <span className="exact-login-wordmark">E Store</span>
+                    {shopName !== "E Store" && <span className="exact-login-store-name">{shopName}</span>}
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setDark((prev) => !prev)}
+                  onClick={(event) => switchThemeWithRipple(event.currentTarget, () => setDark((previous) => !previous))}
                   className="exact-login-theme-btn"
                   title={dark ? "Switch to light theme" : "Switch to dark theme"}
                   aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
@@ -598,49 +496,55 @@ export default function Login() {
                   {dark ? <Sun size={15} /> : <Moon size={15} />}
                 </button>
               </div>
-              <h1>{setupRequired ? "First-Run Setup" : getGreeting()}</h1>
-              <p>{setupRequired ? `Create the first Owner account for ${activeTenantCode || "this store"}.` : "Sign in to continue store operations."}</p>
+              <h1>{setupRequired ? "First-run setup" : "Sign in to E Store"}</h1>
+              {setupRequired && <p>Create the first Owner account for {activeTenantCode || "this store"}.</p>}
             </header>
 
-            <div className="exact-login-system-strip" aria-label="Login system status">
-              <span className="exact-login-system-pill">
-                <strong>Store</strong>
-                {shopName}
-              </span>
-              <span className={`exact-login-system-pill ${serviceStatus === "offline" ? "is-offline" : serviceStatus === "online" ? "is-online" : ""}`}>
-                <strong>Backend</strong>
-                {statusLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => window.istore?.updater?.checkForUpdates?.()}
-                className="exact-login-system-pill cursor-pointer hover:opacity-80 transition"
-                title="Click to check for software updates"
-              >
-                <strong>Version</strong>
-                {appVersion}
-              </button>
-            </div>
+            {serviceStatus === "online" && !setupLoading && (
+              <p className="exact-login-ready" role="status">
+                <CheckCircle2 size={15} aria-hidden="true" />
+                Store system ready
+              </p>
+            )}
+
+            {!setupRequired && !setupLoading && serviceStatus === "online" && (
+              <div className="exact-login-methods" role="group" aria-label="Sign-in method">
+                {[["password", "Password"], ["pin", "Staff PIN"]].map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={loginMode === mode}
+                    disabled={submitting || pinSetupModal || loginSuccess}
+                    onClick={() => {
+                      if (loginMode === mode) return;
+                      setLoginMode(mode);
+                      setError("");
+                      setPin("");
+                      setShowPassword(false);
+                      setCapsLockActive(false);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {serviceStatus === "offline" ? (
-              <div className="exact-login-offline">
+              <div className="exact-login-offline" role="alert">
                 <AlertTriangle size={16} />
-                <span>{bootstrapProblem || "Backend service is offline. Sign-in will resume when the local service is reachable."}</span>
+                <span>
+                  <strong className="block">Store system unavailable</strong>
+                  {bootstrapProblem || "Retry to reconnect to the store service."}
+                </span>
                 <button type="button" onClick={checkBootstrapStatus}>Retry</button>
               </div>
             ) : null}
 
             {loginSuccess ? (
-              <div className="login-success-view">
-                <div className="login-success-badge-wrapper">
-                  <CheckCircle2 size={52} className="success-check-svg" />
-                </div>
-                <div className="login-success-headline">Access Granted!</div>
-                <div className="login-success-subtext">Welcome back, {username || "User"}! Launching store workspace...</div>
-                <div className="login-success-device">Signed in from {deviceContext}</div>
-                <div className="login-success-progress-track">
-                  <div className="login-success-progress-bar-inner" />
-                </div>
+              <div className="exact-login-form exact-login-method-form login-success-view" role="status">
+                <CheckCircle2 size={24} aria-hidden="true" />
+                <span>Signed in. Opening your workspace…</span>
               </div>
             ) : setupLoading ? (
               <div className="exact-login-loading-wrap animate-slide-up" role="status" aria-live="polite">
@@ -659,7 +563,7 @@ export default function Login() {
                 <p className="exact-login-loading-note">{loadingSlow ? "Still checking the store database. Please wait; your data is safe." : "This normally takes only a few seconds."}</p>
               </div>
             ) : serviceStatus === "offline" ? null : !setupRequired && loginMode === "password" ? (
-            <form className={`exact-login-form animate-slide-up stagger-1 ${shakeError ? "error-shake" : ""}`} onSubmit={onSubmit}>
+            <form className={`exact-login-form exact-login-method-form animate-slide-up stagger-1 ${shakeError ? "error-shake" : ""}`} onSubmit={onSubmit}>
               <label className="exact-login-field animate-slide-up stagger-2">
                 <span className="exact-login-field-label">Username or staff ID</span>
                 <input
@@ -674,9 +578,28 @@ export default function Login() {
                 />
               </label>
 
-              <label className="exact-login-field animate-slide-up stagger-3">
-                <span className="exact-login-field-label">Password</span>
+              <div className="exact-login-password-heading">
+                <label className="exact-login-field-label" htmlFor="login-password">Password</label>
+                <button
+                  type="button"
+                  className="exact-login-recovery-link"
+                  disabled={submitting}
+                  onClick={() => {
+                    setRecoveryRequested(false);
+                    setRecoveryDone(false);
+                    setRecoveryError("");
+                    setRecoveryCode("");
+                    setRecoveryPassword("");
+                    setRecoveryConfirmation("");
+                    setRecoveryOpen(true);
+                  }}
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="exact-login-field">
                 <input
+                  id="login-password"
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
                   value={password}
@@ -693,7 +616,7 @@ export default function Login() {
                 >
                   {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                 </button>
-              </label>
+              </div>
 
               {capsLockActive ? <div className="caps-lock-notice" role="status">Caps Lock is on</div> : null}
 
@@ -704,12 +627,7 @@ export default function Login() {
                   onChange={(event) => setRememberMe(event.target.checked)}
                   disabled={submitting}
                 />
-                <span className="remember-text-with-hint">
-                  Remember my login details
-                  <span className="remember-hint">
-                    {rememberMe ? "keeps you signed in for 30 days" : "keeps you signed in for 30 minutes"}
-                  </span>
-                </span>
+                <span>Keep me signed in for 30 days</span>
               </label>
 
               {error ? (
@@ -720,34 +638,23 @@ export default function Login() {
               ) : null}
 
               <div className="exact-login-actions animate-slide-up stagger-5">
-                <button type="submit" className={`exact-login-submit ${loginSuccess ? "success-morph" : ""}`} disabled={!canSubmit || loginSuccess}>
-                  {loginSuccess ? (
-                    <CheckCircle2 size={24} className="morph-icon" />
-                  ) : submitting ? (
-                    <span className="exact-login-submit-content">
-                      <Loader2 size={20} className="animate-spin" />
-                      <span>Processing...</span>
+                <button type="submit" className="exact-login-submit" disabled={!canSubmit}>
+                  {submitting ? (
+                    <span className="exact-login-submit-content" role="status">
+                      <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                      <span>Signing in…</span>
                     </span>
                   ) : (
-                    "Sign in to account"
+                    "Sign in"
                   )}
                 </button>
-                <div className="exact-login-secondary-actions">
-                  <button type="button" className="exact-login-toggle-mode" onClick={() => { setLoginMode("pin"); setError(""); setPin(""); }}>
-                    Use Staff PIN
-                  </button>
-                  <button type="button" className="exact-login-recovery" onClick={() => { setRecoveryRequested(false); setRecoveryOpen(true); }}>
-                    Forgot password?
-                  </button>
-                </div>
               </div>
-              <p className="exact-login-security-note"><ShieldCheck size={13} aria-hidden="true" />Your sign-in is protected with encrypted local sessions.</p>
 
             </form>
             ) : !setupRequired && loginMode === "pin" ? (
               <div
                 ref={pinPanelRef}
-                className={`exact-login-form animate-slide-up stagger-1 ${shakeError ? "error-shake" : ""}`}
+                className={`exact-login-form exact-login-method-form animate-slide-up stagger-1 ${shakeError ? "error-shake" : ""}`}
               >
                 {activeStaff.length > 0 && (
                   <div className="mb-3">
@@ -787,13 +694,13 @@ export default function Login() {
                   </div>
                 )}
 
-                <div className="pin-display animate-slide-up stagger-2">
-                  {[0, 1, 2, 3].map((i) => (
+                <div className="pin-display animate-slide-up stagger-2" role="status" aria-label={submitting ? undefined : `${pin.length} of 4 PIN digits entered`}>
+                  {submitting ? "Signing in…" : [0, 1, 2, 3].map((i) => (
                     <span key={i} className={`pin-dot ${i < pin.length ? "filled" : ""}`} />
                   ))}
                 </div>
 
-                {error ? <div className="exact-login-error text-center">{error}</div> : null}
+                {error ? <div className="exact-login-error text-center" role="alert">{error}</div> : null}
 
                 <div className="pin-pad animate-slide-up stagger-3">
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
@@ -806,7 +713,7 @@ export default function Login() {
                       {num}
                     </button>
                   ))}
-                  <button type="button" onClick={handlePinDelete} disabled={submitting || !pinEntryReady || pin.length === 0}>
+                  <button type="button" aria-label="Delete last digit" onClick={handlePinDelete} disabled={submitting || !pinEntryReady || pin.length === 0}>
                     ⌫
                   </button>
                   <button type="button" onClick={() => handlePinClick("0")} disabled={submitting || !pinEntryReady}>
@@ -814,6 +721,7 @@ export default function Login() {
                   </button>
                   <button
                     type="button"
+                    aria-label="Sign in with Staff PIN"
                     onClick={() => handlePinSubmit()}
                     disabled={!canPinSubmit}
                   >
@@ -821,14 +729,9 @@ export default function Login() {
                   </button>
                 </div>
 
-                <div className="exact-login-actions animate-slide-up stagger-4">
-                  <button type="button" className="exact-login-toggle-mode" onClick={() => { setLoginMode("password"); setError(""); }}>
-                    Use Password Sign-in
-                  </button>
-                </div>
               </div>
             ) : (
-              <form className={`exact-login-form animate-slide-up stagger-1 ${shakeError ? "error-shake" : ""}`} onSubmit={handleOwnerSetupSubmit}>
+              <form className={`exact-login-form exact-login-setup-form animate-slide-up stagger-1 ${shakeError ? "error-shake" : ""}`} onSubmit={handleOwnerSetupSubmit}>
                 <div className="setup-progress" aria-label={`Owner setup: step ${setupStep} of 2`}>
                   <span className={setupStep === 1 ? "active" : "complete"}>1. Account</span>
                   <span className={setupStep === 2 ? "active" : ""}>2. Security</span>
@@ -974,18 +877,8 @@ export default function Login() {
               </form>
             )}
 
-            {/* NEXUSIS Corporate Brand Anchor */}
             <footer className="exact-login-footer">
-              <div className="exact-login-footer-mark" aria-label="NEXUSIS">
-                <ShieldCheck size={14} aria-hidden="true" />
-                <span>NEXUSIS</span>
-              </div>
-              <p className="exact-login-footer-tagline">
-                Network Engineering, X-Platform Utilities, Software, &amp; Interface Systems
-              </p>
-              <p className="exact-login-footer-copyright">
-                &copy; {new Date().getFullYear()} NEXUSIS. All rights reserved.
-              </p>
+              <small className="exact-login-version">{appVersion}</small>
             </footer>
           </div>
         </div>
@@ -1004,13 +897,15 @@ export default function Login() {
               </p>
             </div>
 
-            <form onSubmit={handleSaveInitialPin} className="space-y-4 pt-2">
+            <form autoComplete="off" onSubmit={handleSaveInitialPin} className="space-y-4 pt-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                   4-Digit PIN
                 </label>
                 <input
                   type="password"
+                  autoComplete="off"
+                  inputMode="numeric"
                   maxLength={4}
                   pattern="\d{4}"
                   placeholder="e.g. 1234"
@@ -1027,6 +922,8 @@ export default function Login() {
                 </label>
                 <input
                   type="password"
+                  autoComplete="off"
+                  inputMode="numeric"
                   maxLength={4}
                   pattern="\d{4}"
                   placeholder="e.g. 1234"
@@ -1069,9 +966,11 @@ export default function Login() {
               </div>
               <h3 id="recovery-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Need help signing in?</h3>
               <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
-                {recoveryRequested
-                  ? "Your request has been recorded. An Owner or system administrator can reset passwords from the staff settings area."
-                  : "For security, an Owner or system administrator resets passwords from the staff settings area."}
+                {recoveryDone
+                  ? "Password updated. Sign in with your new password."
+                  : recoveryRequested
+                    ? "If email recovery is set up for this account, you’ll receive a code. Paste it below within 15 minutes."
+                    : "Enter your username to get a reset code at your enrolled recovery email."}
               </p>
               {(identity?.phone || identity?.email) && (
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
@@ -1079,10 +978,29 @@ export default function Login() {
                 </p>
               )}
             </div>
-            {!recoveryRequested && <button type="button" className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold transition-colors" onClick={handleRecoveryHelpRequest} disabled={recoverySubmitting}>
-              {recoverySubmitting ? "Recording request..." : "Request sign-in help"}
-            </button>}
-            <button type="button" className="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold transition-colors" onClick={() => setRecoveryOpen(false)}>
+            {!recoveryDone && (
+              <form className="space-y-3" onSubmit={handleRecoveryHelpRequest}>
+                {recoveryRequested ? (
+                  <>
+                    <input className="w-full rounded-lg border bg-transparent p-2" aria-label="Reset code" placeholder="Reset code" autoComplete="one-time-code" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} required maxLength={160} />
+                    <input className="w-full rounded-lg border bg-transparent p-2" aria-label="New password" placeholder="New password" type="password" autoComplete="new-password" value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} required maxLength={256} />
+                    <input className="w-full rounded-lg border bg-transparent p-2" aria-label="Confirm new password" placeholder="Confirm new password" type="password" autoComplete="new-password" value={recoveryConfirmation} onChange={(event) => setRecoveryConfirmation(event.target.value)} required maxLength={256} />
+                  </>
+                ) : (
+                  <input className="w-full rounded-lg border bg-transparent p-2" aria-label="Username" placeholder="Username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required maxLength={80} />
+                )}
+                {recoveryError && <p role="alert" className="text-sm text-red-500">{recoveryError}</p>}
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold" disabled={recoverySubmitting}>
+                  {recoverySubmitting ? "Please wait…" : recoveryRequested ? "Reset password" : "Email reset code"}
+                </button>
+                {!recoveryRequested && (
+                  <button type="button" className="w-full text-sm font-semibold text-indigo-500" disabled={recoverySubmitting} onClick={() => { setRecoveryError(""); setRecoveryRequested(true); }}>
+                    I already have a reset code
+                  </button>
+                )}
+              </form>
+            )}
+            <button type="button" className="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold transition-colors" disabled={recoverySubmitting} onClick={() => setRecoveryOpen(false)}>
               Back to sign in
             </button>
           </div>

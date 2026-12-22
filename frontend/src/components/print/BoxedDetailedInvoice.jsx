@@ -50,12 +50,13 @@ export function BoxedDetailedInvoice({ invoice, storeProfile, settings }) {
   const dueDate = new Date(created_at).toLocaleDateString(); // Simplified
   const status = balance_due > 0 ? "UNPAID" : "PAID";
   
-  const shopName = storeProfile?.name || "CiperForge Mobile & Repair";
-  const shopTagline = storeProfile?.tagline || "Sales • Accessories • Repairs • Software Services";
-  const shopReg = storeProfile?.registration_number || "";
-  const shopAddress = storeProfile?.address || "No 123, Main Street";
-  const shopPhone = storeProfile?.phone || "+94 77 000 0000";
-  const shopEmail = storeProfile?.email || "info@shopdomain.com";
+  const shopName = storeProfile?.name || storeProfile?.business_identity?.shop_name || "CiperForge Mobile & Repair";
+  const shopTagline = storeProfile?.tagline || storeProfile?.business_identity?.shop_tagline || "Sales • Accessories • Repairs • Software Services";
+  const shopReg = storeProfile?.registration_number || storeProfile?.business_identity?.registration_number || "";
+  const rawAddress = storeProfile?.address;
+  const shopAddress = (typeof rawAddress === "string" ? rawAddress : rawAddress && typeof rawAddress === "object" ? [rawAddress.address_line_1, rawAddress.address_line_2, rawAddress.city, rawAddress.district, rawAddress.province, rawAddress.postal_code, rawAddress.country].filter(Boolean).join(", ") : "") || "No 123, Main Street";
+  const shopPhone = storeProfile?.phone || storeProfile?.contact_information?.primary_phone || "+94 77 000 0000";
+  const shopEmail = storeProfile?.email || storeProfile?.contact_information?.email_address || "info@shopdomain.com";
 
   return (
     <PrintContainer format={format} margin={isA4 ? "15mm" : "5mm"}>
@@ -175,7 +176,7 @@ export function BoxedDetailedInvoice({ invoice, storeProfile, settings }) {
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan="7" className="p-4 text-center text-slate-400 italic">No items recorded</td>
+                  <td colSpan="7" className="p-4 text-center text-slate-500 dark:text-slate-400 italic">No items recorded</td>
                 </tr>
               )}
             </tbody>

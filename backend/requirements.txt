@@ -2,7 +2,8 @@ fastapi==0.115.0
 uvicorn[standard]==0.30.6
 sqlalchemy==2.0.35
 psycopg2-binary>=2.9.9,<3
-pydantic==2.9.2
+pydantic==2.13.4
+google-genai==2.16.0
 python-jose==3.3.0
 passlib[bcrypt]==1.7.4
 python-multipart==0.0.12
@@ -19,3 +20,4 @@ truststore>=0.10,<1
 slowapi==0.1.10
 pyinstaller==6.21.0
 qrcode==8.2
+tzdata>=2025.2

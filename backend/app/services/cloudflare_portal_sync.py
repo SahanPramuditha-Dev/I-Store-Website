@@ -38,7 +38,7 @@ def build_payload(invoice):
     return {
         "receiptToken": token,
         "storeRef": store,
-        "storeName": (invoice.get("store_profile") or {}).get("name") or "I-Store",
+        "storeName": (invoice.get("store_profile") or {}).get("name") or "E Store",
         "customerPhone": phone,
         "sourceVersion": time.time_ns() // 1000000,
         "bill": {

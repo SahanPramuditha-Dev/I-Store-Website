@@ -181,6 +181,7 @@ def test_portal_pull_ignores_other_stores_and_sets_branch(monkeypatch):
             ])
         return Response([])
 
+    monkeypatch.setattr("app.services.portal_inbound_gateway.ssl.create_default_context", object)
     monkeypatch.setattr("app.services.portal_inbound_gateway.urllib.request.urlopen", fake_urlopen)
     db = TestingSessionLocal()
     try:

@@ -1,11 +1,13 @@
 import copy
 import json
+import logging
 from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.auth import get_current_user, hash_password, require_permission
 from app.database import get_db
 from app.models import AppSetting, Permission, Role, SecurityAuditLog, User, Organization, Branch
@@ -36,7 +38,10 @@ from app.services.security_service import (
     validate_pin,
 )
 from app.services.capability_service import resolve_license_limits
+from app.services.shop_details import OLD_EXAMPLES
 from app.core.tenant_guard import scope_query, stamp_tenant
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -68,10 +73,10 @@ EMPLOYEE_PROFILES_KEY = "employee_profiles"
 DEFAULT_PRINT_PROFILE = {
     "format": "A4",
     "store_name": "I Point",
-    "store_address": "No 123, Main Street, Colombo",
-    "store_phone": "+94 77 123 4567",
-    "store_email": "info@istore.com",
-    "store_website": "www.istore.com",
+    "store_address": "",
+    "store_phone": "",
+    "store_email": "",
+    "store_website": "",
     "tax_number": "",
     "business_reg_no": "",
     "footer_note": "Thank you. Visit again.",
@@ -110,7 +115,7 @@ DEFAULT_PRINT_PROFILE = {
     "show_signatures": True,
     "show_qr_code": True,
     "slogan": "Your No.01 Mobile Partner",
-    "bank_details": "1000526309 - Commercial bank",
+    "bank_details": "",
     "repair_terms": "1. Minimum diagnostic fee applies.\n2. Not responsible for data loss.",
     "return_policy": "Items can be returned within 7 days with original receipt.",
     "warranty_terms": "Warranty covers hardware defects only.",
@@ -172,6 +177,12 @@ DEFAULT_SETTINGS_STATE = {
             "province": "",
             "postal_code": "",
             "country": "Sri Lanka",
+        },
+        "payment_details": {
+            "bank_name": "",
+            "account_name": "",
+            "account_number": "",
+            "branch": "",
         },
         "business_hours": {
             "monday": {"open": "09:00", "close": "19:00", "enabled": True},
@@ -245,6 +256,7 @@ DEFAULT_SETTINGS_STATE = {
             "allow_credit_sales": True,
             "default_credit_limit": 50000,
             "max_credit_override": 100000,
+            "credit_days": 30,
             "allow_selling_below_cost": False,
             "require_customer_above": 10000,
             "void_approval_threshold": 100000,
@@ -556,7 +568,7 @@ DEFAULT_SETTINGS_STATE = {
         "sms_notifications": {
             "sms_gateway": "",
             "api_key": "",
-            "sender_name": "iStore",
+            "sender_name": "E Store",
             "send_job_received": True,
             "send_job_completed": True,
             "send_job_delivered": True,
@@ -651,7 +663,7 @@ DEFAULT_SETTINGS_STATE = {
     },
     "system_apis": {
         "system_information": {
-            "application_version": "v2.4.1",
+            "application_version": settings.app_version,
             "last_updated": "",
             "database_size": "",
             "total_records": 0,
@@ -676,14 +688,14 @@ DEFAULT_SETTINGS_STATE = {
             "provider": "",
             "api_key": "",
             "api_secret": "",
-            "sender_id": "iStore",
+            "sender_id": "E Store",
         },
         "email_configuration": {
             "smtp_server": "",
             "smtp_port": 587,
             "email_address": "",
             "password": "",
-            "sender_name": "iStore POS",
+            "sender_name": "E Store POS",
         },
         "ai_configuration": {
             "enabled": True,
@@ -1051,9 +1063,20 @@ def _sync_access_control_to_security(db: Session, section_payload: dict, actor_u
                 set_role_permissions(db, role_id, target_perm_ids, allowed=value)
 
 
+def _clear_old_examples(values: dict) -> int:
+    """Empties the example phone, address, email and website that older versions saved as if the shop had typed them."""
+    found = [name for name, value in values.items() if isinstance(value, str) and value in OLD_EXAMPLES]
+    values.update(dict.fromkeys(found, ""))
+    return len(found)
+
+
 def _ensure_settings_state(db: Session) -> dict:
     stored = _get_setting_dict(db, SETTINGS_STATE_KEY, DEFAULT_SETTINGS_STATE)
     merged = _deep_merge(DEFAULT_SETTINGS_STATE, stored)
+    if _clear_old_examples(merged["store_profile"]["contact_information"]) + _clear_old_examples(merged["store_profile"]["address"]):
+        printed = _get_setting_dict(db, PRINT_PROFILE_KEY, DEFAULT_PRINT_PROFILE)
+        if _clear_old_examples(printed):
+            _save_setting_dict(db, PRINT_PROFILE_KEY, printed)
     if merged != stored:
         _save_setting_dict(db, SETTINGS_STATE_KEY, merged)
     return merged
@@ -1061,6 +1084,7 @@ def _ensure_settings_state(db: Session) -> dict:
 
 def _hydrate_state_from_legacy(state: dict, db: Session) -> dict:
     print_profile = _get_setting_dict(db, PRINT_PROFILE_KEY, DEFAULT_PRINT_PROFILE)
+    _clear_old_examples(print_profile)
     ui = _get_setting_dict(db, UI_PREFERENCES_KEY, DEFAULT_UI_PREFERENCES)
     business = _get_setting_dict(db, BUSINESS_PREFS_KEY, DEFAULT_BUSINESS_PREFS)
     integrations = _get_setting_dict(db, INTEGRATIONS_PREFS_KEY, DEFAULT_INTEGRATIONS_PREFS)
@@ -1098,6 +1122,26 @@ def _hydrate_state_from_legacy(state: dict, db: Session) -> dict:
         "whatsapp_api_key", state["notifications_alerts"]["sms_notifications"]["api_key"]
     )
     return state
+
+
+def _changed_date_formats(before: dict, sent: dict) -> dict:
+    """Keeps only the date and time formats that differ from what was saved."""
+    changed: dict = {}
+    for section, group in (("financial_settings", "currency_locale"), ("appearance_display", "number_date_display")):
+        old = (before.get(section) or {}).get(group) or {}
+        new = (sent.get(section) or {}).get(group) or {}
+        changed[section] = {group: {k: new[k] for k in ("date_format", "time_format") if new.get(k) and new[k] != old.get(k)}}
+    return changed
+
+
+def _share_date_format(state: dict, changed: dict) -> None:
+    """The date and time format is on two settings pages. Saving either one changes both."""
+    places = (("financial_settings", "currency_locale"), ("appearance_display", "number_date_display"))
+    for source, target in (places, places[::-1]):
+        sent = (changed.get(source[0]) or {}).get(source[1]) or {}
+        for name in ("date_format", "time_format"):
+            if sent.get(name):
+                state.setdefault(target[0], {}).setdefault(target[1], {})[name] = sent[name]
 
 
 def _sync_legacy_settings_from_state(db: Session, state: dict) -> None:
@@ -1181,9 +1225,7 @@ def _build_header_kpis(db: Session, state: dict) -> dict:
         .get("paper_size", "80mm Thermal")
     )
     system_version = (
-        state.get("system_apis", {})
-        .get("system_information", {})
-        .get("application_version", "v2.4.1")
+        settings.app_version
     )
     license_status = (
         state.get("system_apis", {})
@@ -1218,6 +1260,7 @@ def update_settings_state(payload: dict, db: Session = Depends(get_db), _=Depend
     existing = _ensure_settings_state(db)
     sanitized_payload = {k: v for k, v in payload.items() if k in SECTION_KEYS}
     merged = _deep_merge(existing, sanitized_payload)
+    _share_date_format(merged, _changed_date_formats(existing, sanitized_payload))
     if "access_control" in sanitized_payload:
         _sync_access_control_to_security(db, sanitized_payload.get("access_control") or {}, actor_user_id=getattr(_, "id", None))
         merged["access_control"] = _build_access_control_state_from_security(db, merged.get("access_control", {}))
@@ -1277,6 +1320,7 @@ def update_settings_section(section_key: str, payload: dict, db: Session = Depen
         _sync_access_control_to_security(db, merged_section, actor_user_id=getattr(_, "id", None))
         merged_section = _build_access_control_state_from_security(db, merged_section)
     state[section_key] = merged_section
+    _share_date_format(state, {section_key: merged_section})
     _save_setting_dict(db, SETTINGS_STATE_KEY, state)
     _sync_legacy_settings_from_state(db, state)
 
@@ -1951,7 +1995,7 @@ def update_integrations_preferences(payload: dict, db: Session = Depends(get_db)
 @router.get("/db-diagnostics", dependencies=[Depends(require_permission("settings.view"))])
 def get_db_diagnostics(db: Session = Depends(get_db), _=Depends(get_current_user)):
     import sqlite3
-    from app.config import DB_FILE
+    from app.config import DB_FILE, settings
     from app.migrations import get_migration_status
     if not DB_FILE.exists():
         return {"status": "error", "message": "Database file not found"}
@@ -2030,7 +2074,7 @@ def download_support_bundle(_=Depends(get_current_user)):
     return StreamingResponse(
         zip_buffer,
         media_type="application/zip",
-        headers={"Content-Disposition": "attachment; filename=iStore-support-bundle.zip"},
+        headers={"Content-Disposition": "attachment; filename=E-Store-support-bundle.zip"},
     )
 
 
@@ -2112,7 +2156,7 @@ def get_tenant_context_endpoint(
 
     active_branch = next((b for b in branches if b.id == active_branch_id), branches[0] if branches else None)
 
-    org_name = org.name if org else "E-Store"
+    org_name = org.name if org else "E Store"
     branch_name = active_branch.name if active_branch else "Main Branch"
     industry_type = getattr(org, "industry_type", "MOBILE_RETAIL") if org else "MOBILE_RETAIL"
 
@@ -2138,6 +2182,8 @@ def get_tenant_context_endpoint(
                     branch_name = s_code or branch_name
     except Exception:
         pass
+
+    locale = _hydrate_state_from_legacy(_ensure_settings_state(db), db)["financial_settings"]["currency_locale"]
 
     return {
         "organization": {
@@ -2171,7 +2217,10 @@ def get_tenant_context_endpoint(
             }
         ],
         "is_multi_branch_enabled": len(branches) > 1,
-        "can_switch_branches": user.role in ["admin", "owner", "manager"]
+        "can_switch_branches": user.role in ["admin", "owner", "manager"],
+        "user": {"full_name": user.full_name or user.username, "role": user.role},
+        "date_format": locale.get("date_format") or "DD/MM/YYYY",
+        "time_format": locale.get("time_format") or "12-hour",
     }
 
 

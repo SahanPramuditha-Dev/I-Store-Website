@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -22,13 +22,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { Badge, Button, KpiCard, SectionCard, Table, Select, SuggestionDropdown } from "../../../components/UI";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
 const AGING_BUCKETS = ["0-30d", "31-60d", "61-90d", "90d+"];
-const AGING_COLORS = ["#22c55e", "#f59e0b", "#f97316", "#ef4444"];
+const AGING_COLORS = ["var(--chart-3)", "var(--chart-4)", "#f97316", "#ef4444"];
 const SUB_REPORT_TABS = [
   { key: "sales", label: "Outstanding Sales" },
   { key: "repairs", label: "Outstanding Repairs" },
@@ -136,7 +136,7 @@ function extractPromiseDate(text) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -148,7 +148,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -180,6 +180,13 @@ export default function OutstandingPaymentsContent({
 }) {
   const navigate = useNavigate();
   const [activeSubReport, setActiveSubReport] = useState("sales");
+  const tablesRef = useRef(null);
+
+  const showOutstandingRows = (tab) => {
+    setActiveSubReport(tab);
+    tablesRef.current?.focus({ preventScroll: true });
+    tablesRef.current?.scrollIntoView({ block: "start" });
+  };
   const [rangeFrom, setRangeFrom] = useState(dateFrom || "");
   const [rangeTo, setRangeTo] = useState(dateTo || "");
   const [customerFilter, setCustomerFilter] = useState("");
@@ -210,7 +217,7 @@ export default function OutstandingPaymentsContent({
 
   const salesOutstandingRaw = useMemo(() => {
     return (salesRows || [])
-      .filter((sale) => !sale.is_voided && !sale.is_return && Number(sale.total || 0) > 0)
+      .filter((sale) => !sale.repair_ticket_id && !sale.is_voided && !sale.is_return && Number(sale.total || 0) > 0)
       .map((sale) => {
         const total = Math.max(0, Number(sale.total || 0));
         const creditAmount = Math.max(0, Number(sale.credit_amount || 0));
@@ -244,11 +251,14 @@ export default function OutstandingPaymentsContent({
   }, [customersById, salesRows]);
 
   const repairOutstandingRaw = useMemo(() => {
-    return (repairRows || [])
-      .filter((repair) => Number(repair.invoice_amount ?? repair.estimated_cost ?? 0) > 0)
-      .map((repair) => {
-        const total = Math.max(0, Number(repair.invoice_amount ?? repair.estimated_cost ?? 0));
-        const paidAmount = Math.max(0, Number(repair.advance_payment || 0));
+    // Only billed repairs are owed. An estimate becomes money owed when its invoice is made.
+    const repairsById = Object.fromEntries((repairRows || []).map((repair) => [repair.id, repair]));
+    return (salesRows || [])
+      .filter((sale) => sale.repair_ticket_id && !sale.is_voided && !sale.is_return)
+      .map((sale) => {
+        const repair = { ...repairsById[sale.repair_ticket_id], ...sale };
+        const total = Math.max(0, Number(sale.total || 0));
+        const paidAmount = Math.max(0, total - Number(sale.credit_amount || 0));
         const balance = Math.max(0, total - paidAmount);
         const customerName = repair.customer_name || customersById[String(repair.customer_id)] || "Unknown";
         const daysOutstanding = daysSince(repair.created_at);
@@ -256,7 +266,7 @@ export default function OutstandingPaymentsContent({
         return {
           id: repair.id,
           type: "Repair",
-          reference: repair.ticket_no || `JOB-${repair.id}`,
+          reference: sale.invoice_no || repair.ticket_no || `INV-${sale.id}`,
           date: repair.created_at,
           customerId: String(repair.customer_id ?? "unknown"),
           customer: customerName,
@@ -268,13 +278,13 @@ export default function OutstandingPaymentsContent({
           daysOutstanding,
           agingBucket: agingBucket(daysOutstanding),
           paymentStatus: status,
-          method: "Advance Payment",
-          receivedBy: repair.technician || "Front Desk",
+          method: paymentMethodForSale(sale),
+          receivedBy: sale.cashier || "Front Desk",
           collectable: balance > 0,
         };
       })
       .filter((row) => row.balance > 0);
-  }, [customersById, repairRows]);
+  }, [customersById, repairRows, salesRows]);
 
   const customerOptions = useMemo(() => {
     const names = new Set();
@@ -327,12 +337,14 @@ export default function OutstandingPaymentsContent({
           amountCollected: paidAmount,
           method: paymentMethodForSale(sale),
           receivedBy: sale.cashier || "Front Desk",
-          type: "sale",
+          type: sale.repair_ticket_id ? "repair" : "sale",
         };
       })
       .filter((row) => row.amountCollected > 0);
 
+    const billedRepairs = new Set((salesRows || []).filter((sale) => !sale.is_voided).map((sale) => sale.repair_ticket_id));
     const repairPayments = (repairRows || [])
+      .filter((repair) => !billedRepairs.has(repair.id))
       .map((repair) => {
         const collected = Math.max(0, Number(repair.advance_payment || 0));
         return {
@@ -518,7 +530,7 @@ export default function OutstandingPaymentsContent({
         const hay = `${customerName} ${sale.customer_id || ""} ${sale.invoice_no || ""}`.toLowerCase();
         if (normalizedCustomerFilter && !hay.includes(normalizedCustomerFilter)) return;
         if (normalizedGlobalQuery && !hay.includes(normalizedGlobalQuery)) return;
-        if (invoiceTypeFilter === "repair") return;
+        if (invoiceTypeFilter !== "all" && invoiceTypeFilter !== (sale.repair_ticket_id ? "repair" : "sale")) return;
 
         const month = toMonthKey(sale.created_at);
         if (!month) return;
@@ -531,24 +543,6 @@ export default function OutstandingPaymentsContent({
         monthly[month].billed += total;
         monthly[month].collected += Math.min(total, paid);
       });
-
-    (repairRows || []).forEach((repair) => {
-      if (!inDateRange(repair.created_at, rangeStart, rangeEnd)) return;
-      if (invoiceTypeFilter === "sale") return;
-      const customerName = repair.customer_name || customersById[String(repair.customer_id)] || "Unknown";
-      const hay = `${customerName} ${repair.customer_id || ""} ${repair.ticket_no || ""}`.toLowerCase();
-      if (normalizedCustomerFilter && !hay.includes(normalizedCustomerFilter)) return;
-      if (normalizedGlobalQuery && !hay.includes(normalizedGlobalQuery)) return;
-
-      const month = toMonthKey(repair.created_at);
-      if (!month) return;
-      if (!monthly[month]) monthly[month] = { month, billed: 0, collected: 0 };
-
-      const total = Math.max(0, Number(repair.invoice_amount ?? repair.estimated_cost ?? 0));
-      const paid = Math.max(0, Number(repair.advance_payment || 0));
-      monthly[month].billed += total;
-      monthly[month].collected += Math.min(total, paid);
-    });
 
     return Object.values(monthly)
       .sort((a, b) => a.month.localeCompare(b.month))
@@ -564,7 +558,6 @@ export default function OutstandingPaymentsContent({
     normalizedGlobalQuery,
     rangeEnd,
     rangeStart,
-    repairRows,
     salesRows,
   ]);
 
@@ -782,10 +775,7 @@ export default function OutstandingPaymentsContent({
                 label: "Action",
                 value: (row) => (
                   <div className="flex items-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => navigate("/pos")}>
-                      Collect
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => navigate("/reports/sales")}>
+                    <Button size="sm" variant="ghost" onClick={() => navigate(`/invoice/${row.id}`)}>
                       View
                     </Button>
                   </div>
@@ -815,12 +805,12 @@ export default function OutstandingPaymentsContent({
               { label: "Technician", value: (row) => row.technician || "Unassigned" },
               {
                 label: "Action",
-                value: () => (
+                value: (row) => (
                   <div className="flex items-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => navigate("/repairs")}>
+                    <Button size="sm" variant="secondary" onClick={() => navigate(`/pos?mode=repair&ticket=${encodeURIComponent(row.reference)}`)}>
                       Collect
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => navigate("/repairs")}>
+                    <Button size="sm" variant="ghost" onClick={() => navigate(`/repairs?id=${row.id}`)}>
                       View
                     </Button>
                   </div>
@@ -1011,18 +1001,12 @@ export default function OutstandingPaymentsContent({
             onChange={(event) => setRangeTo(event.target.value)}
             className="field !py-2 !px-3 !text-xs"
           />
-          <input
+          <SuggestionDropdown
             value={customerFilter}
-            onChange={(event) => setCustomerFilter(event.target.value)}
-            className="field !py-2 !px-3 !text-xs"
+            onChange={setCustomerFilter}
+            options={customerOptions}
             placeholder="Customer name / ID"
-            list="outstanding-customer-options"
           />
-          <datalist id="outstanding-customer-options">
-            {customerOptions.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
           <Select
             value={invoiceTypeFilter}
             onChange={(event) => setInvoiceTypeFilter(event.target.value)}
@@ -1057,8 +1041,14 @@ export default function OutstandingPaymentsContent({
       </SectionCard>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
-        <KpiCard title="Total Outstanding (Sales)" value={money(totalOutstandingSales)} icon={<WalletCards size={18} />} />
-        <KpiCard title="Total Outstanding (Repairs)" value={money(totalOutstandingRepairs)} icon={<HandCoins size={18} />} tone="indigo" />
+        <div className="space-y-1">
+          <KpiCard title="Total Outstanding (Sales)" value={money(totalOutstandingSales)} icon={<WalletCards size={18} />} />
+          <Button size="sm" variant="ghost" onClick={() => showOutstandingRows("sales")}>View outstanding invoices</Button>
+        </div>
+        <div className="space-y-1">
+          <KpiCard title="Total Outstanding (Repairs)" value={money(totalOutstandingRepairs)} icon={<HandCoins size={18} />} tone="indigo" />
+          <Button size="sm" variant="ghost" onClick={() => showOutstandingRows("repairs")}>View outstanding repair jobs</Button>
+        </div>
         <KpiCard title="Total Outstanding (All)" value={money(totalOutstandingAll)} icon={<AlertTriangle size={18} />} tone="amber" />
         <KpiCard title="Customers with Overdue Balances" value={customersWithOverdueBalances.toLocaleString()} icon={<ShieldAlert size={18} />} tone="red" />
         <KpiCard title="Oldest Unpaid Invoice (days)" value={oldestUnpaidInvoiceDays.toLocaleString()} icon={<Timer size={18} />} tone="violet" />
@@ -1092,7 +1082,7 @@ export default function OutstandingPaymentsContent({
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="customer" width={140} tick={{ fill: "#cbd5e1", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="balance" fill="#6366f1" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="balance" fill="var(--chart-1)" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1106,7 +1096,7 @@ export default function OutstandingPaymentsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={70} domain={[0, 100]} />
                 <Tooltip formatter={(value) => `${Number(value || 0).toFixed(1)}%`} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Line type="monotone" dataKey="rate" stroke="#22c55e" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="rate" stroke="var(--chart-3)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -1120,24 +1110,26 @@ export default function OutstandingPaymentsContent({
                 <XAxis dataKey="bucket" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={86} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="sales" stackId="outstanding" fill="#38bdf8" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="repairs" stackId="outstanding" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="sales" stackId="outstanding" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="repairs" stackId="outstanding" fill="var(--chart-4)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </SectionCard>
       </div>
 
+      <div ref={tablesRef} tabIndex={-1} aria-label="Outstanding payment details">
       <SectionCard title="Data Tables" subtitle="Outstanding invoices/jobs, customer balances, and payment logs">
         <div className="mb-3 flex flex-wrap gap-2">
           {SUB_REPORT_TABS.map((tab) => (
             <button
               key={tab.key}
+              aria-pressed={activeSubReport === tab.key}
               onClick={() => setActiveSubReport(tab.key)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 activeSubReport === tab.key
-                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-100"
-                  : "bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
+                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-800 dark:text-indigo-100"
+                  : "bg-surface-ground dark:bg-white/5 border border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
               {tab.label}
@@ -1146,17 +1138,18 @@ export default function OutstandingPaymentsContent({
         </div>
         {renderSubReport()}
       </SectionCard>
+      </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-          <div className="inline-flex items-center gap-2 font-bold text-slate-200 mb-1">
+        <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 mb-1">
             <CalendarClock size={13} />
             Aging & Overdue Logic
           </div>
           Days overdue is calculated from invoice/job date to today. Overdue status triggers after 30 days.
         </div>
-        <div className="rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300">
-          <div className="inline-flex items-center gap-2 font-bold text-slate-200 mb-1">
+        <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 mb-1">
             <BellRing size={13} />
             Reminder / Promise Data
           </div>

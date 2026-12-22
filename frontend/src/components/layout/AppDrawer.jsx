@@ -80,7 +80,7 @@ export default function AppDrawer({
 
   return (
     <div className={cx("fixed inset-0 z-[120] flex", alignClass, className)}>
-      <button type="button" className="flex-1 bg-black/55 backdrop-blur-sm" onClick={onClose} aria-label="Close drawer" disabled={!onClose} />
+      <button type="button" className="app-modal-backdrop flex-1 bg-black/55 backdrop-blur-sm" onClick={onClose} aria-label="Close drawer" disabled={!onClose} />
       <aside
         ref={panelRef}
         role="dialog"
@@ -88,16 +88,16 @@ export default function AppDrawer({
         aria-labelledby={title ? titleId : undefined}
         aria-label={title ? undefined : "Drawer"}
         className={cx(
-          "h-full w-full max-w-[calc(100vw-1rem)] border-white/10 bg-slate-950 shadow-2xl overflow-hidden flex flex-col",
-          side === "left" ? "border-r sm:max-w-lg" : "border-l sm:max-w-xl",
+          "h-full w-full max-w-[calc(100vw-1rem)] border-token-border bg-surface-card text-token-text-primary shadow-2xl overflow-hidden flex flex-col",
+          side === "left" ? "app-drawer-panel-left border-r sm:max-w-lg" : "app-drawer-panel-right border-l sm:max-w-xl",
           panelClassName,
         )}
       >
         {(title || subtitle || headerActions) ? (
-          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 px-4 py-3">
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-token-border px-5 py-4">
             <div className="min-w-0">
-              {title ? <h3 id={titleId} className="truncate text-base font-bold text-white">{title}</h3> : null}
-              {subtitle ? <p className="mt-1 text-xs text-slate-400">{subtitle}</p> : null}
+              {title ? <h3 id={titleId} className="truncate text-base font-semibold tracking-tight">{title}</h3> : null}
+              {subtitle ? <p className="mt-1 text-xs text-token-text-muted">{subtitle}</p> : null}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {headerActions}
@@ -105,17 +105,17 @@ export default function AppDrawer({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400/60"
+                  className="grid h-8 w-8 place-items-center rounded-lg border border-token-border bg-surface-elevated text-token-text-secondary transition-colors hover:border-token-border-strong hover:text-token-text-primary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
                   aria-label="Close drawer"
                 >
-                  <X size={15} />
+                  <X size={15} aria-hidden="true" />
                 </button>
               ) : null}
             </div>
           </div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">{children}</div>
-        {footer ? <div className="app-sticky-actions shrink-0 p-4">{footer}</div> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">{children}</div>
+        {footer ? <div className="app-sticky-actions shrink-0 px-5 py-3.5">{footer}</div> : null}
       </aside>
     </div>
   );

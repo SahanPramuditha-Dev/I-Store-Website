@@ -15,7 +15,7 @@ from app.constants import (
 )
 from app.database import get_db
 from app.auth import get_current_user, require_permission
-from app.core.tenant_guard import scope_query
+from app.core.tenant_guard import get_tenant_context, scope_query
 from app.services.capability_service import has_capability
 from app.models import (
     AdvancePayment,
@@ -32,6 +32,8 @@ from app.models import (
     AppSetting,
 )
 from app.services.advance_service import calc_advance_remaining
+from app.services.profit_service import profit_report
+from app.services.till_returns_service import day_bounds
 from app.utils.time import utcnow, format_iso_utc
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -286,6 +288,18 @@ def send_export_report_email(
         "entry": entry,
     }
 
+@router.get('/profit', dependencies=[Depends(require_permission("reports.view"))])
+def profit_by_day(
+    request: Request,
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _=Depends(get_current_user),
+):
+    """Income, costs, expenses and profit for each shop day, by the rule in profit_service."""
+    return profit_report(db, request, date_from, date_to)
+
+
 @router.get('/summary', dependencies=[Depends(require_permission("reports.view"))])
 def summary(
     request: Request,
@@ -308,90 +322,58 @@ def summary(
         Sale,
         request,
     )
-    expense_q = scope_query(
-        db.query(Expense).filter(Expense.status.in_(["Approved", "Paid"])),
-        Expense,
-        request,
-    )
-    
-    if date_from:
-        start_dt = datetime.fromisoformat(date_from)
+    start_dt, end_dt = day_bounds(db, org_id, date_from, date_to)
+    if start_dt:
         sales_q = sales_q.filter(Sale.created_at >= start_dt)
         repair_sales_q = repair_sales_q.filter(Sale.created_at >= start_dt)
-        expense_q = expense_q.filter(Expense.expense_date >= start_dt)
-    if date_to:
-        end_dt = datetime.fromisoformat(date_to) + timedelta(days=1)
+    if end_dt:
         sales_q = sales_q.filter(Sale.created_at < end_dt)
         repair_sales_q = repair_sales_q.filter(Sale.created_at < end_dt)
-        expense_q = expense_q.filter(Expense.expense_date < end_dt)
 
     # Basic Stats
     sales_count = sales_q.count()
-    # Product-only sales: exclude repair-linked invoices to avoid double-counting
-    product_sales_q = sales_q.filter(Sale.is_voided == False, Sale.repair_ticket_id.is_(None))  # noqa: E712
-    product_sales_revenue = product_sales_q.with_entities(func.coalesce(func.sum(Sale.total), 0)).scalar() or 0
     # Cash/card totals across ALL non-voided sales (products + repairs) for cash-drawer audit
     cash_sales = sales_q.filter(Sale.is_voided == False).with_entities(func.coalesce(func.sum(Sale.cash_amount), 0)).scalar() or 0
     card_sales = sales_q.filter(Sale.is_voided == False).with_entities(func.coalesce(func.sum(Sale.card_amount), 0)).scalar() or 0
     voided_total = scope_query(db.query(func.coalesce(func.sum(Sale.total), 0)).filter(Sale.is_voided == True), Sale, request).scalar() or 0
     
-    # Product-only COGS (exclude repair invoices to avoid double-counting)
-    product_sale_ids = product_sales_q.with_entities(Sale.id)
-    product_cogs_q = db.query(func.coalesce(func.sum(SaleItem.quantity * SaleItem.cost_price), 0))\
-        .filter(SaleItem.sale_id.in_(product_sale_ids))
-    product_cogs = product_cogs_q.scalar() or 0
-    
     # Repair Stats (accounting-exact from repair-linked invoices)
-    repair_revenue = 0
     repair_paid = 0
     repair_outstanding = 0
-    repair_parts_cost = 0
     total_repairs_all_time = 0
     if has_repairs:
-        repair_revenue = repair_sales_q.with_entities(func.coalesce(func.sum(Sale.total), 0)).scalar() or 0
         repair_paid = repair_sales_q.with_entities(func.coalesce(func.sum(Sale.amount_paid), 0)).scalar() or 0
         repair_outstanding = repair_sales_q.with_entities(func.coalesce(func.sum(Sale.balance_due), 0)).scalar() or 0
-        repair_sale_ids = repair_sales_q.with_entities(Sale.id)
-        repair_parts_cost = (
-            db.query(func.coalesce(func.sum(SaleItem.quantity * SaleItem.cost_price), 0))
-            .filter(
-                SaleItem.sale_id.in_(repair_sale_ids),
-                SaleItem.line_type == "spare_part",
-            )
-            .scalar()
-            or 0
-        )
         total_repairs_all_time = scope_query(db.query(func.count(RepairTicket.id)), RepairTicket, request).scalar() or 0
 
-    total_expenses = expense_q.with_entities(func.coalesce(func.sum(Expense.amount), 0)).scalar() or 0
-    
+    profit = profit_report(db, request, date_from, date_to)["totals"]
+
     # Inventory
     inventory_value = scope_query(db.query(func.coalesce(func.sum(InventoryItem.quantity * InventoryItem.cost_price), 0)), InventoryItem, request).scalar() or 0
     
-    # Combined totals: product sales + repair sales (no overlap)
-    total_revenue = product_sales_revenue + repair_revenue
-    total_cost = product_cogs + repair_parts_cost
-    gross_profit = total_revenue - total_cost
-    net_profit = gross_profit - total_expenses
     recent_sales = sales_q.order_by(Sale.created_at.desc()).limit(10).all()
 
     return {
         "summary": {
-            "total_revenue": total_revenue,
-            "gross_profit": gross_profit,
-            "sales_revenue": product_sales_revenue,
-            "repair_revenue": repair_revenue,
+            "total_revenue": profit["income"],
+            "gross_profit": profit["gross_profit"],
+            "sales_revenue": profit["product_income"],
+            "repair_revenue": profit["repair_income"],
+            "refunds": profit["refunds"],
+            "tax_collected": profit["tax"],
+            "cost_of_goods": profit["cost"],
             "repair_paid": repair_paid,
             "repair_outstanding": repair_outstanding,
-            "expenses": total_expenses,
-            "net_profit": net_profit,
+            "expenses": profit["expenses"],
+            "pending_expenses": profit["pending_expenses"],
+            "net_profit": profit["profit"],
         },
         "audit": {
             "cash_in_hand_expected": cash_sales,
             "card_payments": card_sales,
             "voided_invoices": voided_total,
             "sales_count": sales_count,
-            "expenses_total": total_expenses,
+            "expenses_total": profit["expenses"],
         },
         "inventory": {
             "total_value": inventory_value,
@@ -421,7 +403,9 @@ def detailed_expenses_report(
     _=Depends(get_current_user)
 ):
     exp_q = scope_query(
-        db.query(Expense).options(joinedload(Expense.created_by), joinedload(Expense.approved_by), joinedload(Expense.supplier)),
+        db.query(Expense)
+        .options(joinedload(Expense.created_by), joinedload(Expense.approved_by), joinedload(Expense.supplier))
+        .filter(Expense.is_deleted.isnot(True)),
         Expense,
         request,
     )
@@ -812,7 +796,7 @@ def export_sales(
     import io
     from fastapi.responses import StreamingResponse
     
-    sales_q = scope_query(db.query(Sale), Sale, request)
+    sales_q = scope_query(db.query(Sale), Sale, request, branch_scoped=True)
     if date_from:
         sales_q = sales_q.filter(Sale.created_at >= datetime.fromisoformat(date_from))
     if date_to:
@@ -859,7 +843,7 @@ def export_repairs(
     if not has_capability(db, org_id, "repairs_management"):
         raise HTTPException(status_code=403, detail="Repairs capability is not licensed for this organization")
     
-    rep_q = scope_query(db.query(RepairTicket), RepairTicket, request)
+    rep_q = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True)
     if date_from:
         rep_q = rep_q.filter(RepairTicket.created_at >= datetime.fromisoformat(date_from))
     if date_to:
@@ -900,7 +884,7 @@ def export_inventory(
     import io
     from fastapi.responses import StreamingResponse
     
-    inv_q = scope_query(db.query(InventoryItem), InventoryItem, request)
+    inv_q = scope_query(db.query(InventoryItem), InventoryItem, request, branch_scoped=True)
     
     output = io.StringIO()
     writer = csv.writer(output)
@@ -938,11 +922,10 @@ def detailed_sales_report(
     _=Depends(get_current_user)
 ):
     sales_q = scope_query(db.query(Sale), Sale, request)
-    if date_from:
-        start_dt = datetime.fromisoformat(date_from)
+    start_dt, end_dt = day_bounds(db, get_tenant_context(request)[0], date_from, date_to)
+    if start_dt:
         sales_q = sales_q.filter(Sale.created_at >= start_dt)
-    if date_to:
-        end_dt = datetime.fromisoformat(date_to) + timedelta(days=1)
+    if end_dt:
         sales_q = sales_q.filter(Sale.created_at < end_dt)
 
     sales_q = sales_q.options(joinedload(Sale.customer)).order_by(Sale.created_at.desc())
@@ -965,6 +948,7 @@ def detailed_sales_report(
                 "item_id": line.item_id,
                 "item_name": item.name if item else f"Item #{line.item_id}",
                 "category": item.category if item else "Unknown",
+                "line_type": line.line_type or "product",
                 "quantity": int(line.quantity or 0),
                 "unit_price": float(line.price or 0),
                 "line_revenue": float((line.quantity or 0) * (line.price or 0)),
@@ -1001,7 +985,8 @@ def detailed_sales_report(
     def payment_split(sale: Sale) -> tuple[float, float, float]:
         cash = float(sale.cash_amount or 0)
         card = float(sale.card_amount or 0)
-        credit = max(0.0, float(sale.total or 0) - cash - card)
+        # Only money still owed is credit. A bank transfer or wallet payment is paid.
+        credit = 0.0 if sale.is_voided or sale.is_return else max(0.0, float(sale.balance_due or 0))
         return cash, card, credit
 
     def invoice_type(sale: Sale, credit_amt: float) -> str:
@@ -1039,6 +1024,7 @@ def detailed_sales_report(
             "is_voided": s.is_voided,
             "is_return": s.is_return,
             "status": status_label(s),
+            "repair_ticket_id": s.repair_ticket_id,
             "invoice_type": invoice_type(s, credit_amount),
             "void_reason": s.void_reason,
             "cancelled_at": cancel_meta_map.get(s.id, {}).get("cancelled_at"),

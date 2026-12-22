@@ -1,5 +1,5 @@
 /**
- * I Store — WhatsApp Microservice
+ * E Store — WhatsApp Microservice
  * ================================
  * Node.js + Express + whatsapp-web.js
  *
@@ -122,6 +122,16 @@ function findBrowserPath() {
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
+let lastConnectedAt = null;
+let startupIssue = null;
+
+function recordStartupFailure(error) {
+    clientStatus = 'DISCONNECTED';
+    isAuthenticated = false;
+    startupIssue = /browser is already running|profile.*in use/i.test(error.message)
+        ? 'SESSION_IN_USE'
+        : 'STARTUP_FAILED';
+}
 let clientStatus   = 'INITIALIZING'; // INITIALIZING | UNPAIRED | CONNECTED | DISCONNECTED
 let qrCodeText     = null;
 let qrCodeDataUrl  = null;
@@ -169,12 +179,13 @@ let queueProcessing = false;
 const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || findBrowserPath();
 
 const client = new Client({
+    authTimeoutMs: 60000,
     authStrategy: new LocalAuth({
         clientId: 'istore-whatsapp-session',
         dataPath: process.env.ISTORE_WHATSAPP_AUTH_DATA_PATH || path.join(__dirname, '.wwebjs_auth')
     }),
     puppeteer: {
-        headless: true,
+        headless: process.env.ISTORE_WHATSAPP_SHOW_BROWSER !== '1',
         executablePath,
         bypassCSP: true,
         args: [
@@ -202,30 +213,38 @@ client.on('loading_screen', (percent, message) => {
 
 client.on('qr', async (qr) => {
     clientStatus = 'UNPAIRED';
+    startupIssue = null;
     isAuthenticated = false;
     qrCodeText = qr;
     try {
-        qrCodeDataUrl = await QRCodeImage.toDataURL(qr);
+        const image = await QRCodeImage.toDataURL(qr);
+        if (qrCodeText === qr) qrCodeDataUrl = image;
     } catch (err) {
         log.error('QR conversion failed:', err.message);
     }
     log.info('QR code generated — waiting for phone scan...');
-    qrcode.generate(qr, { small: true });
+    if (!process.env.ISTORE_WHATSAPP_LIFECYCLE_TOKEN) qrcode.generate(qr, { small: true });
 });
 
 client.on('authenticated', () => {
     isAuthenticated = true;
+    clientStatus = 'INITIALIZING';
+    qrCodeText = null;
+    qrCodeDataUrl = null;
     log.info('Session authenticated successfully.');
 });
 
 client.on('auth_failure', (msg) => {
     clientStatus = 'UNPAIRED';
+    startupIssue = null;
     isAuthenticated = false;
     log.error('Authentication failed:', msg);
 });
 
 client.on('ready', () => {
     clientStatus = 'CONNECTED';
+    startupIssue = null;
+    lastConnectedAt = new Date().toISOString();
     qrCodeText = null;
     qrCodeDataUrl = null;
     if (client.info) {
@@ -261,7 +280,7 @@ async function restartWhatsAppClient() {
         await client.initialize();
     } catch (initErr) {
         log.warn('WhatsApp Web Client initialize notice:', initErr.message);
-        clientStatus = 'DISCONNECTED';
+        recordStartupFailure(initErr);
     } finally {
         isReinitializing = false;
     }
@@ -708,6 +727,8 @@ app.get('/status', (req, res) => {
         status:        clientStatus,
         ready:         clientStatus === 'CONNECTED',
         portalBridge:  portalBridgeStatus,
+        lastConnectedAt,
+        startupIssue,
         authenticated: isAuthenticated,
         qrCodeAvailable: !!qrCodeText,
         queueSize:     messageQueue.length
@@ -766,9 +787,14 @@ app.get('/api/qr', requireSecret, (req, res) => {
  * Triggers re-initialization of WhatsApp client to re-establish session or generate new QR.
  */
 app.post('/api/reconnect', requireSecret, async (req, res) => {
+    if (isReinitializing) {
+        return res.json({ success: true, status: clientStatus });
+    }
     log.info('Manual reconnect / re-pair requested via API.');
     try {
         clientStatus = 'INITIALIZING';
+        startupIssue = null;
+        isAuthenticated = false;
         qrCodeText = null;
         qrCodeDataUrl = null;
         connectedUser = null;
@@ -843,6 +869,7 @@ app.get('/api/diagnostics/whatsapp', requireSecret, async (req, res) => {
             authenticated:  isAuthenticated,
             clientState,
             queueSize:      messageQueue.length,
+            lastConnectedAt,
             trackedMessages: messageTracker.size
         },
         account:          connectedUser || null,
@@ -1101,11 +1128,6 @@ app.post('/api/send-media', requireSecret, async (req, res) => {
 
 // ─── Start ───────────────────────────────────────────────────────────────────
 
-log.info('Starting WhatsApp Web Client...');
-client.initialize().catch(() => {
-    clientStatus = 'DISCONNECTED';
-    log.warn('WhatsApp initialization failed. Use Reconnect in the POS WhatsApp screen to retry.');
-});
 const stopPortalBridge = require('./portal-bridge').startPortalBridge({
     onStatus: status => { portalBridgeStatus = status; },
     connected: () => clientStatus === 'CONNECTED',
@@ -1136,6 +1158,11 @@ app.post('/internal/lifecycle/shutdown', (req, res) => {
 
 app.listen(PORT, '127.0.0.1', () => {
     log.info(`REST API listening on http://127.0.0.1:${PORT}`);
+    log.info('Starting WhatsApp Web Client...');
+    client.initialize().catch((error) => {
+        recordStartupFailure(error);
+        log.warn(`WhatsApp initialization failed: ${error.message}. Use Reconnect in the POS WhatsApp screen to retry.`);
+    });
 });
 
 // Graceful shutdown

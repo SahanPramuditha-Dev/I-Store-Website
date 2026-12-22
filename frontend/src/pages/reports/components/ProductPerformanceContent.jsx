@@ -24,12 +24,13 @@ import {
   YAxis,
 } from "recharts";
 import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { stockChange } from "../../../lib/stockMovements";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const SERIES_COLORS = ["#38bdf8", "#6366f1", "#14b8a6", "#f59e0b", "#f97316", "#a78bfa", "#22c55e"];
-const BRAND_COLORS = ["#22c55e", "#38bdf8", "#6366f1", "#f59e0b", "#ef4444", "#14b8a6", "#a78bfa"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
+const BRAND_COLORS = ["var(--chart-3)", "var(--chart-1)", "var(--chart-2)", "var(--chart-4)", "#ef4444", "#14b8a6", "#a78bfa"];
 const SUB_REPORT_TABS = [
   { key: "best-sellers", label: "Best Sellers" },
   { key: "low-performers", label: "Low Performers" },
@@ -132,7 +133,7 @@ function MiniSparkline({ points }) {
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="block">
       <polyline
         fill="none"
-        stroke={trendUp ? "#22c55e" : "#ef4444"}
+        stroke={trendUp ? "var(--chart-3)" : "#ef4444"}
         strokeWidth="2"
         points={coords}
       />
@@ -142,7 +143,7 @@ function MiniSparkline({ points }) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -154,7 +155,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -258,6 +259,7 @@ export default function ProductPerformanceContent({
             returnQty: 0,
             grossRevenue: 0,
             returnedValue: 0,
+            returnedCost: 0,
             grossCost: 0,
             grossProfit: 0,
             stockLeft: Number(inventoryItem?.quantity || 0),
@@ -280,6 +282,8 @@ export default function ProductPerformanceContent({
         if (sale.is_return || qty < 0 || lineRevenueRaw < 0) {
           row.returnQty += Math.abs(qty);
           row.returnedValue += Math.abs(lineRevenueRaw);
+          // Counted as stock that can be sold again. Damaged returns lower profit in Profit and loss.
+          row.returnedCost += Math.abs(lineCostRaw);
         } else {
           const soldQty = Math.max(0, qty);
           const soldRevenue = Math.max(0, lineRevenueRaw);
@@ -320,7 +324,7 @@ export default function ProductPerformanceContent({
 
     const rows = Object.values(map).map((row) => {
       const netRevenue = Math.max(0, row.grossRevenue - row.returnedValue);
-      const netProfit = row.grossProfit - row.returnedValue;
+      const netProfit = row.grossProfit - row.returnedValue + row.returnedCost;
       const marginPct = netRevenue > 0 ? (netProfit / netRevenue) * 100 : 0;
       const returnRatePct = row.qtySold > 0 ? (row.returnQty / row.qtySold) * 100 : 0;
       const stockToSalesRatio = row.qtySold > 0 ? row.stockLeft / row.qtySold : row.stockLeft;
@@ -577,12 +581,10 @@ export default function ProductPerformanceContent({
       const key = String(movement.item_id || "");
       if (!baseMap[key]) return;
       const type = String(movement.movement_type || "").toUpperCase();
-      const qty = Number(movement.quantity || 0);
-      if (type === "IN" || qty > 0) baseMap[key].inQty += Math.max(0, qty);
-      if (["OUT", "SALE", "REPAIR_CONSUME"].includes(type) || qty < 0) {
-        baseMap[key].outQty += Math.abs(Math.min(0, qty)) + (qty > 0 && ["OUT", "SALE", "REPAIR_CONSUME"].includes(type) ? qty : 0);
-      }
+      const qty = stockChange(movement);
+      if (type !== "ADJUSTMENT") baseMap[key].inQty += Math.max(0, qty);
       if (type === "ADJUSTMENT") baseMap[key].adjustQty += qty;
+      else if (qty < 0) baseMap[key].outQty += -qty;
     });
 
     return Object.values(baseMap)
@@ -907,7 +909,7 @@ export default function ProductPerformanceContent({
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="product" width={140} tick={{ fill: "#cbd5e1", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="netRevenue" fill="#38bdf8" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="netRevenue" fill="var(--chart-1)" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -927,7 +929,7 @@ export default function ProductPerformanceContent({
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Category Performance" subtitle="Grouped bar chart">
+        <SectionCard className="xl:col-span-6" title="Revenue and Profit by Category">
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={categoryPerformanceRows.slice(0, 8)}>
@@ -935,8 +937,8 @@ export default function ProductPerformanceContent({
                 <XAxis dataKey="category" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
                 <Tooltip formatter={(value) => Number(value || 0).toLocaleString()} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="revenue" fill="#6366f1" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="profit" fill="#22c55e" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="revenue" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="profit" fill="var(--chart-3)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -982,7 +984,7 @@ export default function ProductPerformanceContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value, key) => (key === "revenue" ? money(value) : Number(value || 0).toLocaleString())} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Line type="monotone" dataKey="qty" stroke="#38bdf8" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="qty" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -996,7 +998,7 @@ export default function ProductPerformanceContent({
                 <XAxis type="number" dataKey="price" name="Price" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="number" dataKey="marginPct" name="Margin %" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(value, key) => (key === "marginPct" ? `${Number(value || 0).toFixed(1)}%` : money(value))} />
-                <Scatter data={marginScatterRows} fill="#f59e0b" />
+                <Scatter data={marginScatterRows} fill="var(--chart-4)" />
               </ScatterChart>
             </ResponsiveContainer>
           </div>
@@ -1057,8 +1059,8 @@ export default function ProductPerformanceContent({
               onClick={() => setActiveSubReport(tab.key)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 activeSubReport === tab.key
-                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-100"
-                  : "bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
+                  ? "bg-indigo-500/25 border border-indigo-500/40 text-indigo-800 dark:text-indigo-100"
+                  : "bg-surface-ground dark:bg-white/5 border border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
               {tab.label}

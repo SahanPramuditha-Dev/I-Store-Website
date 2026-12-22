@@ -1,6 +1,6 @@
 # Deployment & Production Operations Guide
 
-This guide covers the deployment strategies for **iStore ERP**, supporting **Desktop (Electron/Windows)**, **Local Network / Docker**, and **Cloud (Vercel + Neon PostgreSQL)**.
+This guide covers the deployment strategies for **E Store ERP**, supporting **Desktop (Electron/Windows)**, **Local Network / Docker**, and **Cloud (Vercel + Neon PostgreSQL)**.
 
 ---
 
@@ -37,7 +37,7 @@ flowchart TD
 
 ## 2. Desktop Packaging (Electron / Windows)
 
-iStore ERP can be compiled into a standalone Windows installer (.exe) packaging the Python backend with PyInstaller and the React UI with Electron.
+E Store ERP can be compiled into a standalone Windows installer (.exe) packaging the Python backend with PyInstaller and the React UI with Electron.
 
 ### Build Prerequisites
 - Windows 10/11

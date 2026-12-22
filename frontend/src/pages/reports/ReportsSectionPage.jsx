@@ -37,6 +37,14 @@ function asDate(iso) {
   return date.toLocaleDateString("en-CA");
 }
 
+const RANGE_LABEL = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+function formatRangeDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+  if (!match) return value || "-";
+  return RANGE_LABEL.format(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+}
+
 function sumBy(rows, iteratee) {
   return (rows || []).reduce((acc, row) => acc + Number(iteratee(row) || 0), 0);
 }
@@ -60,7 +68,7 @@ function isCreditLike(paymentMethod) {
 
 function SimpleTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -72,7 +80,7 @@ function SimpleTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="text-slate-400 py-6">
+              <td colSpan={columns.length} className="text-slate-500 dark:text-slate-400 py-6">
                 {emptyLabel}
               </td>
             </tr>
@@ -127,6 +135,8 @@ export default function ReportsSectionPage({ sectionKey }) {
     discountsRows,
     backupRows,
     employeesRows,
+    profitDays,
+    countedExpenses,
     summary,
     dashboard,
   } = datasets;
@@ -151,9 +161,7 @@ export default function ReportsSectionPage({ sectionKey }) {
   const productRevenue = sumBy(postedSales, (sale) => sale.total);
   const repairRevenue = sumBy(completedRepairs, (repair) => repair.estimated_cost);
   const summaryRevenue = Number(summary?.summary?.total_revenue || productRevenue + repairRevenue);
-  const grossProfit = Number(
-    summary?.summary?.gross_profit || summaryRevenue - Number(summaryRevenue * 0.72),
-  );
+  const grossProfit = Number(summary?.summary?.gross_profit || 0);
   const creditSales = useMemo(
     () =>
       salesRows.filter(
@@ -264,6 +272,7 @@ export default function ReportsSectionPage({ sectionKey }) {
         movementRows={movementRows}
         notificationsRows={notificationsRows}
         summary={summary}
+        profitDays={profitDays}
         onOverviewComputed={handleOverviewComputed}
       />
     );
@@ -329,8 +338,8 @@ export default function ReportsSectionPage({ sectionKey }) {
     content = (
       <ProfitLossReportsContent
         salesRows={salesRows}
-        repairRows={repairRows}
-        expenseRows={expenseRows}
+        profitDays={profitDays}
+        countedExpenses={countedExpenses}
         dateFrom={dateFrom}
         dateTo={dateTo}
         onPrepared={handleProfitLossPrepared}
@@ -352,8 +361,7 @@ export default function ReportsSectionPage({ sectionKey }) {
     content = (
       <ExpenseReportsContent
         expenseRows={expenseRows}
-        salesRows={salesRows}
-        repairRows={repairRows}
+        profitDays={profitDays}
         suppliersRows={suppliersRows}
         dateFrom={dateFrom}
         dateTo={dateTo}
@@ -514,6 +522,7 @@ export default function ReportsSectionPage({ sectionKey }) {
         salesRows={salesRows}
         repairRows={repairRows}
         expenseRows={expenseRows}
+        profitDays={profitDays}
         dateFrom={dateFrom}
         dateTo={dateTo}
         query={query}
@@ -601,7 +610,7 @@ export default function ReportsSectionPage({ sectionKey }) {
         salesRows={salesRows}
         repairRows={repairRows}
         inventoryRows={inventoryRows}
-        purchaseRows={purchaseRows}
+        profitDays={profitDays}
         movementRows={movementRows}
         auditActivityRows={auditActivityRows}
         dateFrom={dateFrom}
@@ -612,23 +621,23 @@ export default function ReportsSectionPage({ sectionKey }) {
   }
 
   if (loading) {
-    return <div className="h-full min-h-0 grid place-items-center text-slate-400">Loading report data...</div>;
+    return <div className="h-full min-h-0 grid place-items-center text-slate-500 dark:text-slate-400">Loading report data...</div>;
   }
 
   return (
     <div className="h-full min-h-0 overflow-x-hidden overflow-y-auto custom-scrollbar pr-1">
-      <div className="space-y-3 pb-3">
+      <div className="space-y-3 pb-24">
         <section className="panel p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-black text-white">{meta.title}</h3>
-              <p className="text-xs text-slate-400 mt-0.5">{meta.description}</p>
+              <h3 className="text-lg font-black text-slate-900 dark:text-white">{meta.title}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{meta.description}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Badge tone={exportRows.length ? "green" : "slate"}>
                   {exportRows.length.toLocaleString()} export rows
                 </Badge>
                 <Badge tone="indigo">
-                  {dateFrom} to {dateTo}
+                  {formatRangeDate(dateFrom)} – {formatRangeDate(dateTo)}
                 </Badge>
               </div>
             </div>
@@ -666,10 +675,10 @@ export default function ReportsSectionPage({ sectionKey }) {
               </Button>
             </div>
           </div>
-          {sectionNote && <p className="mt-2 text-xs text-amber-300">{sectionNote}</p>}
+          {sectionNote && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{sectionNote}</p>}
         </section>
 
-        <Suspense fallback={<div className="panel p-6 text-center text-slate-400">Loading report view...</div>}>
+        <Suspense fallback={<div className="panel p-6 text-center text-slate-500 dark:text-slate-400">Loading report view...</div>}>
           {content}
         </Suspense>
       </div>

@@ -111,7 +111,7 @@ class Settings(BaseModel):
     firebase_prune_remote_keep: int = int(os.getenv("FIREBASE_PRUNE_REMOTE_KEEP", "30"))
     firebase_service_account: str = os.getenv("FIREBASE_SERVICE_ACCOUNT", "")
     firebase_bucket: str = os.getenv("FIREBASE_BUCKET", "")
-    app_version: str = os.getenv("APP_VERSION", "v2.4.1")
+    app_version: str = os.getenv("APP_VERSION") or os.getenv("ISTORE_APP_VERSION") or "1.1.131"
     db_schema_version: str = os.getenv("DB_SCHEMA_VERSION", "local")
     device_name: str = os.getenv("DEVICE_NAME", os.getenv("COMPUTERNAME", os.getenv("HOSTNAME", "local-device")))
     # On Vercel, always auto-create tables at startup because the /tmp SQLite
@@ -123,9 +123,10 @@ class Settings(BaseModel):
     allow_runtime_schema_sync: bool = _env_bool("ALLOW_RUNTIME_SCHEMA_SYNC", "true" if _ON_VERCEL else ("false" if os.getenv("APP_ENV", "development").lower() == "production" else "true"))
     # Disable the cron-style scheduler on Vercel (stateless, no persistent process).
     backup_schedule_enabled: bool = os.getenv("BACKUP_SCHEDULE_ENABLED", "false" if _ON_VERCEL else "true").lower() == "true"
-    backup_schedule_hour: int = int(os.getenv("BACKUP_SCHEDULE_HOUR", "23"))
-    backup_schedule_minute: int = int(os.getenv("BACKUP_SCHEDULE_MINUTE", "59"))
-    backup_schedule_timezone: str = os.getenv("BACKUP_SCHEDULE_TIMEZONE", "UTC")
+    backup_schedule_hour: int = int(os.getenv("BACKUP_SCHEDULE_HOUR", "2"))
+    backup_schedule_minute: int = int(os.getenv("BACKUP_SCHEDULE_MINUTE", "0"))
+    # Empty means the store's own time zone.
+    backup_schedule_timezone: str = os.getenv("BACKUP_SCHEDULE_TIMEZONE", "")
     allow_test_admin_bootstrap: bool = os.getenv("ALLOW_TEST_ADMIN_BOOTSTRAP", "false").lower() == "true"
     seed_demo_data: bool = os.getenv("SEED_DEMO_DATA", "false").lower() == "true"
     test_owner_bootstrap_password: str = os.getenv("TEST_OWNER_BOOTSTRAP_PASSWORD", "")

@@ -31,7 +31,7 @@ const DEFAULTS = {
   sms_notifications: {
     sms_gateway: "",
     api_key: "",
-    sender_name: "iStore",
+    sender_name: "E Store",
     send_job_received: true,
     send_job_completed: true,
     send_job_delivered: true,
@@ -85,7 +85,7 @@ function validate(data) {
 function LabeledInput({ label, value, onChange, type = "text", hint }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <Input type={type} value={value || ""} onChange={(e) => onChange(type === "number" ? Number(e.target.value || 0) : e.target.value)} />
       {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
     </label>
@@ -94,9 +94,9 @@ function LabeledInput({ label, value, onChange, type = "text", hint }) {
 
 function Toggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -126,7 +126,7 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
       label: "In-App Notifications",
       icon: Bell,
       render: ({ data, updatePath }) => (
-        <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
           <Table className="text-xs">
             <thead>
               <tr>
@@ -162,7 +162,7 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
                             value={Number(row[triggerKey] || 0)}
                             onChange={(e) => updatePath(`in_app_notifications.${key}.${triggerKey}`, Number(e.target.value || 0))}
                           />
-                          {unit ? <span className="px-2 py-2 rounded-lg border border-white/10 bg-white/5 text-xs text-slate-300">{unit}</span> : null}
+                          {unit ? <span className="px-2 py-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-xs text-token-text-secondary dark:text-slate-300">{unit}</span> : null}
                         </div>
                       )}
                     </td>
@@ -196,7 +196,7 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">SMS Gateway</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">SMS Gateway</span>
               <Select value={data.sms_notifications.sms_gateway || ""} onChange={(e) => updatePath("sms_notifications.sms_gateway", e.target.value)}>
                 <option value="">Select provider</option>
                 <option>Dialog</option>
@@ -221,11 +221,11 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Template: Job Received</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Template: Job Received</span>
               <textarea className="field min-h-[120px]" value={data.sms_notifications.template_job_received || ""} onChange={(e) => updatePath("sms_notifications.template_job_received", e.target.value)} />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Template: Job Completed</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Template: Job Completed</span>
               <textarea className="field min-h-[120px]" value={data.sms_notifications.template_job_completed || ""} onChange={(e) => updatePath("sms_notifications.template_job_completed", e.target.value)} />
             </label>
           </div>
@@ -242,7 +242,7 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
       label: "Thresholds Summary",
       icon: AlertTriangle,
       render: ({ data }) => (
-        <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
           <Table className="text-xs">
             <thead>
               <tr>
@@ -270,8 +270,8 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
     <SectionCard title="Alerts Snapshot">
       <div className="space-y-2">
         {ALERT_ROWS.slice(0, 6).map(([key, label]) => (
-          <div key={key} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-xs">
-            <span className="text-slate-200">{label}</span>
+          <div key={key} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5 text-xs">
+            <span className="text-slate-700 dark:text-slate-200">{label}</span>
             <Badge tone={data.in_app_notifications?.[key]?.enabled ? "green" : "slate"}>{data.in_app_notifications?.[key]?.enabled ? "On" : "Off"}</Badge>
           </div>
         ))}

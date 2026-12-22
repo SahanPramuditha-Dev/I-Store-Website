@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { KeyRound, ShieldAlert, WifiOff, CheckCircle2, RefreshCw, Laptop, X, Clipboard } from 'lucide-react';
+import { KeyRound, ShieldCheck, WifiOff, CheckCircle2, RefreshCw, Laptop, X, Clipboard, Check } from 'lucide-react';
 import api from '../lib/api';
+import { formatDateTime } from '../lib/dateParser';
 
 const OFFLINE_BANNER_DISMISSED_KEY = 'istore_offline_license_banner_dismissed';
 
@@ -107,7 +108,7 @@ export default function LicenseLockModal() {
       } else if (data && data.active === false) {
         setLicenseState({
           status: 'UNLICENSED',
-          message: data.message || 'POS terminal requires activation with an I-Store license key.',
+          message: data.message || 'POS terminal requires activation with an E Store license key.',
           hardware_uuid: 'WEB-POS-TERMINAL-' + (window.navigator?.hardwareConcurrency || 4) + 'CPU'
         });
         return;
@@ -117,7 +118,7 @@ export default function LicenseLockModal() {
       if (apiErr.response?.status === 402) {
         setLicenseState({
           status: 'UNLICENSED',
-          message: apiErr.response?.data?.message || 'POS terminal requires activation with an I-Store license key.',
+          message: apiErr.response?.data?.message || 'POS terminal requires activation with an E Store license key.',
           hardware_uuid: 'WEB-POS-TERMINAL-' + (window.navigator?.hardwareConcurrency || 4) + 'CPU'
         });
         return;
@@ -138,7 +139,7 @@ export default function LicenseLockModal() {
       } else {
         setLicenseState({
           status: 'UNLICENSED',
-          message: 'POS terminal requires activation with an I-Store license key.',
+          message: 'POS terminal requires activation with an E Store license key.',
           hardware_uuid: 'WEB-POS-TERMINAL-' + (window.navigator?.hardwareConcurrency || 4) + 'CPU'
         });
       }
@@ -154,7 +155,7 @@ export default function LicenseLockModal() {
     const handleLockEvent = (e) => {
       setLicenseState({
         status: 'UNLICENSED',
-        message: e.detail?.message || 'POS terminal requires activation with an I-Store license key.',
+        message: e.detail?.message || 'POS terminal requires activation with an E Store license key.',
         hardware_uuid: 'WEB-POS-TERMINAL-' + (window.navigator?.hardwareConcurrency || 4) + 'CPU'
       });
     };
@@ -196,7 +197,7 @@ export default function LicenseLockModal() {
             type: 'success',
             message: res.restarting
               ? 'Terminal activated. Restarting E Store with the licensed tenant database…'
-              : 'Terminal activated successfully with Ed25519 cloud signature!'
+              : res.message || 'Terminal activated successfully!'
           });
           if (!res.restarting) setTimeout(() => checkLicense(), 800);
           return;
@@ -247,7 +248,7 @@ export default function LicenseLockModal() {
   };
 
   // If activated without warning, don't show overlay
-  if (licenseState.status === 'ACTIVATED' && !licenseState.is_offline_fallback) {
+  if (licenseState.status === 'ACTIVATED' && !licenseState.is_offline_fallback && !licenseState.temporary_until) {
     return null;
   }
 
@@ -289,13 +290,15 @@ export default function LicenseLockModal() {
   }
 
   // Warning Banner for Offline Grace Period
-  if (licenseState.status === 'ACTIVATED' && licenseState.is_offline_fallback) {
+  if (licenseState.status === 'ACTIVATED') {
     if (offlineBannerDismissed) return null;
     return (
       <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-slate-950 px-4 py-2 text-xs font-semibold flex items-center gap-3 shadow-lg" role="status">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <WifiOff className="w-4 h-4" />
-          <span className="truncate">Offline License Mode: {licenseState.offline_grace_remaining_hours}h remaining before online check required.</span>
+          {licenseState.temporary_until ? <KeyRound className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
+          <span className="truncate">{licenseState.temporary_until
+            ? `Unlocked with the master key until ${formatDateTime(licenseState.temporary_until)}. This terminal still needs its license.`
+            : `Offline License Mode: ${licenseState.offline_grace_remaining_hours}h remaining before online check required.`}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button onClick={checkLicense} className="underline hover:text-white flex items-center gap-1">
@@ -318,13 +321,15 @@ export default function LicenseLockModal() {
   // Derived display values
   const validFormat = hasKeyFormat(licenseKeyInput);
   const previewChars = keyCharacters(licenseKeyInput);
+  const licenseMessage = (licenseState.message || 'Please enter your E Store license activation key to use this POS terminal.')
+    .replace(/\bI[\s-]?Store\b/g, 'E Store');
 
   // Full Screen Lock Overlay if UNLICENSED, SUSPENDED, REVOKED, or EXPIRED
   return (
     <div className="fixed inset-0 z-[9999] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 text-white text-center">
-        <div className="w-16 h-16 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center mx-auto mb-4">
-          <ShieldAlert className="w-8 h-8" />
+        <div className="w-16 h-16 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center mx-auto mb-4">
+          <ShieldCheck className="w-8 h-8" />
         </div>
 
         <h2 className="text-xl font-bold text-slate-100 mb-1">
@@ -332,7 +337,7 @@ export default function LicenseLockModal() {
         </h2>
 
         <p className="text-sm text-slate-400 mb-6">
-          {licenseState.message || 'Please enter your I-Store license activation key to use this POS terminal.'}
+          {licenseMessage}
         </p>
 
         {feedback && (
@@ -347,15 +352,26 @@ export default function LicenseLockModal() {
             <div className="relative">
               <input
                 type="text"
-                placeholder="ISTORE-XXXXXX-XXXX-XXXX-XXXX"
+                placeholder="ESTORE-XXXX-XXXX-XXXX"
                 value={licenseKeyInput}
                 onChange={(e) => setLicenseKeyInput(normalizeKey(e.target.value))}
-                className="w-full bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-2.5 pl-10 pr-24 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                className={`w-full bg-slate-800/80 border rounded-xl px-4 py-2.5 pl-10 pr-24 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-1 ${
+                  validFormat
+                    ? 'border-emerald-500 focus:border-emerald-400 focus:ring-emerald-500'
+                    : 'border-slate-700 focus:border-blue-500 focus:ring-blue-500'
+                }`}
                 required
                 autoComplete="off"
                 spellCheck="false"
+                aria-invalid={licenseKeyInput.trim().length > 0 && !validFormat}
               />
               <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+              {validFormat && (
+                <Check
+                  className={`h-4 w-4 text-emerald-400 absolute top-3 ${isSubmitting ? 'right-3' : 'right-[5.5rem]'}`}
+                  aria-label="Valid license key format"
+                />
+              )}
               {!isSubmitting && (
                 <button
                   type="button"
@@ -369,36 +385,42 @@ export default function LicenseLockModal() {
               )}
             </div>
 
-            {/* 12-character preview squares — only last 3 data segments */}
-            <div className="mt-2 flex gap-1 justify-center" aria-label="Key character preview">
-              {Array.from({ length: 12 }).map((_, i) => {
-                const ch = previewChars[i] || '';
-                const filled = ch !== '';
-                return (
-                  <div
-                    key={i}
-                    className={`w-7 h-7 rounded-md border text-xs font-mono font-semibold flex items-center justify-center transition-colors ${
-                      validFormat && filled
-                        ? 'border-blue-500/60 bg-blue-500/10 text-blue-300'
-                        : filled
-                        ? 'border-slate-600 bg-slate-800 text-slate-300'
-                        : 'border-slate-700/50 bg-slate-800/40 text-slate-600'
-                    }`}
-                  >
-                    {ch || '·'}
+            <div className="mt-2 flex items-center justify-center gap-1.5" aria-label="Key character preview">
+              {Array.from({ length: 3 }).map((_, groupIndex) => (
+                <React.Fragment key={groupIndex}>
+                  {groupIndex > 0 && <span className="text-xs text-slate-600" aria-hidden="true">–</span>}
+                  <div className="flex gap-1">
+                    {Array.from({ length: 4 }).map((__, charIndex) => {
+                      const ch = previewChars[groupIndex * 4 + charIndex] || '';
+                      const filled = ch !== '';
+                      return (
+                        <div
+                          key={charIndex}
+                          className={`w-7 h-7 rounded-md border text-xs font-mono font-semibold flex items-center justify-center transition-colors ${
+                            validFormat && filled
+                              ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300'
+                              : filled
+                              ? 'border-slate-600 bg-slate-800 text-slate-300'
+                              : 'border-slate-700/50 bg-slate-800/40 text-slate-600'
+                          }`}
+                        >
+                          {ch || '·'}
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
+                </React.Fragment>
+              ))}
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 text-center">
-              Paste your key; spacing and letter case are handled automatically.
+              Paste your key; spaces and letter case are normalized.
             </p>
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-medium py-2.5 rounded-xl transition duration-150 flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+            className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:from-blue-700 active:to-indigo-700 text-white font-medium py-2.5 rounded-xl shadow-lg shadow-indigo-950/30 transition duration-150 flex items-center justify-center gap-2 text-sm disabled:opacity-50"
           >
             {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
             {isSubmitting ? 'Activating Terminal...' : 'Activate License'}

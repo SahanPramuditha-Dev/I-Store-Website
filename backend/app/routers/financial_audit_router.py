@@ -3,12 +3,13 @@ import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_admin, require_permission
+from app.core.tenant_guard import get_tenant_context
 from app.database import get_db
 from app.models import (
     ActivityLog,
@@ -42,10 +43,11 @@ from app.schemas import (
 )
 from app.services.accounting_ledger_service import serialize_ledger_entry
 from app.services.domain_audit_service import record_domain_audit
+from app.services.stock_movement_types import expected_stock, summarise
 from app.utils.money import add as money_add
 from app.utils.money import equals as money_equals
 from app.utils.money import to_decimal, to_float
-from app.utils.time import utcnow
+from app.utils.time import business_zone, local_day_start, utcnow
 
 router = APIRouter(prefix="/financial-audit", tags=["financial-audit"])
 
@@ -278,25 +280,27 @@ def _next_code(db: Session, model, prefix: str) -> str:
     return f"{prefix}-{int(utcnow().timestamp())}-{uuid.uuid4().hex[:6].upper()}"
 
 
+def _is_posted_sale(sale: Sale) -> bool:
+    """A real bill: not voided, deleted, a draft or a return."""
+    return not (
+        sale.is_voided
+        or sale.is_return
+        or sale.is_deleted
+        or (sale.invoice_status or "finalized") in {"draft", "voided"}
+    )
+
+
 def _sale_payment_split(sale: Sale) -> tuple[float, float, float, float]:
+    """Cash, card, transfer and what is still owed. The owed part is the invoice's own balance."""
     total = float(sale.total or 0)
     cash = max(0.0, float(sale.cash_amount or 0))
     card = max(0.0, float(sale.card_amount or 0))
     method = str(sale.payment_method or "").lower()
     transfer = 0.0
     if "transfer" in method:
-        transfer = max(0.0, total - cash - card)
-    credit = max(0.0, total - cash - card - transfer)
-    if "credit" in method or "partial" in method or "due" in method or not sale.paid:
-        credit = max(credit, total - cash - card - transfer)
+        transfer = max(0.0, total - cash - card - float(sale.balance_due or 0))
+    credit = max(0.0, float(sale.balance_due or 0)) if _is_posted_sale(sale) else 0.0
     return cash, card, transfer, credit
-
-
-def _repair_payment_split(repair: RepairTicket) -> tuple[float, float, float]:
-    total = max(0.0, float(repair.estimated_cost or 0))
-    advance = max(0.0, float(repair.advance_payment or 0))
-    credit = max(0.0, total - advance)
-    return advance, 0.0, credit
 
 
 def _status_badge(flagged: bool, verified: bool = False, resolved: bool = False) -> str:
@@ -478,7 +482,6 @@ def _sync_system_flags(
     repairs_rows: list[RepairTicket],
     expense_rows: list[Expense],
     inventory_rows: list[InventoryItem],
-    stock_movement_rows: list[StockMovement],
     closing_rows: list[FinancialDailyClosing],
     activity_rows: list[ActivityLog],
     discount_threshold_pct: float,
@@ -644,11 +647,11 @@ def _sync_system_flags(
             )
 
     # Stock discrepancy check from cumulative movements.
-    movement_totals = defaultdict(int)
-    for mv in stock_movement_rows:
-        movement_totals[mv.item_id] += int(mv.quantity or 0)
+    movement_totals = expected_stock(db)
     for item in inventory_rows:
-        expected_from_movement = movement_totals.get(item.id, 0)
+        if item.id not in movement_totals:
+            continue
+        expected_from_movement = movement_totals[item.id]
         actual = int(item.quantity or 0)
         diff = actual - expected_from_movement
         if abs(diff) > 0:
@@ -1175,7 +1178,6 @@ def financial_audit_state(
         repairs_rows=repairs_rows,
         expense_rows=expense_entries,
         inventory_rows=inventory_rows,
-        stock_movement_rows=movement_rows,
         closing_rows=closing_rows,
         activity_rows=activity_rows,
         discount_threshold_pct=discount_threshold_pct,
@@ -1772,25 +1774,20 @@ def financial_audit_state(
     # --------------------------------
     customer_balance = defaultdict(lambda: {"invoices": 0, "billed": 0.0, "paid": 0.0, "balance": 0.0, "last_payment_date": None})
     for sale in sales_rows:
+        if not _is_posted_sale(sale):
+            continue
         key = sale.customer_id or 0
-        cash, card, transfer, credit = _sale_payment_split(sale)
         billed = float(sale.total or 0)
-        paid = cash + card + transfer
+        owed = max(0.0, float(sale.balance_due or 0))
+        paid = max(0.0, billed - owed)
         customer_balance[key]["invoices"] += 1
         customer_balance[key]["billed"] += billed
         customer_balance[key]["paid"] += paid
-        customer_balance[key]["balance"] += max(0.0, billed - paid)
+        customer_balance[key]["balance"] += owed
         if sale.created_at:
             existing = customer_balance[key]["last_payment_date"]
             if not existing or sale.created_at > existing:
                 customer_balance[key]["last_payment_date"] = sale.created_at
-    for repair in repairs_rows:
-        key = repair.customer_id or 0
-        billed = float(repair.estimated_cost or 0)
-        paid = float(repair.advance_payment or 0)
-        customer_balance[key]["billed"] += billed
-        customer_balance[key]["paid"] += paid
-        customer_balance[key]["balance"] += max(0.0, billed - paid)
 
     outstanding_rows = []
     for customer_id, bucket in customer_balance.items():
@@ -1893,16 +1890,16 @@ def financial_audit_state(
     for mv in movement_rows:
         movement_group[mv.item_id].append(mv)
     stock_rows = []
+    expected_by_item = expected_stock(db)
     for item in inventory_rows:
         item_mvs = movement_group.get(item.id, [])
-        purchased = sum(int(m.quantity or 0) for m in item_mvs if str(m.movement_type or "").upper() in {"IN", "PURCHASE", "GRN"})
-        sold = sum(abs(int(m.quantity or 0)) for m in item_mvs if str(m.movement_type or "").upper() == "SALE")
-        used_repairs = sum(abs(int(m.quantity or 0)) for m in item_mvs if str(m.movement_type or "").upper() == "REPAIR_CONSUME")
-        adjustments = sum(int(m.quantity or 0) for m in item_mvs if str(m.movement_type or "").upper() in {"ADJUSTMENT", "VOID_RETURN", "RETURN"})
-        net_period = purchased - sold - used_repairs + adjustments
+        moved = summarise(item_mvs)
+        purchased, sold = moved["purchased"], moved["sold"]
+        used_repairs, adjustments = moved["used_repairs"], moved["adjustments"]
         actual_closing = int(item.quantity or 0)
-        opening_stock = actual_closing - net_period
-        expected_closing = opening_stock + purchased - sold - used_repairs + adjustments
+        # Without a recorded opening stock there is nothing to compare the count with.
+        expected_closing = expected_by_item.get(item.id, actual_closing)
+        opening_stock = expected_closing - purchased + sold + used_repairs - adjustments
         difference = actual_closing - expected_closing
         variance_pct = (difference / expected_closing * 100) if expected_closing else 0
         flagged = abs(difference) > 0
@@ -1920,7 +1917,7 @@ def financial_audit_state(
                 "difference": int(difference),
                 "variance_pct": round(variance_pct, 2),
                 "discrepancy_value": round(abs(difference) * float(item.cost_price or 0), 2),
-                "status_badge": _status_badge(flagged=flagged, verified=not flagged),
+                "status_badge": _status_badge(flagged=flagged, verified=not flagged) if item.id in expected_by_item else "Not checked",
             }
         )
     stock_rows.sort(key=lambda x: abs(x["difference"]), reverse=True)
@@ -2144,6 +2141,7 @@ def resolve_cash_reconciliation(
 @router.post("/daily-closing/generate", dependencies=[Depends(require_permission("financial_audit.approve"))])
 def generate_daily_closing(
     payload: FinancialDailyClosingGenerateIn,
+    request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -2151,35 +2149,39 @@ def generate_daily_closing(
     day_start = datetime(base_date.year, base_date.month, base_date.day)
     day_end = day_start + timedelta(days=1)
 
-    sales_rows = db.query(Sale).filter(and_(Sale.created_at >= day_start, Sale.created_at < day_end)).all()
-    repair_rows = db.query(RepairTicket).filter(and_(RepairTicket.created_at >= day_start, RepairTicket.created_at < day_end)).all()
+    # The day on the report is the shop's day; the times in the database are UTC.
+    zone = business_zone(db, get_tenant_context(request)[0])
+    first = local_day_start(day_start.date(), zone)
+    last = local_day_start(day_end.date(), zone)
+    sales_rows = db.query(Sale).filter(and_(Sale.created_at >= first, Sale.created_at < last)).all()
+    posted_sales = [sale for sale in sales_rows if _is_posted_sale(sale)]
+    repair_rows = db.query(RepairTicket).filter(and_(RepairTicket.created_at >= first, RepairTicket.created_at < last)).all()
     expense_rows = db.query(Expense).filter(and_(Expense.expense_date >= day_start, Expense.expense_date < day_end)).all()
-    return_rows = db.query(ReturnRecord).filter(and_(ReturnRecord.created_at >= day_start, ReturnRecord.created_at < day_end)).all()
+    return_rows = db.query(ReturnRecord).filter(and_(ReturnRecord.created_at >= first, ReturnRecord.created_at < last)).all()
 
     sales_cash = sales_card = sales_transfer = sales_credit = 0.0
-    for sale in sales_rows:
-        cash, card, transfer, credit = _sale_payment_split(sale)
-        sales_cash += cash
-        sales_card += card
-        sales_transfer += transfer
-        sales_credit += credit
-    sales_total = sum(float(s.total or 0) for s in sales_rows if not s.is_voided)
-
     repairs_cash = repairs_card = repairs_credit = 0.0
-    for repair in repair_rows:
-        if str(repair.status or "").lower() not in {"completed", "delivered"}:
-            continue
-        cash, card, credit = _repair_payment_split(repair)
-        repairs_cash += cash
-        repairs_card += card
-        repairs_credit += credit
-    repairs_total = sum(float(r.estimated_cost or 0) for r in repair_rows if str(r.status or "").lower() in {"completed", "delivered"})
+    sales_total = repairs_total = 0.0
+    for sale in posted_sales:
+        cash, card, transfer, credit = _sale_payment_split(sale)
+        sales_transfer += transfer
+        if sale.repair_ticket_id:
+            repairs_cash += cash
+            repairs_card += card
+            repairs_credit += credit
+            repairs_total += float(sale.total or 0)
+        else:
+            sales_cash += cash
+            sales_card += card
+            sales_credit += credit
+            sales_total += float(sale.total or 0)
 
     refunds_issued = sum(float(r.refund_amount or 0) for r in return_rows)
-    discounts_applied = sum(float(s.discount_amount or 0) for s in sales_rows if not s.is_voided)
+    discounts_applied = sum(float(s.discount_amount or 0) for s in posted_sales)
     voids_cancellations = sum(float(s.total or 0) for s in sales_rows if s.is_voided)
     total_revenue = sales_total + repairs_total
-    net_revenue = total_revenue - refunds_issued - discounts_applied - voids_cancellations
+    # Invoice totals already have the discount taken off, and voided invoices are not in them.
+    net_revenue = total_revenue - refunds_issued
     expenses_today = sum(float(exp.amount or 0) for exp in expense_rows if str(exp.status or "").lower() in {"approved", "paid"})
     net_income_today = net_revenue - expenses_today
 
@@ -2241,11 +2243,11 @@ def generate_daily_closing(
     report.counted_cash = round(counted_cash, 2)
     report.variance = variance
     report.cash_status = cash_status
-    report.total_invoices = len(sales_rows)
+    report.total_invoices = len(posted_sales)
     report.total_repairs_completed = len([r for r in repair_rows if str(r.status or "").lower() in {"completed", "delivered"}])
     report.voids_count = len([s for s in sales_rows if s.is_voided])
     report.refunds_count = len(return_rows)
-    report.partial_payments = len([s for s in sales_rows if _sale_payment_split(s)[3] > 0])
+    report.partial_payments = len([s for s in posted_sales if _sale_payment_split(s)[3] > 0])
     report.has_unresolved_flags = has_unresolved_flags
     report.notes = payload.notes
     db.commit()

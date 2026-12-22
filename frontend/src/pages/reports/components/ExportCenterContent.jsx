@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState, isValidElement } from "react";
+import { useEffect, useMemo, useRef, useState, isValidElement } from "react";
+import { groupDays, marginOf, monthOf } from "../../../lib/profit";
 import {
-  CalendarClock,
-  Eye,
   FileSpreadsheet,
   FileText,
   Mail,
@@ -10,7 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { createWorkbookBlob } from "../../../lib/workbook";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { Badge, Button, SectionCard, Table, Select } from "../../../components/UI";
 import api from "../../../lib/api";
 import {
   downloadCsv,
@@ -107,7 +106,7 @@ function sanitizeFilename(text) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -119,7 +118,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -143,7 +142,7 @@ export default function ExportCenterContent({
   salesRows,
   repairRows,
   inventoryRows,
-  purchaseRows,
+  profitDays,
   movementRows,
   auditActivityRows,
   dateFrom,
@@ -151,6 +150,9 @@ export default function ExportCenterContent({
   onPrepared,
 }) {
   const [selectedReportKey, setSelectedReportKey] = useState("daily-summary");
+  const exportInProgress = useRef(false);
+  const [exportStatus, setExportStatus] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
   const [selectedFormat, setSelectedFormat] = useState("PDF");
   const [previewMode, setPreviewMode] = useState(true);
   const [draggingField, setDraggingField] = useState(null);
@@ -216,26 +218,28 @@ export default function ExportCenterContent({
     const postedSales = cleanSales.filter((sale) => !sale.is_return);
     const cleanRepairs = (repairRows || []).filter((repair) => !String(repair.status || "").toLowerCase().includes("cancel"));
 
-    const dailyMap = {};
-    postedSales.forEach((sale) => {
-      const key = toDayKey(sale.created_at);
+    const days = Object.fromEntries((profitDays || []).map((day) => [day.date, day]));
+    const counts = {};
+    const count = (value, name) => {
+      const key = toDayKey(value);
       if (!key) return;
-      if (!dailyMap[key]) dailyMap[key] = { day: key, salesRevenue: 0, repairRevenue: 0, salesCount: 0, repairCount: 0 };
-      dailyMap[key].salesRevenue += Number(sale.total || 0);
-      dailyMap[key].salesCount += 1;
-    });
-    cleanRepairs.forEach((repair) => {
-      const key = toDayKey(repair.delivered_at || repair.created_at);
-      if (!key) return;
-      if (!dailyMap[key]) dailyMap[key] = { day: key, salesRevenue: 0, repairRevenue: 0, salesCount: 0, repairCount: 0 };
-      dailyMap[key].repairRevenue += Number(repair.invoice_amount ?? repair.estimated_cost ?? 0);
-      dailyMap[key].repairCount += 1;
-    });
-    const dailySummaryRows = Object.values(dailyMap)
-      .sort((a, b) => a.day.localeCompare(b.day))
-      .map((row) => ({
-        ...row,
-        totalRevenue: row.salesRevenue + row.repairRevenue,
+      counts[key] = counts[key] || { salesCount: 0, repairCount: 0 };
+      counts[key][name] += 1;
+    };
+    postedSales.forEach((sale) => count(sale.created_at, "salesCount"));
+    cleanRepairs.forEach((repair) => count(repair.delivered_at || repair.created_at, "repairCount"));
+    const dailySummaryRows = Object.keys({ ...counts, ...days })
+      .filter((day) => day >= (dateFrom || "") && day <= (dateTo || "9999"))
+      .sort()
+      .map((day) => ({
+        day,
+        salesCount: 0,
+        repairCount: 0,
+        ...counts[day],
+        salesRevenue: days[day]?.product_income || 0,
+        repairRevenue: days[day]?.repair_income || 0,
+        refunds: days[day]?.refunds || 0,
+        totalRevenue: days[day]?.income || 0,
       }));
 
     const weeklyMap = {};
@@ -251,32 +255,17 @@ export default function ExportCenterContent({
     });
     const weeklySalesRows = Object.values(weeklyMap).sort((a, b) => a.weekStart.localeCompare(b.weekStart));
 
-    const monthlyMap = {};
-    postedSales.forEach((sale) => {
-      const month = toMonthKey(sale.created_at);
-      if (!month) return;
-      if (!monthlyMap[month]) monthlyMap[month] = { month, revenue: 0, expenses: 0, tax: 0 };
-      monthlyMap[month].revenue += Number(sale.total || 0);
-      monthlyMap[month].tax += Number(sale.tax_amount || 0);
-    });
-    cleanRepairs.forEach((repair) => {
-      const month = toMonthKey(repair.delivered_at || repair.created_at);
-      if (!month) return;
-      if (!monthlyMap[month]) monthlyMap[month] = { month, revenue: 0, expenses: 0, tax: 0 };
-      monthlyMap[month].revenue += Number(repair.invoice_amount ?? repair.estimated_cost ?? 0);
-    });
-    (purchaseRows || []).forEach((purchase) => {
-      const month = toMonthKey(purchase.created_at);
-      if (!month) return;
-      if (!monthlyMap[month]) monthlyMap[month] = { month, revenue: 0, expenses: 0, tax: 0 };
-      monthlyMap[month].expenses += Number(purchase.total_cost || 0);
-    });
-    const monthlyPlRows = Object.values(monthlyMap)
-      .sort((a, b) => a.month.localeCompare(b.month))
-      .map((row) => ({
-        ...row,
-        netProfit: row.revenue - row.expenses,
-        marginPct: row.revenue > 0 ? ((row.revenue - row.expenses) / row.revenue) * 100 : 0,
+    const inRange = (profitDays || []).filter((day) => day.date >= (dateFrom || "") && day.date <= (dateTo || "9999"));
+    const monthlyPlRows = Object.entries(groupDays(inRange, monthOf))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, row]) => ({
+        month,
+        revenue: row.income,
+        cost: row.cost,
+        expenses: row.expenses,
+        tax: row.tax,
+        netProfit: row.profit,
+        marginPct: marginOf(row),
       }));
 
     const taxRows = cleanSales
@@ -411,6 +400,7 @@ export default function ExportCenterContent({
           { label: "Date", value: "day" },
           { label: "Sales Revenue", value: (row) => Number(row.salesRevenue || 0) },
           { label: "Repair Revenue", value: (row) => Number(row.repairRevenue || 0) },
+          { label: "Refunds", value: (row) => Number(row.refunds || 0) },
           { label: "Total Revenue", value: (row) => Number(row.totalRevenue || 0) },
           { label: "Sales Count", value: (row) => Number(row.salesCount || 0) },
           { label: "Repair Count", value: (row) => Number(row.repairCount || 0) },
@@ -434,6 +424,7 @@ export default function ExportCenterContent({
         columns: [
           { label: "Month", value: "month" },
           { label: "Revenue", value: (row) => Number(row.revenue || 0) },
+          { label: "Cost Of Goods", value: (row) => Number(row.cost || 0) },
           { label: "Expenses", value: (row) => Number(row.expenses || 0) },
           { label: "Tax", value: (row) => Number(row.tax || 0) },
           { label: "Net Profit", value: (row) => Number(row.netProfit || 0) },
@@ -544,7 +535,7 @@ export default function ExportCenterContent({
         rows: stockMovementRows,
       },
     };
-  }, [auditActivityRows, inventoryRows, movementRows, purchaseRows, repairRows, salesRows]);
+  }, [auditActivityRows, dateFrom, dateTo, inventoryRows, movementRows, profitDays, repairRows, salesRows]);
 
   const activeReportData = reportDataByKey[selectedReportKey] || { title: "Report", columns: [], rows: [] };
 
@@ -645,6 +636,22 @@ export default function ExportCenterContent({
     }
   };
 
+  const runExport = async (task) => {
+    if (exportInProgress.current) return;
+    exportInProgress.current = true;
+    setExportBusy(true);
+    setExportStatus("Generating export…");
+    try {
+      await task();
+      setExportStatus("Export ready");
+    } catch (error) {
+      setExportStatus(error?.userMessage || error?.message || "Export failed. Try again.");
+    } finally {
+      exportInProgress.current = false;
+      setExportBusy(false);
+    }
+  };
+
   const doSingleExport = async (reportKey, formatOverride = null, forceColumns = null) => {
     const report = reportDataByKey[reportKey];
     if (!report) return;
@@ -691,7 +698,8 @@ export default function ExportCenterContent({
 
     const format = selectedFormat.toUpperCase();
     const files = [];
-    for (const key of keys) {
+    for (const [index, key] of keys.entries()) {
+      setExportStatus(`Preparing report ${index + 1} of ${keys.length}…`);
       const report = reportDataByKey[key];
       if (!report) continue;
       const fileBase = `${sanitizeFilename(report.title)}_${dateFrom}_${dateTo}`;
@@ -733,6 +741,7 @@ export default function ExportCenterContent({
       }
     }
 
+    setExportStatus("Compressing reports…");
     const zipSize = await downloadZipBundle(`bulk_reports_${dateFrom}_${dateTo}.zip`, files);
     await appendHistory({
       report_name: `Bulk Export (${keys.length} reports)`,
@@ -784,12 +793,12 @@ export default function ExportCenterContent({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-      <div className="xl:col-span-3 space-y-3">
+      <div className="xl:col-span-4 2xl:col-span-3 space-y-3">
         <SectionCard title="Report Types">
           <div className="space-y-3">
             {reportCatalog.map((group) => (
               <div key={group.group}>
-                <p className="text-[11px] font-bold text-slate-300 mb-1">{group.group}</p>
+                <p className="text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">{group.group}</p>
                 <div className="space-y-1">
                   {group.items.map((item) => {
                     const selected = selectedReportKey === item.key;
@@ -798,8 +807,8 @@ export default function ExportCenterContent({
                         key={item.key}
                         className={`w-full text-left rounded-lg border px-2.5 py-2 text-xs ${
                           selected
-                            ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100"
-                            : "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
+                            ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-800 dark:text-indigo-100"
+                            : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-token-text-secondary dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/10"
                         }`}
                         onClick={() => setSelectedReportKey(item.key)}
                       >
@@ -819,16 +828,16 @@ export default function ExportCenterContent({
         <SectionCard title="Quick Templates">
           <div className="space-y-2">
             {activeTemplates.map((template) => (
-              <div key={template.key} className="rounded-lg border border-white/10 bg-white/5 p-2">
-                <p className="text-xs text-slate-100">{template.label}</p>
+              <div key={template.key} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2">
+                <p className="text-xs text-slate-700 dark:text-slate-100">{template.label}</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {template.quickFormats.map((fmt) => (
                     <Button
                       key={`${template.key}-${fmt}`}
                       size="sm"
                       variant="secondary"
-                      onClick={() => doSingleExport(template.key, fmt)}
-                      disabled={!canExportReport(template.key)}
+                      onClick={() => runExport(() => doSingleExport(template.key, fmt))}
+                      disabled={exportBusy || !canExportReport(template.key)}
                     >
                       {fmt}
                     </Button>
@@ -840,7 +849,7 @@ export default function ExportCenterContent({
         </SectionCard>
       </div>
 
-      <div className="xl:col-span-5 space-y-3">
+      <div className="xl:col-span-8 2xl:col-span-5 space-y-3">
         <SectionCard title="Export Configuration">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <Select
@@ -855,11 +864,12 @@ export default function ExportCenterContent({
             </Select>
             <div className="flex items-center gap-2">
               <Button
-                onClick={() => doSingleExport(selectedReportKey)}
-                disabled={!canExportReport(selectedReportKey)}
+                onClick={() => runExport(() => doSingleExport(selectedReportKey))}
+                disabled={exportBusy || !canExportReport(selectedReportKey)}
               >
                 Generate Export
               </Button>
+              <span role="status" className="text-xs text-slate-500 dark:text-slate-400">{exportStatus}</span>
               <Button
                 variant="secondary"
                 onClick={() => setPreviewMode((value) => !value)}
@@ -869,18 +879,18 @@ export default function ExportCenterContent({
             </div>
           </div>
 
-          <div className="mt-2 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs text-slate-300">
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2">
-              <p className="text-slate-400">Report</p>
-              <p className="font-bold text-slate-100">{activeReportData.title}</p>
+          <div className="mt-2 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs text-slate-700 dark:text-slate-300">
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2">
+              <p className="text-slate-500 dark:text-slate-400">Report</p>
+              <p className="font-bold text-slate-700 dark:text-slate-100">{activeReportData.title}</p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2">
-              <p className="text-slate-400">Rows</p>
-              <p className="font-bold text-slate-100">{(activeReportData.rows || []).length.toLocaleString()}</p>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2">
+              <p className="text-slate-500 dark:text-slate-400">Rows</p>
+              <p className="font-bold text-slate-700 dark:text-slate-100">{(activeReportData.rows || []).length.toLocaleString()}</p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2">
-              <p className="text-slate-400">Fields Selected</p>
-              <p className="font-bold text-slate-100">{selectedColumns.length.toLocaleString()}</p>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2">
+              <p className="text-slate-500 dark:text-slate-400">Fields Selected</p>
+              <p className="font-bold text-slate-700 dark:text-slate-100">{selectedColumns.length.toLocaleString()}</p>
             </div>
           </div>
         </SectionCard>
@@ -888,7 +898,7 @@ export default function ExportCenterContent({
         <SectionCard title="Custom Report Builder" subtitle="Drag fields between lists to include/exclude in ad-hoc exports.">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <div
-              className="rounded-lg border border-white/10 bg-white/5 p-2 min-h-36"
+              className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 min-h-36"
               onDragOver={(event) => event.preventDefault()}
               onDrop={() => {
                 if (!draggingField || draggingField.from !== "selected") return;
@@ -896,14 +906,14 @@ export default function ExportCenterContent({
                 setDraggingField(null);
               }}
             >
-              <p className="text-[11px] font-bold text-slate-300 mb-2">Available Fields</p>
+              <p className="text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-2">Available Fields</p>
               <div className="flex flex-wrap gap-1">
                 {availableFields.map((field) => (
                   <button
                     key={field.id}
                     draggable
                     onDragStart={() => setDraggingField({ id: field.id, from: "available" })}
-                    className="rounded-md border border-white/15 bg-slate-800 px-2 py-1 text-[11px] text-slate-200"
+                    className="rounded-md border border-token-border-subtle dark:border-white/15 bg-surface-ground dark:bg-slate-800 px-2 py-1 text-[11px] text-token-text-secondary dark:text-slate-200"
                   >
                     {field.label}
                   </button>
@@ -923,7 +933,7 @@ export default function ExportCenterContent({
                 setDraggingField(null);
               }}
             >
-              <p className="text-[11px] font-bold text-indigo-100 mb-2">Selected Fields</p>
+              <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-100 mb-2">Selected Fields</p>
               <div className="flex flex-wrap gap-1">
                 {selectedColumns.map((column) => {
                   const field = fieldDefs.find((item) => item.column === column);
@@ -933,22 +943,22 @@ export default function ExportCenterContent({
                       key={field.id}
                       draggable
                       onDragStart={() => setDraggingField({ id: field.id, from: "selected" })}
-                      className="rounded-md border border-indigo-300/40 bg-indigo-500/20 px-2 py-1 text-[11px] text-indigo-50"
+                      className="rounded-md border border-indigo-300/40 bg-indigo-500/20 px-2 py-1 text-[11px] text-indigo-700 dark:text-indigo-50"
                     >
                       {field.label}
                     </button>
                   );
                 })}
                 {selectedColumns.length === 0 && (
-                  <p className="text-[11px] text-slate-400">Drag at least one field here.</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Drag at least one field here.</p>
                 )}
               </div>
             </div>
           </div>
         </SectionCard>
 
-        <SectionCard title="Scheduled Reports">
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
+        <SectionCard title="Scheduled Reports" subtitle={`${schedules.length.toLocaleString()} configured`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             <Select
               value={scheduleForm.reportKey}
               onChange={(event) => setScheduleForm((prev) => ({ ...prev, reportKey: event.target.value }))}
@@ -1027,7 +1037,7 @@ export default function ExportCenterContent({
                   label: "Enabled",
                   value: (row) => (
                     <button
-                      className={`rounded-md px-2 py-1 text-[11px] ${row.enabled ? "bg-emerald-500/20 text-emerald-200" : "bg-slate-600/30 text-slate-300"}`}
+                      className={`rounded-md px-2 py-1 text-[11px] ${row.enabled ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200" : "bg-slate-600/30 text-slate-700 dark:text-slate-300"}`}
                       onClick={async () => {
                         const next = schedules.map((item) =>
                           item.id === row.id ? { ...item, enabled: !item.enabled } : item,
@@ -1043,7 +1053,7 @@ export default function ExportCenterContent({
                   label: "Action",
                   value: (row) => (
                     <button
-                      className="rounded-md bg-red-500/20 px-2 py-1 text-[11px] text-red-200"
+                      className="rounded-md bg-red-500/20 px-2 py-1 text-[11px] text-red-800 dark:text-red-200"
                       onClick={async () => {
                         const next = schedules.filter((item) => item.id !== row.id);
                         await persistSchedules(next);
@@ -1063,7 +1073,7 @@ export default function ExportCenterContent({
         <SectionCard title="Bulk Export">
           <div className="flex flex-wrap gap-2">
             {allCatalogItems.map((item) => (
-              <label key={`bulk-${item.key}`} className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-200">
+              <label key={`bulk-${item.key}`} className="inline-flex items-center gap-1 rounded-md border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-2 py-1 text-[11px] text-token-text-secondary dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={bulkSelectedKeys.includes(item.key)}
@@ -1078,10 +1088,11 @@ export default function ExportCenterContent({
             ))}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button onClick={doBulkExport} disabled={bulkSelectedKeys.length === 0}>
+            <Button onClick={() => runExport(doBulkExport)} disabled={exportBusy || bulkSelectedKeys.length === 0}>
               Download ZIP ({bulkSelectedKeys.length})
             </Button>
-            <p className="text-xs text-slate-400">ZIP uses the currently selected format.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">ZIP uses the currently selected format.</p>
+            {exportBusy && <span className="text-xs text-slate-500 dark:text-slate-400">{exportStatus}</span>}
           </div>
         </SectionCard>
 
@@ -1126,7 +1137,7 @@ export default function ExportCenterContent({
               className="field !py-2 !px-3 !text-xs md:col-span-2"
               placeholder="Watermark text"
             />
-            <label className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200">
+            <label className="inline-flex items-center gap-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-3 py-2 text-xs text-token-text-secondary dark:text-slate-200">
               <input
                 type="checkbox"
                 checked={Boolean(options.confidential_stamp)}
@@ -1152,12 +1163,12 @@ export default function ExportCenterContent({
           </div>
 
           {isAdmin && (
-            <div className="mt-3 rounded-lg border border-white/10 bg-white/5 p-2">
-              <p className="text-xs font-bold text-slate-200 mb-2">Export Permissions (role-level)</p>
+            <div className="mt-3 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2">
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">Export Permissions (role-level)</p>
               {Object.entries(permissions || {}).map(([role, rule]) => (
                 <div key={role} className="grid grid-cols-1 md:grid-cols-5 gap-2 mb-2">
-                  <p className="text-xs text-slate-300 md:col-span-1 self-center">{role}</p>
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-200 md:col-span-1">
+                  <p className="text-xs text-slate-700 dark:text-slate-300 md:col-span-1 self-center">{role}</p>
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 md:col-span-1">
                     <input
                       type="checkbox"
                       checked={Boolean(rule?.can_export)}
@@ -1207,16 +1218,16 @@ export default function ExportCenterContent({
         </SectionCard>
       </div>
 
-      <div className="xl:col-span-4 space-y-3">
+      <div className="xl:col-span-12 2xl:col-span-4 space-y-3">
         <SectionCard title="Preview Pane">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <p className="text-xs text-slate-300">{activeReportData.title}</p>
+            <p className="text-xs text-slate-700 dark:text-slate-300">{activeReportData.title}</p>
             <Badge tone={previewMode ? "green" : "amber"}>{previewMode ? "Preview On" : "Preview Off"}</Badge>
           </div>
           {previewMode ? (
             <MiniTable columns={selectedColumns} rows={previewRows} emptyLabel="No preview rows." />
           ) : (
-            <p className="text-xs text-slate-400">Preview mode is currently disabled.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Preview mode is currently disabled.</p>
           )}
         </SectionCard>
 
@@ -1234,7 +1245,7 @@ export default function ExportCenterContent({
           </div>
         </SectionCard>
 
-        <SectionCard title="Recent Exports History">
+        <SectionCard title="Export History" subtitle={`${historyRows.length.toLocaleString()} entries`}>
           <MiniTable
             columns={[
               { label: "Report Name", value: "report_name" },
@@ -1250,7 +1261,7 @@ export default function ExportCenterContent({
                     variant="ghost"
                     onClick={() => {
                       if (!row.report_key || !reportDataByKey[row.report_key]) return;
-                      doSingleExport(row.report_key, row.format);
+                      runExport(() => doSingleExport(row.report_key, row.format));
                     }}
                     disabled={!row.report_key || !reportDataByKey[row.report_key]}
                   >
@@ -1280,21 +1291,14 @@ export default function ExportCenterContent({
           />
         </SectionCard>
 
-        <div className="grid grid-cols-1 gap-3">
-          <KpiCard title="Scheduled Reports" value={schedules.length.toLocaleString()} icon={<CalendarClock size={18} />} />
-          <KpiCard title="History Entries" value={historyRows.length.toLocaleString()} icon={<FileText size={18} />} tone="indigo" />
-          <KpiCard title="Bulk Items Selected" value={bulkSelectedKeys.length.toLocaleString()} icon={<PackageOpen size={18} />} tone="amber" />
-          <KpiCard title="Preview Fields" value={selectedColumns.length.toLocaleString()} icon={<Eye size={18} />} tone="green" />
-        </div>
-
         <SectionCard title="Legend">
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2 flex items-center gap-2"><FileText size={14} /> PDF branded exports</div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2 flex items-center gap-2"><FileSpreadsheet size={14} /> XLSX with formatting</div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2 flex items-center gap-2"><Printer size={14} /> Browser print view</div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2 flex items-center gap-2"><PackageOpen size={14} /> ZIP bulk bundles</div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2 flex items-center gap-2"><Mail size={14} /> Export prepared</div>
-            <div className="rounded-lg border border-white/10 bg-white/5 p-2 flex items-center gap-2"><ShieldCheck size={14} /> Role permissions</div>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 flex items-center gap-2"><FileText size={14} /> PDF branded exports</div>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 flex items-center gap-2"><FileSpreadsheet size={14} /> XLSX with formatting</div>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 flex items-center gap-2"><Printer size={14} /> Browser print view</div>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 flex items-center gap-2"><PackageOpen size={14} /> ZIP bulk bundles</div>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 flex items-center gap-2"><Mail size={14} /> Export prepared</div>
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-2 flex items-center gap-2"><ShieldCheck size={14} /> Role permissions</div>
           </div>
         </SectionCard>
       </div>

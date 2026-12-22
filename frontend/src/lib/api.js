@@ -9,7 +9,7 @@ const isLocalhost = typeof window !== 'undefined' && (
   || window.location.hostname === 'localhost'
   || window.location.hostname === '127.0.0.1'
 );
-export const API_BASE_URL = import.meta.env.VITE_API_URL || (isLocalhost ? 'http://127.0.0.1:8000' : 'https://i-store-website-by6z.vercel.app');
+export const API_BASE_URL = globalThis.window?.istore?.backendUrl || import.meta.env.VITE_API_URL || (isLocalhost ? 'http://127.0.0.1:8000' : 'https://i-store-website-by6z.vercel.app');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -68,6 +68,7 @@ api.interceptors.response.use(
     return response;
   },
   async (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error);
     const config = error?.config || {};
     if (isRetryableGet(error) && Number(config.__retryCount || 0) < MAX_GET_RETRIES) {
       config.__retryCount = Number(config.__retryCount || 0) + 1;
@@ -96,6 +97,12 @@ api.interceptors.response.use(
     }
     const code = error?.response?.data?.error_code;
     error.userMessage = toUserMessage(error);
+    // The server sends its reason as "message". Many screens look for "detail", so give it both names.
+    // A crash or a failed form check has no reason worth showing, so those keep the screen's own words.
+    const body = error?.response?.data;
+    if (body && typeof body.message === 'string' && body.detail === undefined && error.response.status < 500 && code !== 'VALIDATION_FAILED') {
+      body.detail = body.message;
+    }
     if (typeof code === 'string' && code.trim()) {
       error.errorCode = code;
     }

@@ -31,13 +31,15 @@ import {
   Loader2,
 } from "lucide-react";
 import api from "../../../lib/api";
+import { toLocalIsoDate } from "../../../lib/dateParser";
+import { groupDays, marginOf, monthOf, sumDays } from "../../../lib/profit";
 import AppModal from "../../../components/layout/AppModal";
 import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short" });
 const MONTH_YEAR_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const EXPENSE_COLORS = ["#38bdf8", "#f59e0b", "#6366f1", "#22c55e"];
+const EXPENSE_COLORS = ["var(--chart-1)", "var(--chart-4)", "var(--chart-2)", "var(--chart-3)"];
 
 function money(value) {
   return `LKR ${Math.round(Number(value || 0)).toLocaleString(MONEY_LOCALE)}`;
@@ -146,31 +148,9 @@ function allocationRatios(productRevenue, repairRevenue) {
   };
 }
 
-function pickCategoryView(metrics, categoryFilter) {
-  if (categoryFilter === "sales") {
-    return {
-      revenue: metrics.productRevenue,
-      cogs: metrics.productCogs,
-      expenses: metrics.expensesAllocatedSales,
-    };
-  }
-  if (categoryFilter === "repairs") {
-    return {
-      revenue: metrics.repairRevenue,
-      cogs: metrics.repairCogs,
-      expenses: metrics.expensesAllocatedRepairs,
-    };
-  }
-  return {
-    revenue: metrics.totalRevenue,
-    cogs: metrics.totalCogs,
-    expenses: metrics.totalExpenses,
-  };
-}
-
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -182,7 +162,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -204,8 +184,8 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
 
 export default function ProfitLossReportsContent({
   salesRows,
-  repairRows,
-  expenseRows,
+  profitDays,
+  countedExpenses,
   dateFrom,
   dateTo,
   onPrepared,
@@ -271,46 +251,28 @@ export default function ProfitLossReportsContent({
     );
   }, [activeRange.endExclusive, activeRange.start, salesRows]);
 
-  const filteredRepairs = useMemo(() => {
-    return repairRows.filter((repair) => {
-      if (String(repair.status || "").toLowerCase().includes("cancel")) return false;
-      const revenueDate = repair.delivered_at || repair.created_at;
-      return withinRange(revenueDate, activeRange.start, activeRange.endExclusive);
-    });
-  }, [activeRange.endExclusive, activeRange.start, repairRows]);
-
-  const filteredExpenses = useMemo(() => {
-    return expenseRows.filter((expense) =>
-      withinRange(expense.expense_date || expense.created_at, activeRange.start, activeRange.endExclusive),
-    );
-  }, [activeRange.endExclusive, activeRange.start, expenseRows]);
-
   const analytics = useMemo(() => {
-    const productRevenue = filteredSales.reduce((acc, row) => acc + Number(row.total || 0), 0);
-    const productCogs = filteredSales.reduce(
-      (acc, row) =>
-        acc +
-        (row.lines || []).reduce((sum, line) => sum + Number(line.line_cost || 0), 0),
-      0,
-    );
-    const repairRevenue = filteredRepairs.reduce((acc, row) => acc + Number(row.invoice_amount ?? row.estimated_cost ?? 0), 0);
-    const repairCogs = filteredRepairs.reduce((acc, row) => acc + Number(row.parts_cost_total || 0), 0);
+    const firstDay = activeRange.start ? toLocalIsoDate(activeRange.start) : "";
+    const lastDay = activeRange.endExclusive
+      ? toLocalIsoDate(new Date(activeRange.endExclusive.getTime() - 1))
+      : "9999";
+    const totals = sumDays(profitDays, firstDay, lastDay);
+    const productRevenue = totals.product_income;
+    const repairRevenue = totals.repair_income;
+    // A returned product gives its cost back when it goes on sale again.
+    const productCogs = totals.product_cost - totals.cost_returned;
+    const repairCogs = totals.repair_cost;
 
-    const expenseBreakdown = filteredExpenses.reduce(
+    const expenseBreakdown = countedExpenses.filter((row) => row.date >= firstDay && row.date <= lastDay).reduce(
       (acc, row) => {
         const category = classifyExpenseCategory(row);
-        const amount = Number(row.amount || row.total_cost || 0);
-        acc[category] += amount;
+        acc[category] += Number(row.amount || 0);
         return acc;
       },
       { Rent: 0, Salaries: 0, Utilities: 0, Miscellaneous: 0 },
     );
 
-    const totalRevenue = productRevenue + repairRevenue;
-    const totalCogs = productCogs + repairCogs;
-    const grossProfit = totalRevenue - totalCogs;
-    const totalExpenses = Object.values(expenseBreakdown).reduce((acc, value) => acc + value, 0);
-    const netProfit = grossProfit - totalExpenses;
+    const { income: totalRevenue, cost: totalCogs, gross_profit: grossProfit, expenses: totalExpenses, profit: netProfit } = totals;
     const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
     const { salesShare, repairShare } = allocationRatios(productRevenue, repairRevenue);
@@ -321,121 +283,30 @@ export default function ProfitLossReportsContent({
       ? totalExpenses / (grossProfit / totalRevenue)
       : 0;
 
-    const monthDates = monthSpanFromRange(activeRange.start, endOfDay(referenceDate));
-    const monthMap = Object.fromEntries(
-      monthDates.map((date) => {
-        const key = toMonthKey(date);
-        return [
-          key,
-          {
-            monthKey: key,
-            monthLabel: MONTH_YEAR_LABEL.format(date),
-            productRevenue: 0,
-            repairRevenue: 0,
-            productCogs: 0,
-            repairCogs: 0,
-            expenses: 0,
-          },
-        ];
-      }),
-    );
-
-    filteredSales.forEach((sale) => {
-      const key = toMonthKey(sale.created_at);
-      if (!monthMap[key]) return;
-      monthMap[key].productRevenue += Number(sale.total || 0);
-      monthMap[key].productCogs += (sale.lines || []).reduce(
-        (sum, line) => sum + Number(line.line_cost || 0),
-        0,
-      );
-    });
-
-    filteredRepairs.forEach((repair) => {
-      const key = toMonthKey(repair.delivered_at || repair.created_at);
-      if (!monthMap[key]) return;
-      monthMap[key].repairRevenue += Number(repair.invoice_amount ?? repair.estimated_cost ?? 0);
-      monthMap[key].repairCogs += Number(repair.parts_cost_total || 0);
-    });
-
-    filteredExpenses.forEach((expense) => {
-      const key = toMonthKey(expense.expense_date || expense.created_at);
-      if (!monthMap[key]) return;
-      monthMap[key].expenses += Number(expense.amount || expense.total_cost || 0);
-    });
-
-    const monthlyRows = Object.values(monthMap)
-      .map((row) => {
-        const monthlyRevenue = row.productRevenue + row.repairRevenue;
-        const monthlyCogs = row.productCogs + row.repairCogs;
-        const monthlyGross = monthlyRevenue - monthlyCogs;
-        const monthlyNet = monthlyGross - row.expenses;
-        return {
-          ...row,
-          totalRevenue: monthlyRevenue,
-          totalCogs: monthlyCogs,
-          grossProfit: monthlyGross,
-          netProfit: monthlyNet,
-          marginPct: monthlyRevenue > 0 ? (monthlyNet / monthlyRevenue) * 100 : 0,
-        };
-      })
-      .sort((a, b) => a.monthKey.localeCompare(b.monthKey));
-
-    const rollingMonths = monthSpanRolling(referenceDate, 12);
-    const rollingRows = rollingMonths.map((date) => {
-      const key = toMonthKey(date);
-      const base = monthlyRows.find((row) => row.monthKey === key) || {
-        totalRevenue: 0,
-        totalCogs: 0,
-        grossProfit: 0,
-        expenses: 0,
-        netProfit: 0,
-        marginPct: 0,
-      };
+    const monthRow = (key) => {
+      const row = months[key] || sumDays([]);
       return {
         monthKey: key,
-        monthLabel: MONTH_LABEL.format(date),
-        ...base,
+        monthLabel: MONTH_YEAR_LABEL.format(new Date(`${key}-01T00:00:00`)),
+        totalRevenue: row.income,
+        totalCogs: row.cost,
+        grossProfit: row.gross_profit,
+        expenses: row.expenses,
+        netProfit: row.profit,
+        marginPct: marginOf(row),
       };
-    });
+    };
+    const months = groupDays(profitDays, monthOf);
+    const monthlyRows = monthSpanFromRange(activeRange.start, endOfDay(referenceDate)).map((date) => monthRow(toMonthKey(date)));
 
-    const previousYearMap = {};
-    if (previousYearCompare) {
-      const previousRangeStart = new Date(activeRange.start || referenceDate);
-      const previousRangeEnd = new Date(activeRange.endExclusive || referenceDate);
-      previousRangeStart.setFullYear(previousRangeStart.getFullYear() - 1);
-      previousRangeEnd.setFullYear(previousRangeEnd.getFullYear() - 1);
-
-      salesRows
-        .filter(
-          (sale) =>
-            !sale.is_voided &&
-            !sale.is_return &&
-            withinRange(sale.created_at, previousRangeStart, previousRangeEnd),
-        )
-        .forEach((sale) => {
-          const key = shiftYear(toMonthKey(sale.created_at), 1);
-          if (!previousYearMap[key]) previousYearMap[key] = { revenue: 0 };
-          previousYearMap[key].revenue += Number(sale.total || 0);
-        });
-
-      repairRows
-        .filter((repair) => {
-          if (String(repair.status || "").toLowerCase().includes("cancel")) return false;
-          const revenueDate = repair.delivered_at || repair.created_at;
-          return withinRange(revenueDate, previousRangeStart, previousRangeEnd);
-        })
-        .forEach((repair) => {
-          const key = shiftYear(toMonthKey(repair.delivered_at || repair.created_at), 1);
-          if (!previousYearMap[key]) previousYearMap[key] = { revenue: 0 };
-          previousYearMap[key].revenue += Number(repair.invoice_amount ?? repair.estimated_cost ?? 0);
-        });
-    }
+    const rollingMonths = monthSpanRolling(referenceDate, 12);
+    const rollingRows = rollingMonths.map((date) => monthRow(toMonthKey(date)));
 
     const revenueExpenseRows = rollingRows.map((row) => ({
       month: row.monthLabel,
       revenue: row.totalRevenue || 0,
       expenses: row.expenses || 0,
-      prevRevenue: previousYearMap[row.monthKey]?.revenue || 0,
+      prevRevenue: previousYearCompare ? months[shiftYear(row.monthKey, -1)]?.income || 0 : 0,
     }));
 
     const grossNetRows = rollingRows.map((row) => ({
@@ -470,38 +341,20 @@ export default function ProfitLossReportsContent({
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 25);
 
-    const ytdStart = startOfYear(referenceDate);
-    const ytdEnd = new Date(referenceDate);
-    ytdEnd.setDate(ytdEnd.getDate() + 1);
-    const ytdSales = salesRows.filter(
-      (sale) => !sale.is_voided && !sale.is_return && withinRange(sale.created_at, ytdStart, ytdEnd),
-    );
-    const ytdRepairs = repairRows.filter((repair) => {
-      if (String(repair.status || "").toLowerCase().includes("cancel")) return false;
-      return withinRange(repair.delivered_at || repair.created_at, ytdStart, ytdEnd);
-    });
-    const ytdExpensesRows = expenseRows.filter((expense) =>
-      withinRange(expense.expense_date || expense.created_at, ytdStart, ytdEnd),
-    );
-    const ytdRevenue =
-      ytdSales.reduce((acc, row) => acc + Number(row.total || 0), 0) +
-      ytdRepairs.reduce((acc, row) => acc + Number(row.invoice_amount ?? row.estimated_cost ?? 0), 0);
-    const ytdCogs =
-      ytdSales.reduce(
-        (acc, row) => acc + (row.lines || []).reduce((sum, line) => sum + Number(line.line_cost || 0), 0),
-        0,
-      ) + ytdRepairs.reduce((acc, row) => acc + Number(row.parts_cost_total || 0), 0);
-    const ytdExpenses = ytdExpensesRows.reduce((acc, row) => acc + Number(row.amount || row.total_cost || 0), 0);
-    const ytdNet = ytdRevenue - ytdCogs - ytdExpenses;
+    const yearSoFar = sumDays(profitDays, toLocalIsoDate(startOfYear(referenceDate)), toLocalIsoDate(referenceDate));
+    const ytdRevenue = yearSoFar.income;
+    const ytdNet = yearSoFar.profit;
 
     const scenarioIncreasedExpenses = totalExpenses * (1 + Number(scenarioExpensePct || 0) / 100);
     const scenarioNetProfit = grossProfit - scenarioIncreasedExpenses;
 
     const statementRows = [
       { line: "REVENUE", amount: null, kind: "header" },
-      { line: "Product Sales Revenue", amount: productRevenue },
-      { line: "Repair Revenue", amount: repairRevenue },
-      { line: "Total Revenue", amount: totalRevenue, kind: "total" },
+      { line: "Product Sales", amount: productRevenue },
+      { line: "Repairs", amount: repairRevenue },
+      { line: "Less Refunds", amount: -totals.refunds },
+      { line: "Less Tax Collected", amount: -totals.tax },
+      { line: "Income After Tax", amount: totalRevenue - totals.tax, kind: "total" },
       { line: "COST OF GOODS SOLD", amount: null, kind: "header" },
       { line: "Product Purchase Cost", amount: productCogs },
       { line: "Spare Parts Cost", amount: repairCogs },
@@ -514,43 +367,34 @@ export default function ProfitLossReportsContent({
       { line: "Miscellaneous", amount: expenseBreakdown.Miscellaneous },
       { line: "Total Expenses", amount: totalExpenses, kind: "total" },
       { line: "NET PROFIT / (LOSS)", amount: netProfit, kind: "net" },
+      ...(totals.pending_expenses > 0 ? [{ line: "Expenses waiting for approval (not counted)", amount: totals.pending_expenses }] : []),
       { line: "Profit Margin", amount: `${profitMargin.toFixed(2)}%`, kind: "net" },
     ];
 
+    const salesView = {
+      revenue: productRevenue - totals.refunds, tax: totals.tax * salesShare, cogs: productCogs, expenses: expensesAllocatedSales,
+    };
+    const repairsView = {
+      revenue: repairRevenue, tax: totals.tax * repairShare, cogs: repairCogs, expenses: expensesAllocatedRepairs,
+    };
     const categorySplitRows = [
       {
         department: "Sales Department",
-        revenue: productRevenue,
-        cogs: productCogs,
-        gross: productRevenue - productCogs,
-        expenses: expensesAllocatedSales,
-        net: productRevenue - productCogs - expensesAllocatedSales,
+        revenue: salesView.revenue,
+        cogs: salesView.cogs,
+        net: salesView.revenue - salesView.tax - salesView.cogs - salesView.expenses,
       },
       {
         department: "Repairs Department",
-        revenue: repairRevenue,
-        cogs: repairCogs,
-        gross: repairRevenue - repairCogs,
-        expenses: expensesAllocatedRepairs,
-        net: repairRevenue - repairCogs - expensesAllocatedRepairs,
+        revenue: repairsView.revenue,
+        cogs: repairsView.cogs,
+        net: repairsView.revenue - repairsView.tax - repairsView.cogs - repairsView.expenses,
       },
     ];
 
-    const selectedView = pickCategoryView(
-      {
-        productRevenue,
-        repairRevenue,
-        totalRevenue,
-        productCogs,
-        repairCogs,
-        totalCogs,
-        totalExpenses,
-        expensesAllocatedSales,
-        expensesAllocatedRepairs,
-      },
-      categoryFilter,
-    );
-    const selectedGross = selectedView.revenue - selectedView.cogs;
+    const everything = { revenue: totalRevenue, tax: totals.tax, cogs: totalCogs, expenses: totalExpenses };
+    const selectedView = { sales: salesView, repairs: repairsView }[categoryFilter] || everything;
+    const selectedGross = selectedView.revenue - selectedView.tax - selectedView.cogs;
     const selectedNet = selectedGross - selectedView.expenses;
     const selectedMargin = selectedView.revenue > 0 ? (selectedNet / selectedView.revenue) * 100 : 0;
 
@@ -576,8 +420,6 @@ export default function ProfitLossReportsContent({
       statementRows,
       categorySplitRows,
       ytdRevenue,
-      ytdCogs,
-      ytdExpenses,
       ytdNet,
       scenarioIncreasedExpenses,
       scenarioNetProfit,
@@ -590,14 +432,12 @@ export default function ProfitLossReportsContent({
     activeRange.endExclusive,
     activeRange.start,
     categoryFilter,
-    filteredExpenses,
-    filteredRepairs,
     filteredSales,
     periodPreset,
     previousYearCompare,
-    expenseRows,
+    countedExpenses,
     referenceDate,
-    repairRows,
+    profitDays,
     salesRows,
     scenarioExpensePct,
   ]);
@@ -629,7 +469,7 @@ export default function ProfitLossReportsContent({
             onClick={fetchAIFinancialForecast}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600/30 to-indigo-600/30 border border-purple-500/40 hover:from-purple-600/40 hover:to-indigo-600/40 text-purple-200 text-xs font-bold transition shadow-lg shadow-purple-500/10"
           >
-            <Sparkles size={14} className="text-purple-300 animate-pulse" />
+            <Sparkles size={14} className="text-purple-700 dark:text-purple-300 animate-pulse" />
             AI Financial & Margin Forecast
           </button>
         }
@@ -688,7 +528,7 @@ export default function ProfitLossReportsContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-8" title="Revenue vs Expenses" subtitle="Dual-axis monthly trend">
+        <SectionCard className="xl:col-span-8" title="Revenue vs Expenses" subtitle="Both in LKR on one scale">
           <div className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={analytics.revenueExpenseRows}>
@@ -702,18 +542,9 @@ export default function ProfitLossReportsContent({
                   width={72}
                   tickFormatter={(value) => `${Math.round(value / 1000)}k`}
                 />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  tick={{ fill: "#94a3b8", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
-                />
                 <Tooltip formatter={(value) => money(value)} />
-                <Line yAxisId="left" type="monotone" dataKey="revenue" stroke="#38bdf8" strokeWidth={2.5} dot={false} />
-                <Line yAxisId="right" type="monotone" dataKey="expenses" stroke="#f59e0b" strokeWidth={2.5} dot={false} />
+                <Line yAxisId="left" type="monotone" dataKey="revenue" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
+                <Line yAxisId="left" type="monotone" dataKey="expenses" stroke="var(--chart-4)" strokeWidth={2.5} dot={false} />
                 {previousYearCompare && (
                   <Line
                     yAxisId="left"
@@ -746,11 +577,11 @@ export default function ProfitLossReportsContent({
           <div className="space-y-1.5">
             {analytics.expensePie.map((row, index) => (
               <div key={row.name} className="flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2 text-slate-300">
+                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: EXPENSE_COLORS[index % EXPENSE_COLORS.length] }} />
                   <span>{row.name}</span>
                 </div>
-                <span className="font-bold text-white">{money(row.value)}</span>
+                <span className="font-bold text-slate-900 dark:text-white">{money(row.value)}</span>
               </div>
             ))}
           </div>
@@ -772,8 +603,8 @@ export default function ProfitLossReportsContent({
                   tickFormatter={(value) => `${Math.round(value / 1000)}k`}
                 />
                 <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="gross" fill="#22c55e" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="net" fill="#6366f1" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="gross" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="net" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -793,7 +624,7 @@ export default function ProfitLossReportsContent({
                   tickFormatter={(value) => `${Math.round(value / 1000)}k`}
                 />
                 <Tooltip formatter={(value) => money(value)} />
-                <Area type="monotone" dataKey="net" stroke="#38bdf8" fill="rgba(56,189,248,0.25)" strokeWidth={2.5} />
+                <Area type="monotone" dataKey="net" stroke="var(--chart-1)" fill="rgba(56,189,248,0.25)" strokeWidth={2.5} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -819,14 +650,14 @@ export default function ProfitLossReportsContent({
                   name === "marginPct" ? `${Number(value).toFixed(2)}%` : money(value)
                 }
               />
-              <Scatter data={analytics.marginDistributionRows} fill="#6366f1" />
+              <Scatter data={analytics.marginDistributionRows} fill="var(--chart-2)" />
             </ScatterChart>
           </ResponsiveContainer>
         </div>
       </SectionCard>
 
       <SectionCard title="P&L Statement">
-        <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
           <table className="table w-full">
             <thead>
               <tr>
@@ -837,7 +668,7 @@ export default function ProfitLossReportsContent({
             <tbody>
               {analytics.statementRows.map((row, index) => (
                 <tr key={`${row.line}-${index}`}>
-                  <td className={row.kind === "header" ? "font-black text-slate-200" : row.kind ? "font-bold" : ""}>
+                  <td className={row.kind === "header" ? "font-black text-slate-700 dark:text-slate-200" : row.kind ? "font-bold" : ""}>
                     {row.line}
                   </td>
                   <td className={row.kind === "net" ? "font-black" : row.kind === "total" ? "font-bold" : ""}>
@@ -896,13 +727,13 @@ export default function ProfitLossReportsContent({
               <Badge tone="indigo">{scenarioExpensePct}%</Badge>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                <p className="text-xs text-slate-400 uppercase tracking-wider">Scenario Expenses</p>
-                <p className="mt-1 text-2xl font-black text-white">{money(analytics.scenarioIncreasedExpenses)}</p>
+              <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Scenario Expenses</p>
+                <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{money(analytics.scenarioIncreasedExpenses)}</p>
               </div>
-              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                <p className="text-xs text-slate-400 uppercase tracking-wider">Scenario Net Profit</p>
-                <p className={`mt-1 text-2xl font-black ${analytics.scenarioNetProfit >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+              <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider">Scenario Net Profit</p>
+                <p className={`mt-1 text-2xl font-black ${analytics.scenarioNetProfit >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`}>
                   {money(analytics.scenarioNetProfit)}
                 </p>
               </div>
@@ -912,9 +743,9 @@ export default function ProfitLossReportsContent({
 
         <SectionCard className="xl:col-span-3" title="Break-even Widget">
           <div className="space-y-2">
-            <p className="text-xs text-slate-400">Estimated monthly break-even revenue</p>
-            <p className="text-2xl font-black text-white">{money(analytics.breakEvenPoint)}</p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Estimated monthly break-even revenue</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white">{money(analytics.breakEvenPoint)}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Based on gross contribution in selected period.
             </p>
           </div>
@@ -922,12 +753,12 @@ export default function ProfitLossReportsContent({
 
         <SectionCard className="xl:col-span-3" title="YTD Summary">
           <div className="space-y-2">
-            <p className="text-xs text-slate-400">Year-to-date net result</p>
-            <p className={`text-2xl font-black ${analytics.ytdNet >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Year-to-date net result</p>
+            <p className={`text-2xl font-black ${analytics.ytdNet >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`}>
               {money(analytics.ytdNet)}
             </p>
-            <p className="text-xs text-slate-400">Revenue {money(analytics.ytdRevenue)}</p>
-            <p className="text-xs text-slate-400">COGS + Expenses {money(analytics.ytdCogs + analytics.ytdExpenses)}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Revenue {money(analytics.ytdRevenue)}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Costs, tax and expenses {money(analytics.ytdRevenue - analytics.ytdNet)}</p>
           </div>
         </SectionCard>
       </div>
@@ -938,7 +769,7 @@ export default function ProfitLossReportsContent({
           onClose={() => setShowForecastModal(false)}
           title={
             <span className="flex items-center gap-2">
-              <Sparkles size={18} className="text-purple-400" />
+              <Sparkles size={18} className="text-purple-700 dark:text-purple-400" />
               AI Financial Trend & Profit Predictor (CFO Agent)
             </span>
           }
@@ -946,42 +777,42 @@ export default function ProfitLossReportsContent({
         >
           {forecastLoading ? (
             <div className="flex flex-col items-center justify-center py-12 gap-3">
-              <Loader2 size={36} className="animate-spin text-purple-400" />
-              <p className="text-sm font-semibold text-slate-200">Gemini AI is analyzing 90-day historic ledger data...</p>
-              <p className="text-xs text-slate-400">Evaluating revenue velocity, COGS margins, expense overhead & service yields.</p>
+              <Loader2 size={36} className="animate-spin text-purple-700 dark:text-purple-400" />
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Gemini AI is analyzing 90-day historic ledger data...</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Evaluating revenue velocity, COGS margins, expense overhead & service yields.</p>
             </div>
           ) : forecastData ? (
             <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
               {/* Executive Summary Card */}
-              <div className="p-4 rounded-2xl border border-purple-500/30 bg-purple-950/20 text-xs text-purple-200 space-y-2">
+              <div className="p-4 rounded-2xl border border-purple-500/30 bg-purple-950/20 text-xs text-purple-700 dark:text-purple-200 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-bold text-sm text-purple-300">
+                  <span className="flex items-center gap-1.5 font-bold text-sm text-purple-700 dark:text-purple-300">
                     <Sparkles size={16} /> Projected Next Month Trajectory
                   </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] uppercase font-black tracking-wider ${forecastData.revenue_growth_trend === "positive" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : forecastData.revenue_growth_trend === "declining" ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-sky-500/20 text-sky-300 border border-sky-500/40"}`}>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] uppercase font-black tracking-wider ${forecastData.revenue_growth_trend === "positive" ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40" : forecastData.revenue_growth_trend === "declining" ? "bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-500/40" : "bg-sky-500/20 text-sky-800 dark:text-sky-300 border border-sky-500/40"}`}>
                     {forecastData.revenue_growth_trend} ({forecastData.growth_rate_pct > 0 ? "+" : ""}{forecastData.growth_rate_pct}%)
                   </span>
                 </div>
-                <p className="text-slate-300 text-xs leading-relaxed">{forecastData.forecast_summary}</p>
+                <p className="text-slate-700 dark:text-slate-300 text-xs leading-relaxed">{forecastData.forecast_summary}</p>
               </div>
 
               {/* 4 Projected Key Metrics */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                <div className="p-3 rounded-xl border border-white/10 bg-slate-900/60">
-                  <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Projected Revenue</p>
-                  <p className="text-base font-black text-white mt-1">LKR {Number(forecastData.projected_revenue_next_month || 0).toLocaleString()}</p>
+                <div className="p-3 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/60">
+                  <p className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Projected Revenue</p>
+                  <p className="text-base font-black text-slate-900 dark:text-white mt-1">LKR {Number(forecastData.projected_revenue_next_month || 0).toLocaleString()}</p>
                 </div>
-                <div className="p-3 rounded-xl border border-white/10 bg-slate-900/60">
-                  <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Projected COGS</p>
-                  <p className="text-base font-black text-amber-300 mt-1">LKR {Number(forecastData.projected_cogs_next_month || 0).toLocaleString()}</p>
+                <div className="p-3 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/60">
+                  <p className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Projected COGS</p>
+                  <p className="text-base font-black text-amber-700 dark:text-amber-300 mt-1">LKR {Number(forecastData.projected_cogs_next_month || 0).toLocaleString()}</p>
                 </div>
-                <div className="p-3 rounded-xl border border-white/10 bg-slate-900/60">
-                  <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Est. Expenses</p>
-                  <p className="text-base font-black text-rose-300 mt-1">LKR {Number(forecastData.projected_expenses_next_month || 0).toLocaleString()}</p>
+                <div className="p-3 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/60">
+                  <p className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Est. Expenses</p>
+                  <p className="text-base font-black text-rose-700 dark:text-rose-300 mt-1">LKR {Number(forecastData.projected_expenses_next_month || 0).toLocaleString()}</p>
                 </div>
-                <div className="p-3 rounded-xl border border-white/10 bg-slate-900/60">
-                  <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Projected Net Profit</p>
-                  <p className="text-base font-black text-emerald-400 mt-1">
+                <div className="p-3 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/60">
+                  <p className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Projected Net Profit</p>
+                  <p className="text-base font-black text-emerald-700 dark:text-emerald-400 mt-1">
                     LKR {Number(forecastData.projected_net_profit_next_month || 0).toLocaleString()}
                     <span className="text-[10px] block font-normal text-emerald-300/80">({forecastData.projected_margin_pct}% margin)</span>
                   </p>
@@ -991,13 +822,13 @@ export default function ProfitLossReportsContent({
               {/* High Margin Opportunities */}
               {forecastData.high_margin_opportunities?.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                     <ArrowUpRight size={14} /> High-Margin Profit Opportunities
                   </p>
                   <div className="space-y-1">
                     {forecastData.high_margin_opportunities.map((opp, idx) => (
-                      <div key={idx} className="p-2.5 rounded-xl border border-emerald-500/20 bg-emerald-950/20 text-xs text-slate-200 flex items-start gap-2">
-                        <span className="text-emerald-400 font-bold">•</span>
+                      <div key={idx} className="p-2.5 rounded-xl border border-emerald-500/20 bg-emerald-950/20 text-xs text-slate-700 dark:text-slate-200 flex items-start gap-2">
+                        <span className="text-emerald-700 dark:text-emerald-400 font-bold">•</span>
                         <span>{opp}</span>
                       </div>
                     ))}
@@ -1008,13 +839,13 @@ export default function ProfitLossReportsContent({
               {/* Cost Saving Recommendations */}
               {forecastData.cost_saving_recommendations?.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400 flex items-center gap-1.5">
                     <Calculator size={14} /> AI Cost-Optimization Recommendations
                   </p>
                   <div className="space-y-1">
                     {forecastData.cost_saving_recommendations.map((rec, idx) => (
-                      <div key={idx} className="p-2.5 rounded-xl border border-sky-500/20 bg-sky-950/20 text-xs text-slate-200 flex items-start gap-2">
-                        <span className="text-sky-400 font-bold">•</span>
+                      <div key={idx} className="p-2.5 rounded-xl border border-sky-500/20 bg-sky-950/20 text-xs text-slate-700 dark:text-slate-200 flex items-start gap-2">
+                        <span className="text-sky-700 dark:text-sky-400 font-bold">•</span>
                         <span>{rec}</span>
                       </div>
                     ))}
@@ -1025,13 +856,13 @@ export default function ProfitLossReportsContent({
               {/* Risk Flags */}
               {forecastData.risk_flags?.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                     <ShieldAlert size={14} /> Margin Squeeze & Risk Alerts
                   </p>
                   <div className="space-y-1">
                     {forecastData.risk_flags.map((risk, idx) => (
-                      <div key={idx} className="p-2.5 rounded-xl border border-amber-500/20 bg-amber-950/20 text-xs text-amber-200 flex items-start gap-2">
-                        <ShieldAlert size={16} className="shrink-0 text-amber-400" aria-hidden="true" />
+                      <div key={idx} className="p-2.5 rounded-xl border border-amber-500/20 bg-amber-950/20 text-xs text-amber-700 dark:text-amber-200 flex items-start gap-2">
+                        <ShieldAlert size={16} className="shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                         <span>{risk}</span>
                       </div>
                     ))}
@@ -1040,7 +871,7 @@ export default function ProfitLossReportsContent({
               )}
             </div>
           ) : (
-            <p className="text-xs text-red-400">Failed to generate AI financial forecast.</p>
+            <p className="text-xs text-red-700 dark:text-red-400">Failed to generate AI financial forecast.</p>
           )}
         </AppModal>
       )}

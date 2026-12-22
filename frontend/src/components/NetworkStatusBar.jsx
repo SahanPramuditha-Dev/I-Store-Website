@@ -29,11 +29,10 @@ const BANNER_STYLES = {
 const SYNCED_DISMISS_MS = 2_500;
 
 export function NetworkStatusBar() {
-  const { syncState, pendingCount, conflictCount, lastSyncAt, triggerSync } = useSyncStatus();
+  const { syncState, pendingCount, conflictCount, lastSyncAt, triggerSync, isOnline } = useSyncStatus();
   const [visible, setVisible] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const dismissTimer = useRef(null);
-  const prevState    = useRef(null);
 
   useEffect(() => {
     clearTimeout(dismissTimer.current);
@@ -48,19 +47,17 @@ export function NetworkStatusBar() {
       setDismissed(false);
     }
 
-    prevState.current = syncState;
     return () => clearTimeout(dismissTimer.current);
-  }, [syncState]);
+  }, [syncState, isOnline, pendingCount]);
 
-  if (!visible || dismissed) return null;
+  if (!visible || dismissed || (isOnline && syncState === SYNC_STATES.PENDING && pendingCount === 0)) return null;
 
   const style = BANNER_STYLES[syncState] || BANNER_STYLES[SYNC_STATES.PENDING];
 
-  const label =
-    syncState === SYNC_STATES.PENDING
-      ? pendingCount > 0
-        ? `${pendingCount} change${pendingCount > 1 ? "s" : ""} pending sync`
-        : "Offline – changes saved locally"
+  const label = !isOnline
+    ? "Cloud sync paused (network offline)"
+    : syncState === SYNC_STATES.PENDING
+      ? "Changes waiting to sync"
       : style.label;
 
   const formatTime = (d) =>
@@ -68,6 +65,7 @@ export function NetworkStatusBar() {
 
   return (
     <div
+      className="network-status-bar"
       role="status"
       aria-live="polite"
       style={{
@@ -75,7 +73,7 @@ export function NetworkStatusBar() {
         bottom: 0,
         left: 0,
         right: 0,
-        zIndex: 9999,
+        zIndex: 90,
         background: style.bg,
         color: style.text,
         display: "flex",
@@ -112,7 +110,7 @@ export function NetworkStatusBar() {
             fontSize: "11px",
           }}
         >
-          {pendingCount}
+          {pendingCount} queued
         </span>
       )}
 
@@ -133,7 +131,7 @@ export function NetworkStatusBar() {
       {/* Last sync time */}
       {lastSyncAt && syncState !== SYNC_STATES.SYNCING && (
         <span style={{ opacity: 0.6, marginLeft: 4 }}>
-          Last sync {formatTime(lastSyncAt)}
+          Last successful sync {formatTime(lastSyncAt)}
         </span>
       )}
 

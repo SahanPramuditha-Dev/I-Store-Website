@@ -1,14 +1,14 @@
-# iStore ERP — Retail POS, Inventory & Repair Management System
+# E Store ERP — Retail POS, Inventory & Repair Management System
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18.x-61DAFB.svg?logo=react&logoColor=black)](https://reactjs.org)
-[![Vite](https://img.shields.io/badge/Vite-5.x-646CFF.svg?logo=vite&logoColor=white)](https://vitejs.dev)
+[![Vite](https://img.shields.io/badge/Vite-8.x-646CFF.svg?logo=vite&logoColor=white)](https://vitejs.dev)
 [![Electron](https://img.shields.io/badge/Electron-Desktop-47848F.svg?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![Database](https://img.shields.io/badge/Database-SQLite%20%7C%20PostgreSQL-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![CI](https://github.com/SahanPramuditha-Dev/I-Store-Website/actions/workflows/ci.yml/badge.svg)](https://github.com/SahanPramuditha-Dev/I-Store-Website/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A production-grade, all-in-one ERP system tailored for electronics stores, mobile repair shops, and modern retail businesses. Built with high performance in mind, **iStore ERP** runs seamlessly as a standalone **Windows desktop app (Electron)**, a **local networked POS**, or a **cloud-hosted web platform (Vercel + Neon PostgreSQL)**.
+A production-grade, all-in-one ERP system tailored for electronics stores, mobile repair shops, and modern retail businesses. Built with high performance in mind, **E Store ERP** runs seamlessly as a standalone **Windows desktop app (Electron)**, a **local networked POS**, or a **cloud-hosted web platform (Vercel + Neon PostgreSQL)**.
 
 **Current desktop release:** v1.1.115 — GitHub auto-update validation release following the database and backup safety update.
 
@@ -101,7 +101,7 @@ A production-grade, all-in-one ERP system tailored for electronics stores, mobil
 
 ## 🏗️ Architecture & Technology Stack
 
-![iStore ERP architecture overview](assets/architecture-overview.svg)
+![E Store ERP architecture overview](assets/architecture-overview.svg)
 
 The system separates browser/desktop clients, FastAPI business services, local/cloud persistence, messaging/AI integrations, and operational outputs. This keeps POS-critical workflows usable locally while supporting cloud sync, backups, notifications, and customer-facing services.
 
@@ -119,7 +119,7 @@ For a deeper technical view, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ## ⚡ Getting Started
 
 ### Prerequisites
-- **Node.js** (v18 or higher) & **npm**
+- **Node.js** (Node 22.12+ or Node 24 LTS) & **npm**
 - **Python** (v3.10 or higher)
 - **Git**
 

@@ -72,7 +72,7 @@ def get_current_user(
             )
             .first()
         )
-        if not session or not bool(session.is_active):
+        if not session or session.user_id != user.id or not bool(session.is_active):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session is no longer active")
 
         now = utcnow()
@@ -86,7 +86,16 @@ def get_current_user(
 
         security = get_security_settings(db)
         timeout_minutes = int(security.get("session_timeout_minutes", 30) or 30)
-        if session.last_seen_at and (now - session.last_seen_at) > timedelta(minutes=timeout_minutes):
+        remembered_password_session = (
+            payload.get("remember_me") is True
+            and session.login_method == "password"
+            and session.expires_at is not None
+        )
+        if (
+            not remembered_password_session
+            and session.last_seen_at
+            and (now - session.last_seen_at) > timedelta(minutes=timeout_minutes)
+        ):
             session.is_active = False
             session.is_current = False
             session.revoked_at = now

@@ -81,7 +81,7 @@ const LABEL_SIZES = [
   { id: "60x40", label: "60mm × 40mm (Large Product Box)", widthMm: 60, heightMm: 40 },
 ];
 
-export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE" }) {
+export function BarcodeStickerModal({ open, onClose, item, storeName = "E Store" }) {
   const { toast } = useFeedback();
   const [sizeId, setSizeId] = useState("50x25");
   const [quantity, setQuantity] = useState("1");
@@ -243,16 +243,16 @@ export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE"
       open={open}
       onClose={onClose}
       title={
-        <div className="flex items-center gap-2 text-indigo-400">
+        <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-400">
           <Tag size={18} />
           <span>Thermal Barcode &amp; Price Sticker</span>
         </div>
       }
-      panelClassName="max-w-md bg-[#0d1322] border-white/10"
+      panelClassName="max-w-md border-white/10"
     >
       <div className="space-y-4 py-1 text-xs">
         {/* Live Sticker Preview Card */}
-        <div className="p-4 rounded-2xl bg-slate-950/80 border border-white/10 flex flex-col items-center justify-center">
+        <div className="p-4 rounded-2xl bg-surface-ground dark:bg-slate-950/80 border border-token-border-subtle dark:border-white/10 flex flex-col items-center justify-center">
           <div className="text-[10px] uppercase font-bold text-slate-500 mb-2">Live Sticker Preview</div>
           
           <div
@@ -263,7 +263,7 @@ export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE"
             }}
           >
             <div className="text-[10px] font-black uppercase tracking-widest leading-none text-slate-800">
-              {customHeader || "I STORE"}
+              {customHeader || "E Store"}
             </div>
             <div className="text-[11px] font-bold text-slate-900 leading-tight line-clamp-2 my-1">
               {itemName}
@@ -285,7 +285,7 @@ export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE"
         {/* Sticker Configuration Controls */}
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1">Thermal Label Size</label>
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">Thermal Label Size</label>
             <Select
               value={sizeId}
               onChange={(e) => setSizeId(e.target.value)}
@@ -295,7 +295,7 @@ export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE"
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">Print Quantity</label>
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">Print Quantity</label>
               <Input
                 type="number"
                 min="1"
@@ -306,7 +306,7 @@ export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">Header Text</label>
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">Header Text</label>
               <Input
                 type="text"
                 value={customHeader}
@@ -317,21 +317,21 @@ export function BarcodeStickerModal({ open, onClose, item, storeName = "I STORE"
           </div>
 
           <div className="flex items-center gap-4 pt-1">
-            <label className="flex items-center gap-2 cursor-pointer text-slate-300">
+            <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={showPrice}
                 onChange={(e) => setShowPrice(e.target.checked)}
-                className="rounded border-white/20 bg-black/40 text-indigo-500 focus:ring-0"
+                className="rounded border-token-border-subtle dark:border-white/20 bg-surface-ground dark:bg-black/40 text-indigo-500 focus:ring-0"
               />
               <span>Show Price Tag</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer text-slate-300">
+            <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={showSku}
                 onChange={(e) => setShowSku(e.target.checked)}
-                className="rounded border-white/20 bg-black/40 text-indigo-500 focus:ring-0"
+                className="rounded border-token-border-subtle dark:border-white/20 bg-surface-ground dark:bg-black/40 text-indigo-500 focus:ring-0"
               />
               <span>Show SKU / Barcode text</span>
             </label>

@@ -1,6 +1,6 @@
-# iStore Recovery Guide
+# E Store Recovery Guide
 
-**For:** iStore ERP v1.0+  
+**For:** E Store ERP v1.0+<br>
 **Last Updated:** August 2, 2026  
 **Status:** Production
 
@@ -44,11 +44,11 @@ All business data is stored in your user profile, **NOT** in Program Files.
 - ✅ **Survives reinstalls** – Uninstalling the app does NOT delete your data
 - ✅ **Persists across updates** – App updates only replace binaries, not data
 - ✅ **User-accessible** – Can manually backup via File Explorer
-- ✅ **Protected** – Each Windows user has separate iStore database
+- ✅ **Protected** – Each Windows user has separate E Store database
 
 ### Verify Your Data Location
 
-In iStore app, go to **Settings → System & APIs**:
+In E Store app, go to **Settings → System & APIs**:
 - Database Path: `%LOCALAPPDATA%\iStore\database\istore.db`
 - Backup Location: `%LOCALAPPDATA%\iStore\backups\`
 
@@ -75,7 +75,7 @@ $env:LOCALAPPDATA + "\iStore"  # Shows your data folder
 ### Manual Backups
 
 **How to Create:**
-1. Open iStore app
+1. Open E Store app
 2. Go to **Backup** tab
 3. Click **+ Backup Now**
 4. Enter description (optional)
@@ -108,7 +108,7 @@ The checksum verifies the backup was not corrupted.
 ```
 
 **Step 3:** If backups exist, use the in-app **Restore** feature:
-1. Start iStore app
+1. Start E Store app
 2. Go to **Backup** tab
 3. Locate the backup file you want to restore
 4. Click **Restore**
@@ -122,7 +122,7 @@ $iStoreData = "$env:LOCALAPPDATA\iStore"
 Remove-Item "$iStoreData\database\istore.db" -ErrorAction SilentlyContinue
 ```
 
-**Step 5:** Restart iStore app (will auto-restore from latest backup)
+**Step 5:** Restart E Store app (will auto-restore from latest backup)
 
 ---
 
@@ -133,11 +133,11 @@ Remove-Item "$iStoreData\database\istore.db" -ErrorAction SilentlyContinue
 **Recovery:**
 
 **Option A: Restart the App**
-1. Close all iStore windows
+1. Close all E Store windows
 2. Press `Ctrl+Alt+Delete` → Task Manager
-3. Search for "I-Store ERP" or "python"
+3. Search for "E Store ERP" or "python"
 4. Kill all matching processes
-5. Restart iStore
+5. Restart E Store
 
 **Option B: Manual Database Unlock**
 ```powershell
@@ -170,7 +170,7 @@ Remove-Item "$iStoreData\istore.db-shm" -ErrorAction SilentlyContinue
 
 **Step 1:** Open Backup Tab
 ```
-iStore → Backup
+E Store → Backup
 ```
 
 **Step 2:** Select Backup
@@ -240,33 +240,16 @@ Remove-Item "$env:LOCALAPPDATA\iStore\database\istore.db-shm" -ErrorAction Silen
 
 ### Recovery Steps
 
-**Step 1:** Check for previous version:
-```powershell
-# Should still be accessible
-cd "C:\Users\YourUsername\AppData\Roaming\I-Store ERP"
-Start-Process "I-Store ERP.exe"
-```
+1. Exit E Store from the tray and close any running Setup. Take a separate copy of every existing `%LOCALAPPDATA%\iStore`, `iStore.setup-backup`, and `iStore.update-safety` folder before making changes.
+2. Rerun the same verified installer. Setup restores the protection copy before retrying and stops if it finds both the old safety directory and a live directory. Have support reconcile both copies if it stops there.
+3. If the new version fails to start, collect the tenant's `logs\desktop-recovery.log` and `logs\update.log`. An application downgrade and a database restore are separate operations. Verify the previous signed installer and confirm that it supports the current database schema before running it.
+4. If the previous version requires the old schema, restore both pre-update SQLite snapshots in an isolated test profile first. Match each database to its original location and check the accompanying SHA-256 files. Preserve current data before allowing any restore on the workstation, including sales made since the update.
 
-**Step 2:** If previous version fails:
-```powershell
-# Remove corrupted version entirely
-Remove-Item "$env:APPDATA\I-Store ERP" -Recurse -Force
-```
+### Migration from the legacy Inno Setup build
 
-**Step 3:** Reinstall from backup:
-1. Download previous version (v1.0.0) from GitHub Releases
-2. Run installer: `I-Store-ERP-Setup-1.0.0.exe`
-3. Choose "Repair installation" (if prompted)
-
-**Step 4:** Restore from backup:
-1. App launches with previous version
-2. Go to **Backup** tab
-3. Restore latest successful backup
-
-**Step 5:** Try update again:
-1. Check for updates: Settings → System & APIs → Check for Updates
-2. Download latest version
-3. Install when app is not busy (no active sales)
+1. Exit E Store and preserve the business-data folders above. Also copy the old application's data from the Windows roaming profile if it used that location.
+2. Remove the registered legacy build through Windows Installed Apps after checking the backup. This also removes the legacy shortcuts and uninstall entry.
+3. Run the current signed NSIS installer and verify activation and existing tenant records before resuming checkout.
 
 ---
 
@@ -280,7 +263,7 @@ Remove-Item "$env:APPDATA\I-Store ERP" -Recurse -Force
 - All local backups lost
 
 **Requirements:**
-- iStore backup file (manual or auto)
+- E Store backup file (manual or auto)
 - Another Windows 10+ computer
 - USB drive (for backup transfer)
 
@@ -290,13 +273,13 @@ Remove-Item "$env:APPDATA\I-Store ERP" -Recurse -Force
 - Connect USB drive to recovery computer
 - Copy backup file: `manual_YYYY_MM_DD_HHMMSS.sqlite.gz`
 
-**Step 2:** Install iStore:
+**Step 2:** Install E Store:
 - Download installer from GitHub Releases
 - Run: `I-Store-ERP-Setup-1.0.0.exe`
 - Proceed with normal installation
 
 **Step 3:** Restore backup:
-1. Start iStore app
+1. Start E Store app
 2. Navigate to **Backup** tab
 3. Upload or copy backup file to `%LOCALAPPDATA%\iStore\backups\`
 4. Click **Restore from Backup**
@@ -315,7 +298,7 @@ Remove-Item "$env:APPDATA\I-Store ERP" -Recurse -Force
 
 **If you suspect database corruption:**
 
-**Step 1:** Close iStore app
+**Step 1:** Close E Store app
 
 **Step 2:** Open PowerShell and run:
 ```powershell
@@ -365,7 +348,7 @@ if (-not (Test-Path $sqlite)) {
 
 **A:** Data remains in your user profile. After reinstalling Windows:
 1. Log in with the same Windows user account
-2. Download and install iStore again
+2. Download and install E Store again
 3. Your data will be available at `%LOCALAPPDATA%\iStore\`
 
 ---
@@ -401,12 +384,12 @@ if (-not (Test-Path $sqlite)) {
 
 ---
 
-### Q: Can I move my iStore data to a different computer?
+### Q: Can I move my E Store data to a different computer?
 
 **A:** Yes:
 1. Create manual backup: **Backup** → **+ Backup Now**
 2. Download backup file to USB
-3. On new computer, install iStore
+3. On new computer, install E Store
 4. Go to **Backup** tab
 5. Copy backup file to `%LOCALAPPDATA%\iStore\backups\`
 6. Click **Restore from Backup**
@@ -453,6 +436,6 @@ if (-not (Test-Path $sqlite)) {
 
 **Last Updated:** August 2, 2026  
 **Document Version:** 1.0  
-**iStore Version:** 1.0+
+**E Store Version:** 1.0+
 
 For latest updates, visit: https://github.com/SahanPramuditha-Dev/I-Store-Website/wiki/Recovery

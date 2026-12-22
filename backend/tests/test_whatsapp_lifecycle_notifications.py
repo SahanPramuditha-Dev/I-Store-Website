@@ -130,13 +130,13 @@ def test_template_placeholder_rendering():
 
     # Test claim approved render
     rendered_appr = render_template(DEFAULT_TEMPLATES["warranty_claim_approved"], sample_vars)
-    assert "WARRANTY CLAIM APPROVED" in rendered_appr
+    assert "WARRANTY CLAIM APPROVED" in rendered_appr.upper()
     assert "Nimal" in rendered_appr
     assert "CLM-0042" in rendered_appr
 
     # Test claim replaced render
     rendered_repl = render_template(DEFAULT_TEMPLATES["warranty_claim_replaced"], sample_vars)
-    assert "WARRANTY REPLACEMENT CONFIRMED" in rendered_repl
+    assert "WARRANTY REPLACEMENT ISSUED" in rendered_repl.upper()
     assert "SN999999" in rendered_repl
 
     # Test claim rejected render

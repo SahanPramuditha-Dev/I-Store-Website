@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import InventoryExport from "./InventoryExport";
+import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
 import api from "../../lib/api";
 import { printHtmlDocument } from "../../lib/printBridge";
 import { useFetch } from "../../hooks/useFetch";
@@ -26,13 +28,26 @@ export default function InventoryGrn() {
   const { data: suppliers } = useFetch("/inventory/suppliers");
   const { data: items } = useFetch("/inventory");
   const { data: purchaseOrders } = useFetch("/purchase");
-  const { data: rows, setData } = useFetch("/inventory/grn");
 
   const [form, setForm] = useState({ supplier_id: "", po_id: "", invoice_no: "", note: "", lines: [{ ...emptyLine }] });
   const [historyQuery, setHistoryQuery] = useState("");
   const [page, setPage] = useState(1);
   const [printingId, setPrintingId] = useState(null);
-  const [activeTab, setActiveTab] = useState("create");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filterSupplierId = searchParams.get("supplier");
+  const receiptId = searchParams.get("receipt");
+  const grnFilters = new URLSearchParams();
+  if (filterSupplierId) grnFilters.set("supplier_id", filterSupplierId);
+  if (receiptId) grnFilters.set("receipt_id", receiptId);
+  const { data: rows, setData } = useFetch(grnFilters.size ? `/inventory/grn?${grnFilters}` : "/inventory/grn");
+  const [activeTab, setActiveTab] = useState(filterSupplierId || receiptId ? "history" : "create");
+
+  useEffect(() => {
+    if (filterSupplierId || receiptId) {
+      setActiveTab("history");
+      setPage(1);
+    }
+  }, [filterSupplierId, receiptId]);
 
   const availablePos = useMemo(
     () =>
@@ -44,11 +59,12 @@ export default function InventoryGrn() {
 
   const historyFiltered = useMemo(() => {
     const q = historyQuery.trim().toLowerCase();
-    if (!q) return rows || [];
     return (rows || []).filter((r) =>
-      [r.grn_no, r.supplier_name, r.po_number, r.invoice_no, r.note].some((v) => String(v || "").toLowerCase().includes(q))
+      (!filterSupplierId || String(r.supplier_id) === filterSupplierId) &&
+      (!receiptId || String(r.id) === receiptId) &&
+      (!q || [r.grn_no, r.supplier_name, r.po_number, r.invoice_no, r.note].some((v) => String(v || "").toLowerCase().includes(q)))
     );
-  }, [rows, historyQuery]);
+  }, [rows, historyQuery, filterSupplierId, receiptId]);
 
   const { pageRows, totalPages } = paginateRows(historyFiltered, page, 12);
   const canSubmit = useMemo(() => Number(form.supplier_id) > 0 && form.lines.some((l) => Number(l.item_id) > 0 && Number(l.quantity) > 0), [form]);
@@ -213,7 +229,7 @@ export default function InventoryGrn() {
             <div class="head">
               <div>
                 <h1 class="title">Goods Received Note</h1>
-                <div class="meta">iStore Inventory Module</div>
+                <div class="meta">E Store Inventory Module</div>
               </div>
               <div style="text-align:right">
                 <div class="label">GRN Number</div>
@@ -248,7 +264,7 @@ export default function InventoryGrn() {
                   <th>Item</th>
                   <th style="width:120px;">SKU</th>
                   <th style="width:72px; text-align:right;">Qty</th>
-                  <th style="width:78px; text-align:right;">Damaged</th>
+                  <th style="width:78px; text-align:right;">Damaged Qty</th>
                   <th style="width:80px; text-align:right;">Received</th>
                   <th style="width:110px; text-align:right;">Unit Cost</th>
                   <th style="width:120px; text-align:right;">Line Total</th>
@@ -288,7 +304,7 @@ export default function InventoryGrn() {
           className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
             activeTab === "create"
               ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/25"
-              : "border border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
+              : "border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/[0.08] hover:text-slate-200"
           }`}
         >
           New GRN Entry
@@ -298,7 +314,7 @@ export default function InventoryGrn() {
           className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
             activeTab === "history"
               ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/25"
-              : "border border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
+              : "border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/[0.08] hover:text-slate-200"
           }`}
         >
           GRN History & Reports ({(rows || []).length})
@@ -309,16 +325,16 @@ export default function InventoryGrn() {
         <AppCard title="Create GRN">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Supplier *</label>
-              <Select className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100" value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })}>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-token-text-secondary">Supplier *</label>
+              <Select className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary" value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })}>
                 <option value="">Select supplier</option>
                 {(suppliers || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </Select>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Purchase Order</label>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-token-text-secondary">Purchase Order</label>
               <Select
-                className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+                className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
                 value={form.po_id}
                 onChange={(e) => linkPo(e.target.value)}
               >
@@ -327,39 +343,35 @@ export default function InventoryGrn() {
               </Select>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Supplier Invoice No.</label>
-              <input className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100" placeholder="e.g. INV-1092" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} />
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-token-text-secondary">Supplier Invoice No.</label>
+              <input className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary" placeholder="e.g. INV-1092" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Notes / Remarks</label>
-              <input className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100" placeholder="Note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-token-text-secondary">Notes / Remarks</label>
+              <input className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary" placeholder="Note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </div>
           </div>
 
           {/* Goods Received Table */}
           <div className="mt-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-300">Goods Received Items Table</div>
-              <button onClick={addLine} className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-300 hover:bg-indigo-500/20">
+              <div className="text-xs font-bold uppercase tracking-wider text-token-text-secondary">Goods Received Items Table</div>
+              <button onClick={addLine} className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-300 hover:bg-indigo-500/20">
                 + Add Row
               </button>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
-              <table className="w-full text-left text-xs text-slate-200">
-                <thead className="bg-white/[0.04] text-[11px] uppercase tracking-wider text-slate-400">
+            <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
+              <table className="w-full text-left text-xs text-token-text-primary">
+                <thead className="bg-surface-ground dark:bg-white/[0.04] text-[11px] uppercase tracking-wider text-token-text-secondary dark:text-slate-400">
                   <tr>
                     <th className="px-3 py-2.5 w-10 text-center">#</th>
                     <th className="px-3 py-2.5 min-w-[200px]">Product / SKU *</th>
                     <th className="px-3 py-2.5 w-24 text-right">Last CP</th>
-                    <th className="px-3 py-2.5 w-28 text-right">Cost Price *</th>
+                    <th className="px-3 py-2.5 w-28 text-right">Unit Cost *</th>
                     <th className="px-3 py-2.5 w-28 text-right">Sale Price</th>
-                    <th className="px-3 py-2.5 w-24 text-right">GRN Qty *</th>
-                    <th className="px-3 py-2.5 w-24 text-right">Damaged</th>
-                    <th className="px-3 py-2.5 w-28 text-right">Cost Amount</th>
-                    <th className="px-3 py-2.5 w-28 text-right">Sales Amount</th>
-                    <th className="px-3 py-2.5 w-24 text-right">Cost Margin</th>
-                    <th className="px-3 py-2.5 w-24 text-right">Profit Margin</th>
+                    <th className="px-3 py-2.5 w-24 text-right">Received Qty *</th>
+                    <th className="px-3 py-2.5 w-24 text-right">Damaged Qty</th>
                     <th className="px-3 py-2.5 w-12 text-center">Action</th>
                   </tr>
                 </thead>
@@ -367,18 +379,8 @@ export default function InventoryGrn() {
                   {form.lines.map((line, index) => {
                     const matchedItem = (items || []).find((i) => String(i.id) === String(line.item_id));
                     const lastCp = matchedItem?.cost_price || 0;
-                    const qty = Number(line.quantity || 0);
-                    const damaged = Number(line.damaged_qty || 0);
-                    const acceptedQty = Math.max(0, qty - damaged);
-                    const unitCost = Number(line.unit_cost || 0);
-                    const salePrice = Number(line.sale_price || matchedItem?.sale_price || 0);
 
-                    const costAmount = acceptedQty * unitCost;
-                    const salesAmount = acceptedQty * salePrice;
-                    const profitPerUnit = salePrice - unitCost;
 
-                    const costMarginPct = salePrice > 0 ? (unitCost / salePrice) * 100 : 0;
-                    const profitMarginPct = salePrice > 0 ? (profitPerUnit / salePrice) * 100 : 0;
 
                     return (
                       <tr key={index} className="hover:bg-white/[0.02]">
@@ -391,14 +393,14 @@ export default function InventoryGrn() {
                             onChange={(e) => setLine(index, { item_id: e.target.value })}
                           />
                         </td>
-                        <td className="px-3 py-2 text-right font-mono text-slate-400">
+                        <td className="px-3 py-2 text-right font-mono text-token-text-secondary">
                           {matchedItem ? money(lastCp) : "-"}
                         </td>
                         <td className="px-3 py-2">
                           <input
                             type="number"
                             min="0"
-                            className="w-full text-right rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-slate-100 font-mono"
+                            className="w-full text-right rounded-lg border border-token-border-interactive bg-surface-input px-2 py-1.5 text-xs text-token-text-primary font-mono"
                             value={line.unit_cost}
                             onChange={(e) => setLine(index, { unit_cost: e.target.value })}
                           />
@@ -407,7 +409,7 @@ export default function InventoryGrn() {
                           <input
                             type="number"
                             min="0"
-                            className="w-full text-right rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-slate-100 font-mono"
+                            className="w-full text-right rounded-lg border border-token-border-interactive bg-surface-input px-2 py-1.5 text-xs text-token-text-primary font-mono"
                             value={line.sale_price}
                             onChange={(e) => setLine(index, { sale_price: e.target.value })}
                           />
@@ -416,7 +418,7 @@ export default function InventoryGrn() {
                           <input
                             type="number"
                             min="1"
-                            className="w-full text-right rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-slate-100 font-mono"
+                            className="w-full text-right rounded-lg border border-token-border-interactive bg-surface-input px-2 py-1.5 text-xs text-token-text-primary font-mono"
                             value={line.quantity}
                             onChange={(e) => setLine(index, { quantity: e.target.value })}
                           />
@@ -425,27 +427,15 @@ export default function InventoryGrn() {
                           <input
                             type="number"
                             min="0"
-                            className="w-full text-right rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-slate-100 font-mono"
+                            className="w-full text-right rounded-lg border border-token-border-interactive bg-surface-input px-2 py-1.5 text-xs text-token-text-primary font-mono"
                             value={line.damaged_qty}
                             onChange={(e) => setLine(index, { damaged_qty: e.target.value })}
                           />
                         </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold text-emerald-300">
-                          {money(costAmount)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold text-indigo-300">
-                          {money(salesAmount)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono text-slate-300">
-                          {pct(costMarginPct)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-bold text-amber-300">
-                          {pct(profitMarginPct)}
-                        </td>
                         <td className="px-3 py-2 text-center">
                           <button
                             onClick={() => removeLine(index)}
-                            className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+                            className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs font-bold text-rose-800 dark:text-rose-300 hover:bg-rose-500/20"
                           >
                             <X size={13} aria-hidden="true" />
                           </button>
@@ -459,11 +449,13 @@ export default function InventoryGrn() {
 
             {/* Summary Footer */}
             {(() => {
-              const totalCost = form.lines.reduce((sum, l) => {
+              const validLines = form.lines.filter((line) => Number(line.item_id) > 0 && Number(line.quantity) > 0);
+              const netUnits = validLines.reduce((sum, line) => sum + Math.max(0, Number(line.quantity) - Number(line.damaged_qty || 0)), 0);
+              const totalCost = validLines.reduce((sum, l) => {
                 const accepted = Math.max(0, Number(l.quantity || 0) - Number(l.damaged_qty || 0));
                 return sum + accepted * Number(l.unit_cost || 0);
               }, 0);
-              const totalSales = form.lines.reduce((sum, l) => {
+              const totalSales = validLines.reduce((sum, l) => {
                 const accepted = Math.max(0, Number(l.quantity || 0) - Number(l.damaged_qty || 0));
                 const matchedItem = (items || []).find((i) => String(i.id) === String(l.item_id));
                 const sp = Number(l.sale_price || matchedItem?.sale_price || 0);
@@ -475,21 +467,25 @@ export default function InventoryGrn() {
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
                   <div className="flex flex-wrap items-center gap-6">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Cost Amount</div>
-                      <div className="text-sm font-extrabold text-emerald-300">{money(totalCost)}</div>
+                      <div className="text-xs text-token-text-secondary">Units added to stock</div>
+                      <div className="text-sm font-extrabold text-token-text-primary">{netUnits}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Sales Amount</div>
-                      <div className="text-sm font-extrabold text-indigo-300">{money(totalSales)}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-token-text-secondary">Total Cost Amount</div>
+                      <div className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300">{money(totalCost)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Est. Profit Margin</div>
-                      <div className="text-sm font-extrabold text-amber-300">{pct(overallProfitMargin)}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-token-text-secondary">Total Sales Amount</div>
+                      <div className="text-sm font-extrabold text-indigo-700 dark:text-indigo-300">{money(totalSales)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-token-text-secondary">Est. Profit Margin</div>
+                      <div className="text-sm font-extrabold text-amber-700 dark:text-amber-300">{pct(overallProfitMargin)}</div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button onClick={addLine} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-white/10">
+                    <button onClick={addLine} className="rounded-lg border border-token-border-subtle dark:border-white/15 bg-surface-ground dark:bg-white/5 px-4 py-2 text-xs font-bold text-token-text-secondary dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/10">
                       + Add Row
                     </button>
                     <button
@@ -507,32 +503,31 @@ export default function InventoryGrn() {
         </AppCard>
       )}
 
+      {activeTab === "history" && (filterSupplierId || receiptId) && (
+        <button type="button" className="mb-2 text-sm font-semibold text-indigo-700 underline dark:text-indigo-300" onClick={() => { setSearchParams({}); setPage(1); }}>Show all receipts</button>
+      )}
       {activeTab === "history" && (
         <AppCard
           title="GRN History & Reports"
           actions={(
             <div className="flex items-center gap-2">
-              <input value={historyQuery} onChange={(e) => { setHistoryQuery(e.target.value); setPage(1); }} placeholder="Search GRN history..." className="rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-slate-100" />
-              <button onClick={() => downloadCsv("inventory-grn-history.csv", [
+              <input value={historyQuery} onChange={(e) => { setHistoryQuery(e.target.value); setPage(1); }} placeholder="Search GRN history..." className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-1.5 text-xs text-token-text-primary" />
+              <InventoryExport onCsv={() => downloadCsv("inventory-grn-history.csv", [
                 { label: "GRN", value: "grn_no" },
                 { label: "Supplier", value: "supplier_name" },
                 { label: "PO", value: "po_number" },
                 { label: "Invoice", value: "invoice_no" },
                 { label: "Note", value: "note" },
                 { label: "Created At", value: "created_at" },
-              ], historyFiltered)} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200">
-                Export CSV
-              </button>
-              <button onClick={async () => downloadPdf("inventory-grn-history", "Inventory GRN History Report", [
+              ], historyFiltered)}
+                onPdf={async () => downloadPdf("inventory-grn-history", "Inventory GRN History Report", [
                 { label: "GRN", value: "grn_no" },
                 { label: "Supplier", value: "supplier_name" },
                 { label: "PO", value: "po_number" },
                 { label: "Invoice", value: "invoice_no" },
                 { label: "Note", value: "note" },
                 { label: "Created At", value: "created_at" },
-              ], historyFiltered)} className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200">
-                Export PDF
-              </button>
+              ], historyFiltered)} />
             </div>
           )}
         >
@@ -540,21 +535,21 @@ export default function InventoryGrn() {
             maxHeight={420}
             rows={pageRows}
             columns={[
-              { key: "grn_no", label: "GRN", render: (r) => <span className="text-indigo-300">{r.grn_no}</span> },
-              { key: "supplier_name", label: "Supplier", render: (r) => <span className="text-slate-200">{r.supplier_name}</span> },
-              { key: "po_number", label: "PO", render: (r) => <span className="text-slate-400">{r.po_number || "-"}</span> },
-              { key: "invoice_no", label: "Invoice", render: (r) => <span className="text-slate-400">{r.invoice_no || "-"}</span> },
+              { key: "grn_no", label: "GRN", render: (r) => <span className="text-indigo-700 dark:text-indigo-300">{r.grn_no}</span> },
+              { key: "supplier_name", label: "Supplier", render: (r) => <span className="text-token-text-primary">{r.supplier_name}</span> },
+              { key: "po_number", label: "PO", render: (r) => <span className="text-token-text-secondary">{r.po_number || "-"}</span> },
+              { key: "invoice_no", label: "Invoice", render: (r) => <span className="text-token-text-secondary">{r.invoice_no || "-"}</span> },
               {
                 key: "status",
                 label: "Status",
                 render: (r) => (
-                  <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${r.is_cancelled ? "bg-rose-500/15 text-rose-300" : "bg-emerald-500/15 text-emerald-300"}`}>
+                  <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${r.is_cancelled ? "bg-rose-500/15 text-rose-800 dark:text-rose-300" : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"}`}>
                     {r.is_cancelled ? "Cancelled" : "Active"}
                   </span>
                 ),
               },
-              { key: "grn_total", label: "Total", align: "right", render: (r) => <span className="text-slate-300">{money(r.grn_total || 0)}</span> },
-              { key: "note", label: "Note", render: (r) => <span className="text-slate-400">{r.note || "-"}</span> },
+              { key: "grn_total", label: "Total", align: "right", render: (r) => <span className="text-token-text-secondary">{money(r.grn_total || 0)}</span> },
+              { key: "note", label: "Note", render: (r) => <span className="text-token-text-secondary">{r.note || "-"}</span> },
               { key: "created_at", label: "Date", render: (r) => <span className="text-slate-500">{r.created_at ? new Date(r.created_at).toLocaleString() : "-"}</span> },
               {
                 key: "actions",
@@ -565,7 +560,7 @@ export default function InventoryGrn() {
                     {!r.is_cancelled && (
                       <button
                         onClick={() => cancelGrn(r)}
-                        className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs text-rose-200"
+                        className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs text-rose-800 dark:text-rose-200"
                       >
                         Cancel
                       </button>
@@ -573,7 +568,7 @@ export default function InventoryGrn() {
                     <button
                       onClick={() => printGrn(r.id)}
                       disabled={printingId === r.id}
-                      className="rounded border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-200 disabled:opacity-50"
+                      className="rounded border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-800 dark:text-indigo-200 disabled:opacity-50"
                     >
                       {printingId === r.id ? "Preparing..." : "Print GRN"}
                     </button>
@@ -582,7 +577,7 @@ export default function InventoryGrn() {
               },
             ]}
           />
-          <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+          <div className="mt-2 flex items-center justify-between text-xs text-token-text-secondary">
             <span>{historyFiltered.length} entries</span>
             <div className="inline-flex items-center gap-1">
               <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Prev</button>

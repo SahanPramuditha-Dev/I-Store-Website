@@ -1,6 +1,6 @@
-# iStore Release Workflow
+# E Store Release Workflow
 
-This guide explains how to use the automated release workflow for the iStore Electron desktop application.
+This guide explains how to use the automated release workflow for the E Store Electron desktop application.
 
 ## Overview
 

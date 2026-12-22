@@ -69,9 +69,9 @@ const DEFAULTS = {
 
 function RowToggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -82,10 +82,10 @@ function RowToggle({ label, checked, onChange, hint }) {
 function NumberField({ label, value, onChange, min = 0, suffix }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <div className="flex gap-2">
         <Input type="number" min={min} value={Number(value || 0)} onChange={(e) => onChange(Number(e.target.value || 0))} />
-        {suffix ? <span className="px-3 py-2 rounded-lg border border-white/10 bg-white/5 text-xs text-slate-300 grid place-items-center">{suffix}</span> : null}
+        {suffix ? <span className="px-3 py-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-xs text-token-text-secondary dark:text-slate-300 grid place-items-center">{suffix}</span> : null}
       </div>
     </label>
   );
@@ -94,7 +94,7 @@ function NumberField({ label, value, onChange, min = 0, suffix }) {
 function TextField({ label, value, onChange }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <Input value={value || ""} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
@@ -165,7 +165,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           <TextField label="Currency code" value={data.currency_locale.currency} onChange={(v) => updatePath("currency_locale.currency", v)} />
           <TextField label="Currency symbol" value={data.currency_locale.currency_symbol} onChange={(v) => updatePath("currency_locale.currency_symbol", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Symbol position</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Symbol position</span>
             <Select value={data.currency_locale.currency_symbol_position || "Before amount"} onChange={(e) => updatePath("currency_locale.currency_symbol_position", e.target.value)}>
               <option>Before amount</option>
               <option>After amount</option>
@@ -173,7 +173,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           </label>
           <NumberField label="Decimal places" value={data.currency_locale.decimal_places} onChange={(v) => updatePath("currency_locale.decimal_places", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Thousand separator</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Thousand separator</span>
             <Select value={data.currency_locale.thousand_separator || ","} onChange={(e) => updatePath("currency_locale.thousand_separator", e.target.value)}>
               <option value=",">,</option>
               <option value=".">.</option>
@@ -181,7 +181,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Date format</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Date format</span>
             <Select value={data.currency_locale.date_format || "DD/MM/YYYY"} onChange={(e) => updatePath("currency_locale.date_format", e.target.value)}>
               <option>DD/MM/YYYY</option>
               <option>YYYY-MM-DD</option>
@@ -189,14 +189,14 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Time format</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Time format</span>
             <Select value={data.currency_locale.time_format || "12-hour"} onChange={(e) => updatePath("currency_locale.time_format", e.target.value)}>
               <option>12-hour</option>
               <option>24-hour</option>
             </Select>
           </label>
           <SectionCard title="Sample Formatting" className="md:col-span-2">
-            <p className="text-sm text-slate-200">
+            <p className="text-sm text-slate-700 dark:text-slate-200">
               {formatMoneySample(
                 data.currency_locale.currency_symbol || "LKR",
                 data.currency_locale.currency_symbol_position || "Before amount",
@@ -221,7 +221,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           <TextField label="Tax name" value={data.tax_configuration.tax_name} onChange={(v) => updatePath("tax_configuration.tax_name", v)} />
           <NumberField label="Tax rate" value={data.tax_configuration.tax_rate_percent} onChange={(v) => updatePath("tax_configuration.tax_rate_percent", v)} suffix="%" />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Tax mode</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Tax mode</span>
             <Select value={data.tax_configuration.tax_mode || "Exclusive"} onChange={(e) => updatePath("tax_configuration.tax_mode", e.target.value)}>
               <option>Exclusive</option>
               <option>Inclusive</option>
@@ -237,7 +237,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           <TextField label="Service charge name" value={data.tax_configuration.service_charge_name} onChange={(v) => updatePath("tax_configuration.service_charge_name", v)} />
           <NumberField label="Service charge rate" value={data.tax_configuration.service_charge_rate_percent} onChange={(v) => updatePath("tax_configuration.service_charge_rate_percent", v)} suffix="%" />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Service charge on</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Service charge on</span>
             <Select value={data.tax_configuration.service_charge_on || "Repairs only"} onChange={(e) => updatePath("tax_configuration.service_charge_on", e.target.value)}>
               <option>Repairs only</option>
               <option>Products only</option>
@@ -281,7 +281,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
                   </div>
                   <button
                     type="button"
-                    className="col-span-1 grid place-items-center text-rose-300 hover:text-rose-200"
+                    className="col-span-1 grid place-items-center text-rose-700 dark:text-rose-300 hover:text-rose-200"
                     onClick={() =>
                       updateMany((next) => {
                         next.payment_methods.custom_methods.splice(idx, 1);
@@ -326,7 +326,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           <RowToggle label="Require daily reconciliation" checked={data.cash_drawer.require_daily_reconciliation} onChange={(v) => updatePath("cash_drawer.require_daily_reconciliation", v)} />
           <NumberField label="Opening float amount" value={data.cash_drawer.opening_float_amount} onChange={(v) => updatePath("cash_drawer.opening_float_amount", v)} suffix="LKR" />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Reconciliation reminder time</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Reconciliation reminder time</span>
             <Input type="time" value={data.cash_drawer.reconciliation_reminder_time || "19:00"} onChange={(e) => updatePath("cash_drawer.reconciliation_reminder_time", e.target.value)} />
           </label>
         </div>
@@ -339,7 +339,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Financial year start month</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Financial year start month</span>
             <Select value={data.financial_year.financial_year_start_month || "January"} onChange={(e) => updatePath("financial_year.financial_year_start_month", e.target.value)}>
               {["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m) => (
                 <option key={m}>{m}</option>
@@ -360,7 +360,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           <RowToggle label="Enable commission tracking" checked={data.commission_settings.enable_commission_tracking} onChange={(v) => updatePath("commission_settings.enable_commission_tracking", v)} />
           <RowToggle label="Per-staff commission override" checked={data.commission_settings.per_staff_commission_override} onChange={(v) => updatePath("commission_settings.per_staff_commission_override", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Sales commission type</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Sales commission type</span>
             <Select value={data.commission_settings.sales_commission_type || "% of sale value"} onChange={(e) => updatePath("commission_settings.sales_commission_type", e.target.value)}>
               <option>% of sale value</option>
               <option>Flat amount</option>
@@ -368,7 +368,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           </label>
           <NumberField label="Default sales commission rate" value={data.commission_settings.default_sales_commission_rate_percent} onChange={(v) => updatePath("commission_settings.default_sales_commission_rate_percent", v)} suffix="%" />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Repair commission type</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Repair commission type</span>
             <Select value={data.commission_settings.repair_commission_type || "% of repair value"} onChange={(e) => updatePath("commission_settings.repair_commission_type", e.target.value)}>
               <option>% of repair value</option>
               <option>Flat amount</option>
@@ -376,7 +376,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           </label>
           <NumberField label="Default repair commission rate" value={data.commission_settings.default_repair_commission_rate_percent} onChange={(v) => updatePath("commission_settings.default_repair_commission_rate_percent", v)} suffix="%" />
           <label className="flex flex-col gap-1.5 md:col-span-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Commission calculated on</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Commission calculated on</span>
             <Select value={data.commission_settings.commission_calculated_on || "Net (after discount)"} onChange={(e) => updatePath("commission_settings.commission_calculated_on", e.target.value)}>
               <option>Net (after discount)</option>
               <option>Gross (before discount)</option>
@@ -390,7 +390,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
   const sidePreview = ({ data }) => (
     <SectionCard title="Quick Preview">
       <p className="text-xs text-slate-500">Sample Amount</p>
-      <p className="text-lg font-black text-white mt-1">
+      <p className="text-lg font-black text-slate-900 dark:text-white mt-1">
         {formatMoneySample(
           data.currency_locale.currency_symbol,
           data.currency_locale.currency_symbol_position,
@@ -398,7 +398,7 @@ export default function FinancialSettingsPanel({ sectionValue, onSectionChange, 
           data.currency_locale.thousand_separator
         )}
       </p>
-      <p className="text-xs text-slate-400 mt-2">
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
         Tax: {Number(data.tax_configuration.tax_rate_percent || 0)}% • Service: {Number(data.tax_configuration.service_charge_rate_percent || 0)}%
       </p>
     </SectionCard>

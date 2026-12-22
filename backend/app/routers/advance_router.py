@@ -3,6 +3,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from app.core.tenant_guard import scope_query
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_permission
@@ -43,6 +44,7 @@ from app.services.advance_service import (
     ADVANCE_STATUS_RECEIVED,
     ADVANCE_STATUS_REFUNDED,
     apply_advance_to_invoice,
+    record_checkout_payment_balances,
     as_money,
     available_advances_query,
     calc_advance_effective_paid,
@@ -527,11 +529,12 @@ def get_advance_payment(
 )
 def get_advance_payment_receipt(
     advance_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     advance = (
-        db.query(AdvancePayment)
+        scope_query(db.query(AdvancePayment), AdvancePayment, request, branch_scoped=True)
         .filter(AdvancePayment.id == int(advance_id), AdvancePayment.is_deleted == False)  # noqa: E712
         .first()
     )
@@ -593,11 +596,12 @@ def get_advance_payment_receipt(
 )
 def print_advance_payment_receipt(
     advance_id: int,
+    request: Request,
     paper: str = Query(default="thermal_80"),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    receipt = get_advance_payment_receipt(advance_id=advance_id, db=db, _=_)
+    receipt = get_advance_payment_receipt(advance_id=advance_id, request=request, db=db, _=_)
     store = get_store_profile_print_data(db)
     return HTMLResponse(render_advance_receipt_html(receipt, store, thermal=str(paper).lower() != "a4"))
 
@@ -702,6 +706,7 @@ def apply_advance_payment(
     invoice_payments_total = as_money(float(invoice.amount_paid or 0) + float(payment.amount or 0))
     invoice.amount_paid = invoice_payments_total
     invoice.balance_due = as_money(max(0.0, float(invoice.total or 0) - invoice_payments_total))
+    payment.balance_after = invoice.balance_due
     invoice.payment_status = "paid" if invoice.balance_due <= 0 else "partial"
 
     sync_repair_advance_totals(db, advance.repair_ticket_id)
@@ -1352,10 +1357,11 @@ def create_invoice_from_reservation(
         created_by_id=current_user.id if current_user else None,
     )
 
+    checkout_payments = []
     if direct_paid_now > 0:
         if method_key == "mixed":
             if cash_amount > 0:
-                db.add(
+                checkout_payments.append(
                     InvoicePayment(
                         payment_number=next_number(db, "PAY"),
                         invoice_id=sale.id,
@@ -1368,7 +1374,7 @@ def create_invoice_from_reservation(
                     )
                 )
             if card_amount > 0:
-                db.add(
+                checkout_payments.append(
                     InvoicePayment(
                         payment_number=next_number(db, "PAY"),
                         invoice_id=sale.id,
@@ -1381,7 +1387,7 @@ def create_invoice_from_reservation(
                     )
                 )
         else:
-            db.add(
+            checkout_payments.append(
                 InvoicePayment(
                     payment_number=next_number(db, "PAY"),
                     invoice_id=sale.id,
@@ -1394,8 +1400,10 @@ def create_invoice_from_reservation(
                 )
             )
 
+    db.add_all(checkout_payments)
+
     for advance, amount_to_apply in advances_applied_payload:
-        apply_advance_to_invoice(
+        payment = apply_advance_to_invoice(
             db=db,
             advance=advance,
             invoice_id=sale.id,
@@ -1403,6 +1411,9 @@ def create_invoice_from_reservation(
             user_id=current_user.id if current_user else None,
             note=f"Auto-applied from reservation invoice {sale.invoice_no}",
         )
+        checkout_payments.append(payment)
+
+    record_checkout_payment_balances(checkout_payments, sale.balance_due)
 
     row.linked_invoice_id = sale.id
     row.status = "completed" if balance_due <= 0 else "invoiced"
@@ -1417,6 +1428,9 @@ def create_invoice_from_reservation(
         description=f"Reservation converted to invoice {sale.invoice_no}",
         new_value={"invoice_id": sale.id, "invoice_no": sale.invoice_no, "balance_due": balance_due},
     )
+    from app.routers.invoices_router import archive_issued_invoice
+
+    archive_issued_invoice(db, sale)
     db.commit()
     db.refresh(row)
     return {

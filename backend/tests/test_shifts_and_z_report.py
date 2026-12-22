@@ -131,6 +131,11 @@ def test_full_shift_lifecycle_x_and_z_reports():
         is_voided=False
     )
     db.add_all([sale1, sale2, sale3])
+    db.flush()
+    from app.models import InvoicePayment
+    from app.routers.shifts_router import get_shift_transactions
+
+    db.add(InvoicePayment(invoice_id=sale1.id, received_by=cashier.id, amount=5000, payment_method="cash"))
     db.commit()
 
     # 3. Check Current Shift status: Opening Float (10,000) + Cash Sales (12,500) = Expected (22,500)
@@ -181,6 +186,12 @@ def test_full_shift_lifecycle_x_and_z_reports():
     assert recon_rec.status == "Closed"
     assert recon_rec.counted_cash_total == 7500.0
     assert recon_rec.cash_drops_total == 15000.0
+    ledger = get_shift_transactions(shift_id, req, db, limit=25, offset=0)
+    assert [payment["amount"] for payment in ledger["payments"]] == [5000]
+    assert ledger["refunds"] == []
+    with pytest.raises(Exception) as outside_branch:
+        get_shift_transactions(shift_id, _create_mock_request(201, 2012), db, limit=25, offset=0)
+    assert outside_branch.value.status_code == 404
     db.close()
 
 

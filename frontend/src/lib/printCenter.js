@@ -1,5 +1,13 @@
-import api from "./api";
-// We no longer need printBridge here because POS will route to PrintCenter to natively render components
+export const PRINTER_PROFILES_KEY = "istore.printCenter.documentProfiles";
+
+export function loadPrinterProfiles() {
+  try {
+    const data = JSON.parse(localStorage.getItem(PRINTER_PROFILES_KEY) || "{}");
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
+}
 
 const TYPE_ALIASES = {
   receipt: "sales_receipt",
@@ -9,6 +17,7 @@ const TYPE_ALIASES = {
   return: "return_receipt",
   advance: "advance_receipt",
   repair: "repair_job_card",
+  job_card: "repair_job_card",
   warranty: "warranty_certificate",
   barcode: "barcode_sheet",
   label: "product_label",
@@ -26,7 +35,7 @@ export function buildPrintCenterPath({ type = "sales_receipt", ref = "", paper =
 
 export async function openPrintCenter(navigate, intent = {}) {
   if (typeof navigate !== "function") return;
-  const path = buildPrintCenterPath(intent);
-  // Auto-print will immediately trigger the print dialog in PrintCenter
-  navigate(`${path}&autoPrint=true`);
+  const type = TYPE_ALIASES[intent.type] || intent.type || "sales_receipt";
+  const profile = loadPrinterProfiles()[type];
+  navigate(buildPrintCenterPath({ ...intent, type, paper: profile?.paper || intent.paper }));
 }

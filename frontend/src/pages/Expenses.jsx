@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CheckCircle2, Filter, Plus, ReceiptText, Search, Trash2, Wallet, XCircle } from "lucide-react";
 import { useFetch } from "../hooks/useFetch";
 import api from "../lib/api";
@@ -48,7 +49,12 @@ export default function Expenses() {
   const { data: summaryRaw, setData: setSummaryRaw } = useFetch("/expenses/summary");
   const { data: suppliersRaw } = useFetch("/inventory/suppliers");
 
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [params] = useSearchParams();
+  const pendingOnly = params.get("status") === "pending";
+  const [statusFilter, setStatusFilter] = useState(pendingOnly ? "Pending Approval" : "all");
+  useEffect(() => {
+    setStatusFilter(pendingOnly ? "Pending Approval" : "all");
+  }, [pendingOnly]);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -146,7 +152,7 @@ export default function Expenses() {
     }
   };
 
-  if (loading) return <div className="h-64 grid place-items-center text-slate-400">Loading expenses...</div>;
+  if (loading) return <div className="h-64 grid place-items-center text-slate-500 dark:text-slate-400">Loading expenses...</div>;
 
   return (
     <div className="min-h-0 space-y-3 pb-3">
@@ -163,7 +169,7 @@ export default function Expenses() {
           </>
         }
       />
-      <SectionCard title="Filters" right={<Filter size={16} className="text-slate-400" />}>
+      <SectionCard title="Filters" right={<Filter size={16} className="text-slate-500 dark:text-slate-400" />}>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
           <div className="relative md:col-span-2">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -210,9 +216,9 @@ export default function Expenses() {
           <EmptyState
             title="No expenses recorded"
             text="Add the first operating expense when rent, utilities, salaries, or supplier costs occur."
-            action={<Button size="sm" onClick={() => setShowForm(true)}><Plus size={14} /> Add Expense</Button>}
+            action={<Button size="sm" onClick={() => setShowCreate(true)}><Plus size={14} /> Add Expense</Button>}
           />
-        ) : <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+        ) : <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
           <Table>
             <thead>
               <tr>
@@ -235,7 +241,7 @@ export default function Expenses() {
                   <td>{row.category || "-"}</td>
                   <td>{row.description || "-"}</td>
                   <td>{row.vendor_name || row.supplier_name || "-"}</td>
-                  <td className="font-bold text-white">{money(row.amount)}</td>
+                  <td className="font-bold text-slate-900 dark:text-white">{money(row.amount)}</td>
                   <td><Badge tone={statusTone(row.status)}>{row.status}</Badge></td>
                   <td>{row.created_by_name || "System"}</td>
                   <td>
@@ -268,11 +274,6 @@ export default function Expenses() {
         onClose={() => setShowCreate(false)}
         title="Create Expense"
         panelClassName="max-w-3xl"
-        headerActions={
-          <button onClick={() => setShowCreate(false)} className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors">
-            <XCircle size={20} />
-          </button>
-        }
       >
         <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-2">
           <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="field !py-2.5 !px-3 !text-sm">
@@ -295,7 +296,7 @@ export default function Expenses() {
             <option value="Bank Transfer">Bank Transfer</option>
             <option value="Credit">Credit</option>
           </Select>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 md:col-span-2">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 md:col-span-2">
             <input
               type="checkbox"
               checked={form.is_recurring}

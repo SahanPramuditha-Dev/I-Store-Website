@@ -18,7 +18,7 @@ function daysBetween(fromIso, toIso) {
 
 function SimpleTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -30,7 +30,7 @@ function SimpleTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="text-slate-400 py-6">
+              <td colSpan={columns.length} className="text-slate-500 dark:text-slate-400 py-6">
                 {emptyLabel}
               </td>
             </tr>

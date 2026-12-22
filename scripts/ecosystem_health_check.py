@@ -4,7 +4,7 @@ ecosystem_health_check.py
 =========================
 Comprehensive automated diagnostic check for the 3-repository E-Store ecosystem:
 1. SaaS Control Center (Cryptographic Keyring, Tenant Isolation, Licensing API)
-2. I-Store ERP (Database connectivity, Schema migrations, License verification, Outbox queue)
+2. E Store ERP (Database connectivity, Schema migrations, License verification, Outbox queue)
 3. Customer Portal (Distribution build check, Dual-Mode auth readiness)
 """
 
@@ -23,7 +23,7 @@ def print_header(title: str):
     print("=" * 70)
 
 def check_erp_subsystems():
-    print_header("1. I-Store ERP Subsystem Diagnostics")
+    print_header("1. E Store ERP Subsystem Diagnostics")
     
     # 1. Database Connection
     try:
@@ -114,7 +114,7 @@ def check_customer_portal():
 
 def main():
     print("\n======================================================================")
-    print("      E-STORE / I-STORE ECOSYSTEM HEALTH CHECK & AUDIT SUITE")
+    print("      E Store Ecosystem HEALTH CHECK & AUDIT SUITE")
     print("======================================================================")
     check_erp_subsystems()
     check_control_center()

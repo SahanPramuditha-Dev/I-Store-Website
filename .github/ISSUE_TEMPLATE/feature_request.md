@@ -1,6 +1,6 @@
 ---
 name: 💡 Feature Request
-description: Suggest an idea or feature enhancement for iStore ERP
+description: Suggest an idea or feature enhancement for E Store ERP
 title: "[FEATURE] "
 labels: ["enhancement"]
 assignees: []

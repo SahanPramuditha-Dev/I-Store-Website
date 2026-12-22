@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { BriefcaseBusiness, CreditCard, Percent, Boxes, Wrench, Users, ReceiptText, Plus, Trash2 } from "lucide-react";
 import { Input, Select, Button, Badge, SectionCard } from "../../components/UI";
+import ReceivingAccounts, { CardPaymentSettings } from "./ReceivingAccounts";
 import SettingsSectionShell from "./SettingsSectionShell";
 
 const DEFAULTS = {
@@ -8,6 +9,7 @@ const DEFAULTS = {
     allow_credit_sales: true,
     default_credit_limit: 50000,
     max_credit_override: 100000,
+    credit_days: 30,
     allow_selling_below_cost: false,
     require_customer_above: 10000,
     auto_apply_loyalty_discount: false,
@@ -109,9 +111,9 @@ const DEFAULTS = {
 
 function RowToggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -122,10 +124,10 @@ function RowToggle({ label, checked, onChange, hint }) {
 function NumberField({ label, value, onChange, min = 0, suffix }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <div className="flex gap-2">
         <Input type="number" min={min} value={Number(value || 0)} onChange={(e) => onChange(Number(e.target.value || 0))} />
-        {suffix ? <span className="px-3 py-2 rounded-lg border border-white/10 bg-white/5 text-xs text-slate-300 grid place-items-center">{suffix}</span> : null}
+        {suffix ? <span className="px-3 py-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-xs text-token-text-secondary dark:text-slate-300 grid place-items-center">{suffix}</span> : null}
       </div>
     </label>
   );
@@ -134,7 +136,7 @@ function NumberField({ label, value, onChange, min = 0, suffix }) {
 function TextField({ label, value, onChange }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <Input value={value || ""} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
@@ -223,12 +225,13 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
           <RowToggle label="Allow split payments" checked={data.sales_pos_rules.allow_split_payments} onChange={(v) => updatePath("sales_pos_rules.allow_split_payments", v)} />
           <RowToggle label="Enable rounding" checked={data.sales_pos_rules.enable_rounding} onChange={(v) => updatePath("sales_pos_rules.enable_rounding", v)} />
           <RowToggle label="Allow selling below cost price" checked={data.sales_pos_rules.allow_selling_below_cost} onChange={(v) => updatePath("sales_pos_rules.allow_selling_below_cost", v)} />
-          <NumberField label="Default credit limit" value={data.sales_pos_rules.default_credit_limit} onChange={(v) => updatePath("sales_pos_rules.default_credit_limit", v)} suffix="LKR" />
-          <NumberField label="Max credit override (manager)" value={data.sales_pos_rules.max_credit_override} onChange={(v) => updatePath("sales_pos_rules.max_credit_override", v)} suffix="LKR" />
+          <NumberField label="Most a customer may owe" value={data.sales_pos_rules.default_credit_limit} onChange={(v) => updatePath("sales_pos_rules.default_credit_limit", v)} suffix="LKR" />
+          <NumberField label="Most a customer may owe when a manager sells" value={data.sales_pos_rules.max_credit_override} onChange={(v) => updatePath("sales_pos_rules.max_credit_override", v)} suffix="LKR" />
+          <NumberField label="Days to pay an invoice" value={data.sales_pos_rules.credit_days} onChange={(v) => updatePath("sales_pos_rules.credit_days", v)} suffix="days" />
           <NumberField label="Require customer above" value={data.sales_pos_rules.require_customer_above} onChange={(v) => updatePath("sales_pos_rules.require_customer_above", v)} suffix="LKR" />
           <TextField label="Walk-in customer default name" value={data.sales_pos_rules.walk_in_customer_default_name} onChange={(v) => updatePath("sales_pos_rules.walk_in_customer_default_name", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Default payment method</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Default payment method</span>
             <Select value={data.sales_pos_rules.default_payment_method || "Cash"} onChange={(e) => updatePath("sales_pos_rules.default_payment_method", e.target.value)}>
               <option>Cash</option>
               <option>Card</option>
@@ -237,7 +240,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Rounding rule</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Rounding rule</span>
             <Select value={data.sales_pos_rules.rounding_rule || "Nearest 1.00"} onChange={(e) => updatePath("sales_pos_rules.rounding_rule", e.target.value)}>
               <option>Nearest 1.00</option>
               <option>Nearest 0.50</option>
@@ -245,6 +248,8 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
               <option>No rounding</option>
             </Select>
           </label>
+          <div className="md:col-span-2"><CardPaymentSettings /></div>
+          <div className="md:col-span-2"><ReceivingAccounts /></div>
         </div>
       ),
     },
@@ -335,7 +340,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
             <NumberField label="Require receipt reference above" value={data.expense_rules.require_receipt_reference_above} onChange={(v) => updatePath("expense_rules.require_receipt_reference_above", v)} suffix="LKR" />
             <NumberField label="Approval required above" value={data.expense_rules.approval_required_above} onChange={(v) => updatePath("expense_rules.approval_required_above", v)} suffix="LKR" />
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Who approves expenses</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Who approves expenses</span>
               <Select value={data.expense_rules.who_approves_expenses || "Manager"} onChange={(e) => updatePath("expense_rules.who_approves_expenses", e.target.value)}>
                 <option>Manager</option>
                 <option>Admin</option>
@@ -369,7 +374,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
                   </div>
                   <button
                     type="button"
-                    className="col-span-1 text-rose-300 hover:text-rose-200 grid place-items-center"
+                    className="col-span-1 text-rose-700 dark:text-rose-300 hover:text-rose-200 grid place-items-center"
                     onClick={() =>
                       updateMany((next) => {
                         next.expense_rules.expense_categories.splice(idx, 1);
@@ -493,7 +498,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
                   </div>
                   <button
                     type="button"
-                    className="col-span-1 text-rose-300 hover:text-rose-200 grid place-items-center"
+                    className="col-span-1 text-rose-700 dark:text-rose-300 hover:text-rose-200 grid place-items-center"
                     onClick={() =>
                       updateMany((next) => {
                         next.return_refund_rules.return_reasons.splice(idx, 1);

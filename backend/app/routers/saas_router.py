@@ -1,7 +1,7 @@
 """
 saas_router.py
 ==============
-FastAPI Router for E-Store SaaS Control Center, Multi-Tenant Management,
+FastAPI Router for E Store SaaS Control Center, Multi-Tenant Management,
 Subscriptions, and Remote POS Device Licensing & Telemetry.
 """
 
@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.config import settings as app_settings
 from app.database import get_db
 from app.auth import get_current_user, get_current_user_optional, require_admin
 from app.models import User, SaaSPlan, Organization, Branch, POSDevice, Subscription
@@ -399,7 +400,7 @@ def get_license_status():
 def activate_ed25519_license(payload: SignedLicenseActivationRequest):
     """
     Installs and cryptographically verifies an Ed25519 signed license token
-    issued by the central E-Store Control Center.
+    issued by the central E Store Control Center.
     """
     is_valid, msg, validated_payload = verify_license_token(
         token_data=payload.token_data,
@@ -466,7 +467,7 @@ def push_license_update(payload: SignedLicenseActivationRequest, db: Session = D
 
 
 class LicenseKeyActivationRequest(BaseModel):
-    license_key: str = Field(..., description="E-Store license key string (e.g. ISTORE-IPOINT-KOTUGODA-2026)")
+    license_key: str = Field(..., description="E Store license key string (e.g. ESTORE-XXXX-XXXX-XXXX)")
     machine_fingerprint: Optional[str] = Field(None, description="Hardware fingerprint identifier")
 
 
@@ -482,6 +483,9 @@ def activate_by_license_key(payload: LicenseKeyActivationRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="License key cannot be empty."
         )
+    if clean_key.startswith(("ESTORE-MASTER-", "ISTORE-MASTER-")):
+        # Never pass the master key on to the license server.
+        raise HTTPException(status_code=400, detail="The master key works in the installed E Store app, not in a browser.")
     if not payload.machine_fingerprint or len(payload.machine_fingerprint.strip()) < 8:
         raise HTTPException(status_code=400, detail="A valid machine fingerprint is required.")
 
@@ -502,7 +506,7 @@ def activate_by_license_key(payload: LicenseKeyActivationRequest):
                                 "license_key": clean_key,
                                 "machine_fingerprint": payload.machine_fingerprint.strip(),
                                 "machine_name": "POS Station",
-                                "app_version": os.getenv("ISTORE_APP_VERSION", "1.1.127")
+                                "app_version": app_settings.app_version
                             }
                         )
                         if resp.status_code == 200:
@@ -576,10 +580,10 @@ def activate_by_license_key(payload: LicenseKeyActivationRequest):
     }
 
     t_info = TENANT_DIRECTORY.get(tenant_code, {
-        "tenant_name": tenant_code or "E-Store Retail",
+        "tenant_name": tenant_code or "E Store Retail",
         "shop_name": shop_code or "Main Branch",
         "industry_code": industry_code,
-        "tagline": "E-Store Business Suite",
+        "tagline": "E Store Business Suite",
         "business_type": "Retail Store"
     })
 
@@ -617,7 +621,7 @@ def activate_by_license_key(payload: LicenseKeyActivationRequest):
 
 
 class MachineTransferClientRequest(BaseModel):
-    license_key: str = Field(..., description="E-Store license key string")
+    license_key: str = Field(..., description="E Store license key string")
     new_machine_fingerprint: str = Field(..., description="Target hardware fingerprint")
     old_machine_fingerprint: Optional[str] = None
     new_machine_name: Optional[str] = "Replacement POS"
@@ -638,7 +642,7 @@ def transfer_license_to_current_machine(payload: MachineTransferClientRequest):
         import subprocess
         from pathlib import Path
         candidate_paths = [
-            Path(r"c:\D\Projects\Websites\E Store Bussiness and License Platform\backend"),
+            Path(r"c:\D\Projects\Websites\E-Store\E Store Bussiness and License Platform\backend"),
             Path(__file__).resolve().parents[4] / "E Store Bussiness and License Platform" / "backend" if len(Path(__file__).resolve().parents) > 4 else None,
             Path(__file__).resolve().parents[3] / "E Store Bussiness and License Platform" / "backend" if len(Path(__file__).resolve().parents) > 3 else None,
         ]

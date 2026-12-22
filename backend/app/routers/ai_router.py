@@ -1,3 +1,4 @@
+from fastapi import Request
 from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -41,6 +42,7 @@ class DraftMessageRequest(BaseModel):
 @router.post("/chat", dependencies=[Depends(require_permission("reports.view"))])
 def ai_chat_endpoint(
     request: ChatRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
@@ -58,17 +60,18 @@ def ai_chat_endpoint(
     user_name = getattr(current_user, "full_name", getattr(current_user, "username", request.user_name or "Manager"))
     
     return StreamingResponse(
-        generate_ai_response_stream(messages_dict, db, user_role=user_role, user_name=user_name),
+        generate_ai_response_stream(messages_dict, db, http_request, user_role=user_role, user_name=user_name),
         media_type="text/plain"
     )
 
 @router.get("/context", dependencies=[Depends(require_permission("reports.view"))])
 def get_ai_store_context(
+    request: Request,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
     """Returns current store metrics context snapshot."""
-    return get_store_context(db)
+    return get_store_context(db, request)
 
 @router.post("/repair-diagnose", dependencies=[Depends(require_permission("repairs.create"))])
 def ai_diagnose_repair(
@@ -86,11 +89,12 @@ def ai_diagnose_repair(
 
 @router.get("/inventory-forecast", dependencies=[Depends(require_permission("inventory.view"))])
 def ai_inventory_forecast(
+    request: Request,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
     """AI restock advice and purchase strategy for low stock inventory."""
-    return forecast_inventory_restock(db)
+    return forecast_inventory_restock(db, request)
 
 class TestKeyRequest(BaseModel):
     api_key: Optional[str] = None
@@ -103,15 +107,7 @@ def test_gemini_key(
     current_user = Depends(get_current_user)
 ):
     """Tests if the provided Gemini API key or saved key can successfully reach Gemini API."""
-    import warnings
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=FutureWarning, module="google.generativeai")
-            import google.generativeai as genai
-    except ImportError:
-        raise HTTPException(status_code=500, detail="google-generativeai package not installed")
-
-    from app.services.ai_service import get_gemini_config
+    from app.services.ai_service import create_gemini_client, get_gemini_config
     db_key, db_model = get_gemini_config(db)
     test_key = (request.api_key or "").strip() or db_key
     test_model = (request.model or "").strip() or db_model or "gemini-2.5-flash"
@@ -129,17 +125,21 @@ def test_gemini_key(
         pass
 
     try:
-        genai.configure(api_key=test_key, transport="rest")
-        model = genai.GenerativeModel(test_model)
-        res = model.generate_content("Ping! Reply with 'PONG' only.", stream=False)
+        client = create_gemini_client(api_key=test_key)
+        if client is None:
+            raise HTTPException(status_code=503, detail="Gemini SDK is unavailable")
+        with client:
+            res = client.models.generate_content(model=test_model, contents="Ping! Reply with 'PONG' only.")
         return {
             "success": True,
             "model": test_model,
             "message": "Gemini API connection successful!",
             "response": res.text.strip() if res and res.text else "OK"
         }
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Gemini API test failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Gemini API test failed. Check the key, model and provider availability.")
 
 @router.post("/draft-message", dependencies=[Depends(require_permission("customers.view"))])
 def ai_draft_message(
@@ -157,17 +157,20 @@ def ai_draft_message(
 
 @router.get("/financial-forecast", dependencies=[Depends(require_permission("reports.view"))])
 def ai_financial_forecast(
+    request: Request,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
     """Predictive CFO analytics: 90-day financial trend projection, margin opportunities & expense savings."""
-    return forecast_financial_trends(db=db)
+    return forecast_financial_trends(db, request)
 
 @router.get("/repair-sla-risks", dependencies=[Depends(require_permission("repairs.view"))])
 def ai_repair_sla_risks(
+    request: Request,
+    use_ai: bool = True,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
     """Predictive SLA risk analyzer: monitors active tickets, predicts breaches & alerts managers."""
-    return analyze_repair_sla_risks(db=db)
+    return analyze_repair_sla_risks(db=db, request=request, use_ai=use_ai)
 

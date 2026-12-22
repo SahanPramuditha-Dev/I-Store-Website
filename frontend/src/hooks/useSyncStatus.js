@@ -154,5 +154,6 @@ export function useSyncStatus() {
     lastSyncAt,
     triggerSync,
     isElectron,
+    isOnline,
   };
 }

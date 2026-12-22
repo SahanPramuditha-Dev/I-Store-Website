@@ -9,8 +9,9 @@ from sqlalchemy.exc import OperationalError
 from app.database import get_db
 from app.auth import get_current_user, require_permission
 from app.core.tenant_guard import scope_query, stamp_tenant
+from app.services import stock_movement_types as stock_types
 from app.services.capability_service import has_capability
-from sqlalchemy import func, or_
+from sqlalchemy import String, cast, func, or_
 from app.services.storage import get_storage_service, validate_file, STORAGE_PREFIX_PRODUCTS
 from app.models import (
     ActivityLog,
@@ -161,9 +162,19 @@ def list_inventory(
     supplier_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
+    item_id: int | None = None,
+    stock_status: str | None = None,
+    product_type: str | None = None,
+    brand: str | None = None,
+    master_product_id: int | None = None,
+    recent_days: int | None = None,
+    item_ids: str | None = None,
+    sort: str = "updated",
 ):
     query = db.query(InventoryItem).filter(InventoryItem.is_deleted == False)  # noqa: E712
-    query = scope_query(query, InventoryItem, request)
+    query = scope_query(query, InventoryItem, request, branch_scoped=stock_status in ("Low Stock", "Out of Stock", "In Stock", "Needs Reorder"))
+    if item_id is not None:
+        query = query.filter(InventoryItem.id == item_id)
     if search:
         like = f"%{str(search).strip()}%"
         query = query.filter(
@@ -172,6 +183,7 @@ def list_inventory(
             | InventoryItem.barcode.ilike(like)
             | InventoryItem.brand.ilike(like)
             | InventoryItem.model.ilike(like)
+            | InventoryItem.category.ilike(like)
         )
     if category and not hasattr(category, 'default'):
         query = query.filter(InventoryItem.category == category)
@@ -182,12 +194,49 @@ def list_inventory(
             import logging
             logger = logging.getLogger(__name__)
             logger.debug(f"Supplier ID parse ignored: {e}")
+    if brand:
+        query = query.filter(InventoryItem.brand == brand)
+    if master_product_id:
+        query = query.filter(InventoryItem.master_product_id == master_product_id)
+    if recent_days and 0 < recent_days <= 365:
+        query = query.filter(InventoryItem.created_at >= utcnow() - timedelta(days=recent_days))
+    if item_ids is not None:
+        ids = [int(value) for value in item_ids.split(",")[:100] if value.isascii() and value.isdecimal() and len(value) <= 10]
+        query = query.filter(InventoryItem.id.in_(ids))
+    if product_type:
+        category_name = func.lower(func.trim(func.coalesce(InventoryItem.category, "")))
+        spare_part = category_name.in_(("spare parts", "displays", "batteries", "charging ports", "ic components", "repair tools"))
+        repair_service = category_name == "repair services"
+        stored_type = func.coalesce(func.nullif(InventoryItem.product_type, ""), "Retail")
+        if product_type == "Spare Parts":
+            query = query.filter(spare_part | (~repair_service & (stored_type == product_type)))
+        elif product_type == "Service":
+            query = query.filter(~spare_part & (repair_service | (stored_type == product_type)))
+        else:
+            query = query.filter(~spare_part & ~repair_service & (stored_type == product_type))
+    if stock_status in ("Low Stock", "Out of Stock", "In Stock", "Needs Reorder"):
+        quantity = func.coalesce(InventoryItem.quantity, 0)
+        threshold = func.coalesce(InventoryItem.low_stock_threshold, 5)
+        if stock_status == "Out of Stock":
+            query = query.filter(quantity <= 0)
+        elif stock_status == "Needs Reorder":
+            query = query.filter((quantity <= 0) | (quantity <= threshold))
+        elif stock_status == "Low Stock":
+            query = query.filter(quantity > 0, quantity <= threshold)
+        else:
+            query = query.filter(quantity > 0, quantity > threshold)
     total = query.count()
     response.headers["X-Total-Count"] = str(total)
     resolved_offset = int(offset) if offset is not None else (page - 1) * page_size
     resolved_limit = int(limit) if limit is not None else page_size
+    order = {
+        "name": func.lower(InventoryItem.name).asc(),
+        "qty_asc": InventoryItem.quantity.asc(),
+        "qty_desc": InventoryItem.quantity.desc(),
+        "value": (InventoryItem.quantity * InventoryItem.cost_price).desc(),
+    }.get(sort, InventoryItem.updated_at.desc())
     rows = (
-        query.order_by(InventoryItem.updated_at.desc(), InventoryItem.id.desc())
+        query.order_by(order, InventoryItem.id.desc())
         .offset(resolved_offset)
         .limit(resolved_limit)
         .all()
@@ -274,6 +323,12 @@ def create_inventory(request: Request, payload: InventoryIn, db: Session = Depen
     item = InventoryItem(**filtered_data)
     stamp_tenant(item, request)
     db.add(item)
+    db.flush()
+    if item.quantity:
+        db.add(StockMovement(
+            item_id=item.id, user_id=getattr(current_user, "id", None), movement_type=stock_types.OPENING,
+            quantity=int(item.quantity), reference_type="product", reference_id=item.id, note="Opening stock",
+        ))
     db.commit()
     db.refresh(item)
     return item
@@ -300,9 +355,16 @@ def update_inventory(request: Request, item_id: int, payload: InventoryIn, db: S
     if duplicate:
         raise HTTPException(status_code=400, detail=f"Duplicate barcode detected: {update_data['barcode']}")
     valid_columns = {c.key for c in InventoryItem.__table__.columns}
+    quantity_before = int(item.quantity or 0)
     for k, v in update_data.items():
         if k in valid_columns:
             setattr(item, k, v)
+    quantity_change = int(item.quantity or 0) - quantity_before
+    if quantity_change:
+        db.add(StockMovement(
+            item_id=item.id, user_id=getattr(current_user, "id", None), movement_type="ADJUSTMENT",
+            quantity=quantity_change, reference_type="product", reference_id=item.id, note="Quantity changed on the product form",
+        ))
     db.commit()
     db.refresh(item)
     return item
@@ -736,6 +798,7 @@ def adjust_stock(request: Request, payload: StockAdjustIn, db: Session = Depends
 
 @router.get('/movements', dependencies=[Depends(require_permission("inventory.view"))])
 def movements(
+    request: Request,
     response: Response,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=200, ge=1, le=2000),
@@ -745,10 +808,14 @@ def movements(
     movement_type: str | None = Query(default=None),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=250),
+    include_metadata: bool = False,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    query = db.query(StockMovement)
+    query = db.query(StockMovement).filter(StockMovement.item_id.in_(
+        scope_query(db.query(InventoryItem.id), InventoryItem, request)
+    ))
     if item_id:
         query = query.filter(StockMovement.item_id == int(item_id))
     if movement_type:
@@ -767,17 +834,25 @@ def movements(
             import logging
             logger = logging.getLogger(__name__)
             logger.debug(f"Date parse ignored: {e}")
+    term = (q or "").strip()
+    if term:
+        query = query.filter(or_(
+            StockMovement.item.has(InventoryItem.name.icontains(term, autoescape=True)),
+            StockMovement.note.icontains(term, autoescape=True),
+            StockMovement.reference_type.icontains(term, autoescape=True),
+            cast(StockMovement.reference_id, String).icontains(term, autoescape=True),
+        ))
     total = query.count()
     response.headers["X-Total-Count"] = str(total)
     resolved_offset = int(offset) if offset is not None else (page - 1) * page_size
     resolved_limit = int(limit) if limit is not None else page_size
     rows = (
-        query.order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
+        query.options(joinedload(StockMovement.item)).order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
         .offset(resolved_offset)
         .limit(resolved_limit)
         .all()
     )
-    return [{
+    items = [{
         "id": m.id,
         "item_id": m.item_id,
         "user_id": m.user_id,
@@ -789,10 +864,15 @@ def movements(
         "note": m.note,
         "created_at": m.created_at.isoformat()
     } for m in rows]
+    if include_metadata:
+        types = db.query(StockMovement.movement_type).distinct().order_by(StockMovement.movement_type).all()
+        return {"items": items, "total": total, "types": [value for (value,) in types if value]}
+    return items
 
 
 @router.get('/reports/analytics', dependencies=[Depends(require_permission("inventory.view"))])
 def inventory_reports_analytics(
+    request: Request,
     dead_days: int = 90,
     period_days: int = 90,
     db: Session = Depends(get_db),
@@ -804,10 +884,12 @@ def inventory_reports_analytics(
     dead_cutoff = now - timedelta(days=dead_days)
     period_cutoff = now - timedelta(days=period_days)
     try:
-        items = db.query(InventoryItem).all()
+        items = scope_query(
+            db.query(InventoryItem).filter(InventoryItem.is_deleted.isnot(True)), InventoryItem, request
+        ).all()
         outbound_last_rows = (
             db.query(StockMovement.item_id, func.max(StockMovement.created_at))
-            .filter(StockMovement.movement_type.in_(["SALE", "REPAIR_CONSUME", "OUT"]))
+            .filter(StockMovement.movement_type.in_([*stock_types.SOLD, *stock_types.USED_IN_REPAIRS]))
             .group_by(StockMovement.item_id)
             .all()
         )
@@ -839,7 +921,7 @@ def inventory_reports_analytics(
         dead_rows.sort(key=lambda row: row["stock_value"], reverse=True)
         dead_total_value = round(sum(float(row["stock_value"] or 0) for row in dead_rows), 2)
 
-        supplier_rows = db.query(Supplier).order_by(Supplier.name.asc()).all()
+        supplier_rows = scope_query(db.query(Supplier), Supplier, request).order_by(Supplier.name.asc()).all()
         po_period_rows = (
             db.query(
                 PurchaseOrder.supplier_id,
@@ -937,7 +1019,10 @@ def inventory_reports_analytics(
                 func.max(RepairPartUsage.created_at),
             )
             .join(InventoryItem, InventoryItem.id == RepairPartUsage.item_id)
-            .filter(RepairPartUsage.created_at >= period_cutoff)
+            .filter(
+                RepairPartUsage.created_at >= period_cutoff,
+                RepairPartUsage.item_id.in_([item.id for item in items]),
+            )
             .group_by(RepairPartUsage.item_id, InventoryItem.name, InventoryItem.sku)
             .order_by(func.sum(RepairPartUsage.quantity).desc())
             .limit(120)
@@ -1088,8 +1173,8 @@ def variant_items(
                     "id": s.id,
                     "serial_number": s.serial_number,
                     "status": s.status,
-                    "cost_price": float(s.cost_price or 0),
-                    "selling_price": float(s.selling_price or 0),
+                    "cost_price": float(item.cost_price or 0),
+                    "selling_price": float(item.sale_price or 0),
                 }
                 for s in serials
             ]
@@ -1399,7 +1484,7 @@ def lookup_imei_intelligence(imei_text: str, db: Session = Depends(get_db), _=De
             "reported_by": blacklist_rec.reported_by,
             "reported_at": _iso(blacklist_rec.created_at),
         } if blacklist_rec else None,
-        "item_name": serial_rec.item.name if serial_rec and serial_rec.item else (warranty_rec.item_name if warranty_rec else None),
+        "item_name": serial_rec.item.name if serial_rec and serial_rec.item else (warranty_rec.product_or_service_name if warranty_rec else None),
         "status": serial_rec.status if serial_rec else ("registered" if warranty_rec else "unknown"),
         "sale": sale_info,
         "warranty": w_info,
@@ -1456,6 +1541,22 @@ def add_blacklist(payload: dict, db: Session = Depends(get_db), user=Depends(get
     db.refresh(rec)
     return {"message": "IMEI added to blacklist successfully", "id": rec.id}
 
+
+
+@router.get("/{item_id}/stock-breakdown", dependencies=[Depends(require_permission("inventory.view"))])
+def get_inventory_stock_breakdown(
+    item_id: int, request: Request, db: Session = Depends(get_db), _=Depends(get_current_user),
+):
+    from app.services.advance_service import get_reserved_qty_for_item
+
+    item = scope_query(db.query(InventoryItem), InventoryItem, request, branch_scoped=True).filter(
+        InventoryItem.id == item_id,
+    ).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Inventory item not found")
+    on_hand = float(item.quantity or 0)
+    reserved = get_reserved_qty_for_item(db, item_id)
+    return {"on_hand": on_hand, "reserved": reserved, "available": max(0, on_hand - reserved)}
 
 
 @router.get('/{item_id}/serials', dependencies=[Depends(require_permission("inventory.serial_manage"))])
@@ -1709,11 +1810,19 @@ def delete_brand(
 
 
 @router.get('/grn', dependencies=[Depends(require_permission("inventory.view"))])
-def list_grn(db: Session = Depends(get_db), _=Depends(get_current_user)):
+def list_grn(
+    request: Request,
+    db: Session = Depends(get_db), _=Depends(get_current_user),
+    supplier_id: int | None = None, receipt_id: int | None = None,
+):
     try:
+        query = scope_query(db.query(GoodsReceivedNote), GoodsReceivedNote, request)
+        if supplier_id is not None:
+            query = query.filter(GoodsReceivedNote.supplier_id == supplier_id)
+        if receipt_id is not None:
+            query = query.filter(GoodsReceivedNote.id == receipt_id)
         rows = (
-            db.query(GoodsReceivedNote)
-            .options(
+            query.options(
                 joinedload(GoodsReceivedNote.supplier),
                 joinedload(GoodsReceivedNote.po),
                 joinedload(GoodsReceivedNote.lines),
@@ -1742,6 +1851,8 @@ def list_grn(db: Session = Depends(get_db), _=Depends(get_current_user)):
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "line_count": len(r.lines or []),
             "grn_total": _grn_total(r.lines),
+            "received_units": sum(int(line.quantity or 0) for line in r.lines or []),
+            "damaged_units": sum(int(line.damaged_qty or 0) for line in r.lines or []),
         } for r in rows
     ]
 
@@ -2162,201 +2273,6 @@ def create_price_adjustment(payload: PriceAdjustmentIn, db: Session = Depends(ge
         old_cost = float(item.cost_price or 0)
         old_sale = float(item.sale_price or 0)
 
-        if mode == "percentage":
-            new_cost = old_cost
-            new_sale = old_sale
-            if target in {"both", "cost"}:
-                new_cost = max(0.0, round(old_cost * factor, 4))
-            if target in {"both", "sale"}:
-                new_sale = max(0.0, round(old_sale * factor, 4))
-        else:
-            new_cost = old_cost if target == "sale" else max(0.0, float(payload.new_cost_price or 0))
-            new_sale = old_sale if target == "cost" else max(0.0, float(payload.new_sale_price or 0))
-
-        row = PriceAdjustmentLog(
-            item_id=item.id,
-            old_cost_price=old_cost,
-            old_sale_price=old_sale,
-            new_cost_price=new_cost,
-            new_sale_price=new_sale,
-            reason=reason_text,
-        )
-        item.cost_price = new_cost
-        item.sale_price = new_sale
-        db.add(row)
-        db.flush()
-        created_rows.append(
-            {
-                "id": row.id,
-                "item_id": item.id,
-                "item_name": item.name,
-                "old_cost_price": old_cost,
-                "old_sale_price": old_sale,
-                "new_cost_price": new_cost,
-                "new_sale_price": new_sale,
-                "old_margin_amount": round(old_sale - old_cost, 2),
-                "new_margin_amount": round(new_sale - new_cost, 2),
-                "old_margin_pct": _margin_pct(old_sale, old_cost),
-                "new_margin_pct": _margin_pct(new_sale, new_cost),
-                "reason": reason_text,
-                "created_at": _iso(row.created_at),
-            }
-        )
-
-    db.commit()
-    created_rows.sort(key=lambda row: row["id"], reverse=True)
-    return {
-        "ok": True,
-        "updated_count": len(created_rows),
-        "mode": mode,
-        "target": target,
-        "adjustments": created_rows,
-    }
-
-
-@router.get('/stock-takes', dependencies=[Depends(require_permission("inventory.stock_take"))])
-def list_stock_takes(db: Session = Depends(get_db), _=Depends(get_current_user)):
-    try:
-        rows = db.query(StockTakeSession).order_by(StockTakeSession.created_at.desc()).limit(100).all()
-    except OperationalError:
-        # Older local DB without stock-take tables: return empty until startup table sync runs.
-        return []
-    session_ids = [r.id for r in rows]
-    line_counts = {}
-    net_variance = {}
-    if session_ids:
-        line_counts = dict(
-            db.query(StockTakeLine.session_id, func.count(StockTakeLine.id))
-            .filter(StockTakeLine.session_id.in_(session_ids))
-            .group_by(StockTakeLine.session_id)
-            .all()
-        )
-        net_variance = dict(
-            db.query(StockTakeLine.session_id, func.sum(StockTakeLine.difference))
-            .filter(StockTakeLine.session_id.in_(session_ids))
-            .group_by(StockTakeLine.session_id)
-            .all()
-        )
-    return [{
-        "id": r.id,
-        "name": r.name,
-        "note": r.note,
-        "status": r.status,
-        "created_at": r.created_at.isoformat() if r.created_at else None,
-        "closed_at": r.closed_at.isoformat() if r.closed_at else None,
-        "line_count": int(line_counts.get(r.id, 0)),
-        "net_variance_units": int(net_variance.get(r.id, 0) or 0),
-    } for r in rows]
-
-
-@router.post('/stock-takes', dependencies=[Depends(require_permission("inventory.stock_take"))])
-def create_stock_take(payload: StockTakeIn, db: Session = Depends(get_db), _=Depends(get_current_user)):
-    row = StockTakeSession(name=payload.name, note=payload.note, status="Draft")
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return row
-
-
-@router.post('/stock-takes/{session_id}/lines', dependencies=[Depends(require_permission("inventory.stock_take"))])
-def submit_stock_take_line(session_id: int, payload: StockTakeLineIn, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    session = db.query(StockTakeSession).filter(StockTakeSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Stock take session not found")
-    session_status = str(session.status or "").lower()
-    if session_status not in {"draft", "review"}:
-        raise HTTPException(status_code=400, detail="Session is already posted/closed")
-    item = db.query(InventoryItem).filter(InventoryItem.id == payload.item_id, InventoryItem.is_deleted == False).first()  # noqa: E712
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    existing = (
-        db.query(StockTakeLine)
-        .filter(StockTakeLine.session_id == session_id, StockTakeLine.item_id == item.id)
-        .first()
-    )
-    diff = int(payload.physical_qty) - int(item.quantity or 0)
-    if existing:
-        existing.system_qty = int(item.quantity or 0)
-        existing.physical_qty = int(payload.physical_qty or 0)
-        existing.difference = diff
-        line = existing
-    else:
-        line = StockTakeLine(
-            session_id=session_id,
-            item_id=item.id,
-            system_qty=item.quantity,
-            physical_qty=payload.physical_qty,
-            difference=diff,
-        )
-        db.add(line)
-
-    session.status = "Draft"
-    db.commit()
-    return {
-        "ok": True,
-        "difference": diff,
-        "line": {
-            "item_id": line.item_id,
-            "system_qty": int(line.system_qty or 0),
-            "physical_qty": int(line.physical_qty or 0),
-            "difference": int(line.difference or 0),
-        },
-    }
-
-
-@router.get('/stock-takes/{session_id}', dependencies=[Depends(require_permission("inventory.stock_take"))])
-def stock_take_detail(session_id: int, db: Session = Depends(get_db), _=Depends(get_current_user)):
-    session = db.query(StockTakeSession).filter(StockTakeSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Stock take session not found")
-    lines = (
-        db.query(StockTakeLine)
-        .options(joinedload(StockTakeLine.item))
-        .filter(StockTakeLine.session_id == session_id)
-        .order_by(StockTakeLine.id.asc())
-        .all()
-    )
-    variance_increase = sum(int(l.difference or 0) for l in lines if int(l.difference or 0) > 0)
-    variance_decrease = sum(abs(int(l.difference or 0)) for l in lines if int(l.difference or 0) < 0)
-    zero_variance_count = sum(1 for l in lines if int(l.difference or 0) == 0)
-    return {
-        "session": {
-            "id": session.id,
-            "name": session.name,
-            "note": session.note,
-            "status": session.status,
-            "created_at": _iso(session.created_at),
-            "closed_at": _iso(session.closed_at),
-        },
-        "summary": {
-            "line_count": len(lines),
-            "variance_increase_units": int(variance_increase),
-            "variance_decrease_units": int(variance_decrease),
-            "net_variance_units": int(variance_increase - variance_decrease),
-            "balanced_lines": int(zero_variance_count),
-        },
-        "lines": [
-            {
-                "id": line.id,
-                "item_id": line.item_id,
-                "item_name": line.item.name if line.item else f"Item #{line.item_id}",
-                "sku": line.item.sku if line.item else None,
-                "system_qty": int(line.system_qty or 0),
-                "physical_qty": int(line.physical_qty or 0),
-                "difference": int(line.difference or 0),
-            }
-            for line in lines
-        ],
-    }
-
-
-@router.post('/stock-takes/{session_id}/close', dependencies=[Depends(require_permission("inventory.stock_take"))])
-def close_stock_take(session_id: int, db: Session = Depends(get_db), _=Depends(get_current_user)):
-    session = db.query(StockTakeSession).filter(StockTakeSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Stock take session not found")
-    current_status = str(session.status or "").lower()
-    if current_status == "posted":
         if mode == "percentage":
             new_cost = old_cost
             new_sale = old_sale

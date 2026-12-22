@@ -11,6 +11,7 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
+from app.config import settings as app_settings
 from app.models import SaaSPlan, Organization, Branch, POSDevice, Subscription, User
 
 def utcnow() -> datetime:
@@ -66,7 +67,7 @@ def ensure_default_saas_structure(db: Session):
             "APEXMOB": "Apex Mobile Retail & Repairs",
             "VOGUEF": "Vogue Avenue Fashion & Apparel",
         }
-        tenant_name = tenant_names.get(tenant_code, tenant_code or "E-Store Main Organization")
+        tenant_name = tenant_names.get(tenant_code, tenant_code or "E Store Main Organization")
         target_slug = tenant_code.lower() if tenant_code else "default-store"
 
         # 2. Ensure the local organization reflects the signed tenant identity.
@@ -88,7 +89,7 @@ def ensure_default_saas_structure(db: Session):
             )
             db.add(default_org)
             db.flush()
-        elif tenant_code and default_org.slug == "default-store" and default_org.name == "E-Store Main Organization":
+        elif tenant_code and default_org.slug == "default-store" and default_org.name in {"E-Store Main Organization", "E Store Main Organization"}:
             default_org.slug = target_slug
             default_org.name = tenant_name
             default_org.legal_name = tenant_name
@@ -525,7 +526,7 @@ def collect_system_telemetry(db: Session) -> Dict[str, Any]:
         "cpu_percent": cpu_percent,
         "memory_percent": memory_percent,
         "uptime_seconds": uptime_seconds,
-        "app_version": os.getenv("ISTORE_APP_VERSION", "1.1.104"),
+        "app_version": os.getenv("ISTORE_APP_VERSION") or app_settings.app_version,
         "collected_at": utcnow().isoformat()
     }
 

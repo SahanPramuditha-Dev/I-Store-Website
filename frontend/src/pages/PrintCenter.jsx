@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   CheckCircle2,
   FileText,
+  Download,
   History,
   Printer,
   RefreshCw,
@@ -14,9 +15,8 @@ import {
   Store,
 } from "lucide-react";
 import api from "../lib/api";
+import { loadPrinterProfiles, PRINTER_PROFILES_KEY } from "../lib/printCenter";
 import { listDesktopPrinters, printHtmlDocument } from "../lib/printBridge";
-import { PrintOrchestrator } from "../components/print/PrintOrchestrator";
-import { useReactToPrint } from "react-to-print";
 import { DEFAULT_SHOP_NAME } from "../lib/storeProfile";
 import { useStoreProfile } from "../hooks/useStoreProfile";
 import {
@@ -37,6 +37,7 @@ import {
 import { usePermissionsUI } from "../hooks/usePermissionUI";
 
 const HISTORY_KEY = "istore.printCenter.history";
+
 
 const DOCUMENT_TYPES = [
   {
@@ -150,11 +151,24 @@ const DOCUMENT_TYPES = [
 ];
 
 const PAPER_OPTIONS = [
-  { value: "thermal_80", label: "Thermal 80mm" },
+  { value: "thermal_80", label: "Thermal 80 mm" },
+  { value: "thermal_58", label: "Thermal 58 mm" },
   { value: "a4", label: "A4" },
   { value: "label_38x25", label: "Label 38 x 25mm" },
   { value: "label_50x30", label: "Label 50 x 30mm" },
 ];
+
+function paperOptionsFor(doc) {
+  if (doc.value === "warranty_certificate") return PAPER_OPTIONS.filter(({ value }) => value === "a4");
+  if (doc.value === "barcode_sheet") return PAPER_OPTIONS.filter(({ value }) => value === "a4" || value.startsWith("label_"));
+  if (doc.value === "product_label") return PAPER_OPTIONS.filter(({ value }) => value.startsWith("label_"));
+  return PAPER_OPTIONS.filter(({ value }) => value.startsWith("thermal_") || (doc.value !== "sales_receipt" && value === "a4"));
+}
+
+function compatiblePaper(doc, preferred) {
+  const options = paperOptionsFor(doc);
+  return options.find(({ value }) => value === preferred)?.value || options[0].value;
+}
 
 const TEMPLATE_OPTIONS = [
   { value: "", label: "Store Default" },
@@ -223,11 +237,11 @@ function storeHeader(identity) {
 }
 
 function documentStyles(paper) {
-  const thermal = paper === "thermal_80";
+  const thermal = paper.startsWith("thermal_");
   const label = paper.startsWith("label_");
   if (label) {
     return `
-      @page { size: 50mm 30mm; margin: 2mm; }
+      @page { size: ${paper === "label_38x25" ? "38mm 25mm" : "50mm 30mm"}; margin: 2mm; }
       * { box-sizing: border-box; }
       body { margin: 0; background: #fff; color: #111827; font-family: Arial, sans-serif; }
       .sheet { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3mm; padding: 3mm; }
@@ -238,10 +252,10 @@ function documentStyles(paper) {
     `;
   }
   return `
-    @page { size: ${thermal ? "80mm auto" : "A4"}; margin: ${thermal ? "4mm" : "14mm"}; }
+    @page { size: ${paper === "thermal_58" ? "58mm 200mm" : thermal ? "80mm 200mm" : "A4"}; margin: ${thermal ? "4mm" : "14mm"}; }
     * { box-sizing: border-box; }
     body { margin: 0; background: #fff; color: #111827; font-family: Arial, sans-serif; font-size: ${thermal ? "11px" : "13px"}; }
-    .doc { width: 100%; max-width: ${thermal ? "72mm" : "760px"}; margin: 0 auto; }
+    .doc { width: 100%; max-width: ${paper === "thermal_58" ? "50mm" : thermal ? "72mm" : "760px"}; margin: 0 auto; }
     .store-header { text-align: center; border-bottom: 1px solid #d1d5db; padding-bottom: 10px; margin-bottom: 12px; }
     .store-header h1 { margin: 0; font-size: ${thermal ? "17px" : "24px"}; letter-spacing: .04em; }
     .store-header p { margin: 2px 0; color: #4b5563; }
@@ -388,6 +402,7 @@ function buildReturnReceiptHtml(record, identity, paper) {
 
 function mergePrinterLists(desktopPrinters, savedPrinters) {
   const byName = new Map();
+  const installedNames = new Set((desktopPrinters || []).map((row) => row.name));
   [...(desktopPrinters || []), ...(savedPrinters || [])].forEach((row) => {
     const name = row?.name || row?.printer_name || row?.displayName || "";
     if (!name) return;
@@ -396,7 +411,8 @@ function mergePrinterLists(desktopPrinters, savedPrinters) {
       displayName: row.displayName || row.label || name,
       status: row.status || (row.isDefault || row.is_default ? "Default" : "Configured"),
       isDefault: Boolean(row.isDefault || row.is_default),
-      source: row.displayName ? "Desktop" : "Saved",
+      installed: installedNames.has(name),
+      source: installedNames.has(name) ? "Desktop" : "Saved",
     });
   });
   return [...byName.values()].sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name));
@@ -404,18 +420,18 @@ function mergePrinterLists(desktopPrinters, savedPrinters) {
 
 export default function PrintCenter() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const autoPrint = searchParams.get("autoPrint") === "true";
-  const printRef = useRef(null);
-  const handleReactPrint = useReactToPrint({ content: () => printRef.current });
   const { identity, loading: profileLoading } = useStoreProfile();
   const [documentType, setDocumentType] = useState(searchParams.get("type") || "sales_receipt");
   const [reference, setReference] = useState(searchParams.get("ref") || "");
-  const [paper, setPaper] = useState(searchParams.get("paper") || "thermal_80");
+  const [printerProfiles, setPrinterProfiles] = useState(loadPrinterProfiles);
+  const profile = printerProfiles[documentType];
+  const [preferredPaper, setPaper] = useState(searchParams.get("paper") || profile?.paper || "thermal_80");
   const [template, setTemplate] = useState(searchParams.get("template") || "");
-  const [savedInvoiceTemplate, setSavedInvoiceTemplate] = useState("modern");
+  const [savedTemplates, setSavedTemplates] = useState({});
   const [printerName, setPrinterName] = useState("");
-  const [silent, setSilent] = useState(false);
   const [printers, setPrinters] = useState([]);
+  const [silentPrint, setSilentPrint] = useState(profile?.silent === true);
+  const nativePrint = window.istore?.terminal?.printDocument;
   const [previewHtml, setPreviewHtml] = useState("");
   const [history, setHistory] = useState(() => loadHistory());
   const [status, setStatus] = useState({ tone: "sky", text: "Ready to render a Store Profile print preview." });
@@ -424,6 +440,8 @@ export default function PrintCenter() {
 
   const permissionUI = usePermissionsUI();
   const doc = useMemo(() => DOCUMENT_TYPES.find((row) => row.value === documentType) || DOCUMENT_TYPES[0], [documentType]);
+  const paper = compatiblePaper(doc, preferredPaper);
+  const savedInvoiceTemplate = savedTemplates[paper] || "";
   const printPermission = permissionUI.guard(doc.permission, `Your role cannot print ${doc.label}.`);
   const canPrintDocument = printPermission.allowed;
   const profileWarnings = useMemo(() => {
@@ -434,6 +452,57 @@ export default function PrintCenter() {
     return missing;
   }, [identity]);
   const productionReady = profileWarnings.length === 0;
+  useEffect(() => {
+    if (profile && typeof profile.printer === "string") {
+      setPrinterName(printers.some((row) => row.name === profile.printer && (!profile.silent || row.installed)) ? profile.printer : "");
+      return;
+    }
+    let saved;
+    try {
+      saved = localStorage.getItem(`istore.printCenter.printer.${paper}`);
+    } catch {
+      // The browser can deny access to workstation storage.
+    }
+    const selected = printers.find((row) => row.name === saved) || printers.find((row) => row.isDefault) || printers[0];
+    setPrinterName(saved === "" ? "" : selected?.name || "");
+  }, [paper, printers, profile]);
+
+  function selectDocument(nextType, nextPaper) {
+    const nextProfile = printerProfiles[nextType];
+    setDocumentType(nextType);
+    setPaper(nextPaper || nextProfile?.paper || "thermal_80");
+    setSilentPrint(nextProfile?.silent === true);
+  }
+
+  function choosePrinter(name) {
+    setPrinterName(name);
+    if (!name) setSilentPrint(false);
+    if (profile) return;
+    try {
+      localStorage.setItem(`istore.printCenter.printer.${paper}`, name);
+    } catch {
+      // The current selection can still be used.
+    }
+  }
+
+  function savePrinterProfile(remove = false) {
+    const next = { ...printerProfiles };
+    if (remove) delete next[doc.value];
+    else next[doc.value] = { paper, printer: printerName, silent: Boolean(nativePrint && printers.some((row) => row.name === printerName && row.installed) && silentPrint) };
+    try {
+      localStorage.setItem(PRINTER_PROFILES_KEY, JSON.stringify(next));
+      setPrinterProfiles(next);
+      if (remove) {
+        setPaper("thermal_80");
+        setSilentPrint(false);
+      }
+      setError("");
+      setStatus({ tone: "green", text: remove ? `Cleared the ${doc.label} printer profile.` : `Saved the ${doc.label} printer profile on this workstation.` });
+    } catch {
+      setError("Could not save printer profiles on this workstation.");
+    }
+  }
+
   const currentPrinter = printers.find((row) => row.name === printerName);
   const printerMode = printers.length > 0 ? "Configured printer profile" : "Browser preview fallback";
 
@@ -447,9 +516,7 @@ export default function PrintCenter() {
       if (!active) return;
       const merged = mergePrinterLists(desktopRows, savedRows);
       setPrinters(merged);
-      const defaultPrinter = merged.find((row) => row.isDefault) || merged[0];
-      if (defaultPrinter) setPrinterName((prev) => prev || defaultPrinter.name);
-      setSavedInvoiceTemplate(invoiceSection.default_template || "modern");
+      setSavedTemplates(invoiceSection.default_templates_by_paper || {});
     });
     return () => {
       active = false;
@@ -462,38 +529,43 @@ export default function PrintCenter() {
         type: documentType,
         ...(reference ? { ref: reference } : {}),
         paper,
+        ...(template ? { template } : {}),
       },
       { replace: true }
     );
-  }, [documentType, reference, paper, setSearchParams]);
+  }, [documentType, reference, paper, template, setSearchParams]);
 
   useEffect(() => {
     setPreviewHtml("");
     setStatus({ tone: "sky", text: "Ready to render a backend production preview." });
-  }, [doc, reference, paper]);
+  }, [doc, reference, paper, template]);
 
   useEffect(() => {
     if (!identity.shopName) return; // Don't render until store profile loaded
     
+    const controller = new AbortController();
     const autoRender = async () => {
       setWorking(true);
       setError("");
       try {
-        const html = await renderDocumentHtml(false);
+        const html = await renderDocumentHtml(false, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         setPreviewHtml(html);
         const isDemo = !String(reference || "").trim();
         const modeText = isDemo ? "sample data (preview mode)" : "backend document data";
         setStatus({ tone: "green", text: `${doc.label} preview rendered from ${modeText}.` });
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(err?.userMessage || err?.message || "Unable to render print preview.");
         setStatus({ tone: "red", text: "Preview failed. Check reference, permissions, and backend availability." });
       } finally {
-        setWorking(false);
+        if (!controller.signal.aborted) setWorking(false);
       }
     };
 
     autoRender();
-  }, [doc, reference, paper, template, identity.shopName]);
+    return () => controller.abort();
+  }, [doc, reference, paper, template, identity.shopName, savedInvoiceTemplate]);
 
   function addHistory(row) {
     const next = [{ id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, createdAt: new Date().toISOString(), ...row }, ...history].slice(0, 30);
@@ -504,8 +576,8 @@ export default function PrintCenter() {
   async function renderDocumentHtml(forceSample = false, override = {}) {
     const activeDoc = override.doc || doc;
     const activeReference = override.reference ?? reference;
-    const activePaper = override.paper || paper;
-    const activeTemplate = override.template || template;
+    const activePaper = compatiblePaper(activeDoc, override.paper || paper);
+    const activeTemplate = override.template ?? template;
     if (forceSample) {
       return buildSampleDocumentHtml({ identity, doc: activeDoc, reference: activeReference, paper: activePaper });
     }
@@ -515,7 +587,9 @@ export default function PrintCenter() {
         document_type: activeDoc.value,
         ...(activeReference ? { reference: activeReference } : {}),
         paper: activePaper,
+        ...(activeTemplate ? { template: activeTemplate } : {}),
       },
+      signal: override.signal,
       responseType: "text",
       transformResponse: [(data) => data],
     });
@@ -555,9 +629,14 @@ export default function PrintCenter() {
     setWorking(true);
     setError("");
     try {
-      await api.put("/settings/section/invoice_receipt_design", { default_template: template });
-      setSavedInvoiceTemplate(template);
-      setStatus({ tone: "green", text: `Saved ${TEMPLATE_OPTIONS.find((row) => row.value === template)?.label || template} as the store default.` });
+      const { data: existingDesign } = await api.get("/settings/section/invoice_receipt_design");
+      const next = { ...existingDesign?.default_templates_by_paper, [paper]: template };
+      await api.put("/settings/section/invoice_receipt_design", {
+        ...existingDesign,
+        default_templates_by_paper: next,
+      });
+      setSavedTemplates(next);
+      setStatus({ tone: "green", text: `Saved ${TEMPLATE_OPTIONS.find((row) => row.value === template)?.label || template} as the default for this paper size.` });
     } catch (err) {
       const message = err?.response?.data?.detail || err?.message || "Unable to save default template.";
       setError(message);
@@ -567,9 +646,42 @@ export default function PrintCenter() {
     }
   }
 
-  async function handlePrint({ test = false, retry = null } = {}) {
+  async function handlePdfExport() {
+    if (!canPrintDocument || !productionReady || !reference.trim()) return;
+    const printWindow = nativePrint ? null : window.open("", "_blank");
+    setWorking(true);
+    setError("");
+    try {
+      if (!nativePrint && !printWindow) throw new Error("Print window was blocked.");
+      const html = await renderDocumentHtml(false);
+      if (nativePrint) {
+        const safeName = `${doc.value}-${reference.trim()}`.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 120);
+        const result = await nativePrint({ html, pdf: { paper, filename: safeName + ".pdf" } });
+        if (result?.cancelled) return;
+        if (!result?.ok) throw new Error(result?.error || "PDF export failed.");
+        setStatus({ tone: "green", text: "PDF saved." });
+      } else {
+        await printHtmlDocument(html, { win: printWindow });
+        setStatus({ tone: "sky", text: "Choose Save as PDF in the print dialog." });
+      }
+    } catch (err) {
+      printWindow?.close();
+      setError(err?.userMessage || err?.message || "Unable to export PDF.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function handlePrint({ test = false, retry = null, copy = false } = {}) {
     const targetDoc = retry ? DOCUMENT_TYPES.find((row) => row.value === retry.documentType) || doc : doc;
-    const targetReference = retry ? retry.reference || "" : reference;
+    const targetReference = test ? "" : retry ? retry.reference || "" : reference;
+    const reprint = retry?.reprint ?? copy;
+    const targetPaper = compatiblePaper(targetDoc, retry?.paper || paper);
+    const targetTemplate = retry?.template ?? template;
+    if (!test && !targetReference.trim()) {
+      setError("Enter a document reference, or use Test Print for a sample.");
+      return;
+    }
     if (!test && !productionReady) {
       setError(`Store Profile is incomplete. Add ${profileWarnings.join(", ")} before production printing.`);
       setStatus({ tone: "red", text: "Production print blocked by Store Profile readiness." });
@@ -580,38 +692,71 @@ export default function PrintCenter() {
       setStatus({ tone: "red", text: "Print blocked by permission policy." });
       return;
     }
+    if (reprint && !permissionUI.can("pos.reprint")) {
+      setError("Your current role cannot reprint invoices.");
+      return;
+    }
     setWorking(true);
     setError("");
+    const targetPrinter = retry?.native ? retry.printerName : printerName;
+    const useNative = Boolean((retry ? retry.native : nativePrint && currentPrinter?.installed && silentPrint) && targetPrinter);
+    const printWindow = useNative ? null : window.open("", "_blank");
     try {
-      if (test) {
-        // Handle test
+      if (!useNative && !printWindow) throw new Error("Print window was blocked.");
+      const html = await renderDocumentHtml(false, {
+        doc: targetDoc, reference: targetReference, paper: targetPaper, template: targetTemplate,
+      });
+      if (reprint) {
+        const invoiceReference = targetReference.trim();
+        let invoiceId = invoiceReference;
+        if (!/^\d+$/.test(invoiceReference)) {
+          const { data } = await api.get(`/invoices/number/${encodeURIComponent(invoiceReference)}`);
+          invoiceId = data.id;
+          if (!invoiceId) throw new Error("Invoice reference could not be resolved.");
+        }
+        await api.post(`/invoices/${encodeURIComponent(invoiceId)}/reprint`);
       }
-      handleReactPrint();
+      const stamp = test ? "TEST PRINT" : reprint ? "COPY" : "";
+      const printableHtml = stamp
+        ? html.replace(/<body\b[^>]*>/i, `$&<p style="text-align:center;font-weight:bold">${stamp}</p>`)
+        : html;
+      if (useNative) {
+        if (!nativePrint) throw new Error("Direct printing requires the desktop app.");
+        const result = await nativePrint({ html: printableHtml, deviceName: targetPrinter });
+        if (!result?.ok) throw new Error(result?.error || "Print submission failed");
+      } else {
+        await printHtmlDocument(printableHtml, { win: printWindow });
+      }
       const row = {
         documentType: targetDoc.value,
         label: targetDoc.label,
         reference: targetReference,
-        printerName: printerName || "Browser preview",
-        paper,
-        template,
-        status: "Completed",
-        message: test ? "Test print sent" : "Print job sent",
+        printerName: useNative ? targetPrinter : "Browser print dialog",
+        native: useNative,
+        paper: targetPaper,
+        template: targetTemplate,
+        reprint,
+        status: useNative ? "Submitted" : "Dialog opened",
+        message: useNative ? "Job submitted to printer" : test ? "Sample print dialog opened" : reprint ? "Copy print dialog opened" : "Print dialog opened",
       };
       addHistory(row);
-      setStatus({ tone: "green", text: `${row.message} to ${row.printerName}.` });
+      setStatus({ tone: "green", text: `${row.message}.` });
       if (retry) {
-        setDocumentType(targetDoc.value);
+        selectDocument(targetDoc.value, targetPaper);
         setReference(targetReference);
       }
     } catch (err) {
+      printWindow?.close();
       const message = err?.userMessage || err?.message || "Print failed.";
       addHistory({
         documentType: targetDoc.value,
         label: targetDoc.label,
         reference: targetReference,
-        printerName: printerName || "Browser preview",
-        paper,
-        template,
+        printerName: useNative ? targetPrinter : "Browser print dialog",
+        native: useNative,
+        paper: targetPaper,
+        template: targetTemplate,
+        reprint,
         status: "Failed",
         message,
       });
@@ -640,12 +785,23 @@ export default function PrintCenter() {
             <Button variant="secondary" size="sm" onClick={handlePreview} disabled={working || printPermission.disabled} title={printPermission.reason || undefined}>
               <RefreshCw size={14} /> Render Preview
             </Button>
-            <Button variant="warning" size="sm" onClick={() => handlePrint({ test: true })} disabled={working || printPermission.disabled} title={printPermission.reason || undefined}>
+            <Button
+              variant="secondary" size="sm" onClick={handlePdfExport}
+              disabled={working || !productionReady || !reference.trim() || printPermission.disabled}
+            >
+              <Download size={16} /> {nativePrint ? "Export PDF" : "Save as PDF"}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handlePrint({ test: true })} disabled={working || printPermission.disabled} title={printPermission.reason || undefined}>
               <Printer size={14} /> Test Print
             </Button>
             <Button size="sm" onClick={() => handlePrint()} disabled={working || !productionReady || printPermission.disabled} title={printPermission.reason || (!productionReady ? "Complete Store Profile before production printing." : undefined)}>
               <Printer size={14} /> Print Document
             </Button>
+            {["invoice", "sales_receipt"].includes(doc.value) && permissionUI.can("pos.reprint") && (
+              <Button size="sm" variant="secondary" onClick={() => handlePrint({ copy: true })} disabled={working || !productionReady || !reference.trim()}>
+                <Printer size={14} /> Reprint Copy
+              </Button>
+            )}
             <Button size="sm" variant="secondary" onClick={saveDefaultTemplate} disabled={working || !["invoice", "sales_receipt"].includes(doc.value) || !template}>
               <Save size={14} /> Save Default
             </Button>
@@ -653,12 +809,23 @@ export default function PrintCenter() {
         }
       />
 
+      <details className="rounded-xl border p-3 text-sm">
+        <summary className="cursor-pointer font-semibold">Set up and test this workstation</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>Select a printer and paper size. Run Test Print for each installed A4, 58 mm, or 80 mm printer you plan to use.</li>
+          <li>Choose a barcode label document, test the label alignment, then scan the label at <Link className="underline" to="/pos">POS</Link>.</li>
+          <li>With the assigned receipt printer connected, verify the cash drawer using the drawer controls at POS.</li>
+          <li>Check the print history before retrying a job. A submitted job may still be waiting in the Windows print queue.</li>
+        </ol>
+        {history[0]?.createdAt && <p className="mt-2">Last attempt {new Date(history[0].createdAt).toLocaleString()} · {history[0].status}</p>}
+      </details>
+
       {!productionReady ? (
         <WorkstationNotice
           tone="amber"
           title="Store Profile required for production printing"
           text={`Missing required fields: ${profileWarnings.join(", ")}. Browser preview stays available, but production print jobs are blocked until the profile is complete.`}
-          right={<Link className="text-xs font-black uppercase tracking-wider text-amber-100 underline" to="/settings">Open Store Profile</Link>}
+          right={<Link className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-100 underline" to="/settings">Open Store Profile</Link>}
         />
       ) : null}
 
@@ -670,7 +837,7 @@ export default function PrintCenter() {
         <Select
           size="sm"
           value={documentType}
-          onChange={(event) => setDocumentType(event.target.value)}
+          onChange={(event) => selectDocument(event.target.value)}
           options={DOCUMENT_TYPES.map((row) => ({ value: row.value, label: row.label }))}
           minWidth={210}
           fullWidth={false}
@@ -686,7 +853,7 @@ export default function PrintCenter() {
           size="sm"
           value={paper}
           onChange={(event) => setPaper(event.target.value)}
-          options={PAPER_OPTIONS}
+          options={paperOptionsFor(doc)}
           minWidth={150}
           fullWidth={false}
         />
@@ -704,33 +871,34 @@ export default function PrintCenter() {
         <Select
           size="sm"
           value={printerName}
-          onChange={(event) => setPrinterName(event.target.value)}
+          onChange={(event) => choosePrinter(event.target.value)}
           options={[{ value: "", label: "Browser preview" }, ...printers.map((row) => ({ value: row.name, label: `${row.displayName}${row.isDefault ? " (Default)" : ""}` }))]}
           minWidth={210}
           fullWidth={false}
         />
-        <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs font-semibold text-slate-300">
-          <input type="checkbox" checked={silent} onChange={(event) => setSilent(event.target.checked)} />
-          Silent print
+        <label className="flex items-center gap-2 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2 text-xs font-semibold text-token-text-secondary dark:text-slate-300">
+          {nativePrint ? (
+            <><input type="checkbox" checked={Boolean(currentPrinter?.installed && silentPrint)} onChange={(event) => setSilentPrint(event.target.checked)} disabled={!currentPrinter?.installed} /> Print directly to selected printer</>
+          ) : "Printer selection is available in the print dialog."}
         </label>
       </FilterToolbar>
 
       <div className="grid w-full min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(260px,1fr)_minmax(420px,2fr)_minmax(260px,1fr)]">
         <div className="space-y-4">
           <SectionCard title="Document Control" subtitle={doc.help} right={<Badge tone="indigo">{doc.badge}</Badge>}>
-            <div className="space-y-3 text-xs text-slate-300">
-              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-                <p className="font-bold text-white">{doc.label}</p>
-                <p className="mt-1 text-slate-400">{doc.requiresReference ? `${doc.referenceLabel} required` : "Reference optional"}</p>
+            <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
+              <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
+                <p className="font-bold text-slate-900 dark:text-white">{doc.label}</p>
+                <p className="mt-1 text-slate-500 dark:text-slate-400">{doc.requiresReference ? `${doc.referenceLabel} required` : "Reference optional"}</p>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
                   <p className="text-slate-500">Paper</p>
-                  <p className="mt-1 font-bold text-white">{PAPER_OPTIONS.find((row) => row.value === paper)?.label}</p>
+                  <p className="mt-1 font-bold text-slate-900 dark:text-white">{PAPER_OPTIONS.find((row) => row.value === paper)?.label}</p>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
                   <p className="text-slate-500">Template</p>
-                  <p className="mt-1 font-bold text-white">{TEMPLATE_OPTIONS.find((row) => row.value === template)?.label}</p>
+                  <p className="mt-1 font-bold text-slate-900 dark:text-white">{TEMPLATE_OPTIONS.find((row) => row.value === template)?.label}</p>
                 </div>
               </div>
               <WorkstationNotice
@@ -741,21 +909,21 @@ export default function PrintCenter() {
             </div>
           </SectionCard>
 
-          <SectionCard title="Store Profile Preview" subtitle={profileLoading ? "Loading profile..." : "Single source for printed branding"} right={<Store size={16} className="text-indigo-300" />}>
-            <div className="rounded-xl border border-white/10 bg-slate-950/70 p-4 text-center">
+          <SectionCard title="Store Profile Preview" subtitle={profileLoading ? "Loading profile..." : "Single source for printed branding"} right={<Store size={16} className="text-indigo-700 dark:text-indigo-300" />}>
+            <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-950/70 p-4 text-center">
               {identity.logoData ? <img src={identity.logoData} alt="" className="mx-auto mb-2 max-h-12 max-w-28 object-contain" /> : null}
-              <p className="text-lg font-black text-white">{identity.shopName || DEFAULT_SHOP_NAME}</p>
-              {identity.tagline ? <p className="text-xs font-semibold text-indigo-200">{identity.tagline}</p> : null}
-              <p className="mt-2 text-xs text-slate-400">{identity.address || "Address missing"}</p>
-              <p className="text-xs text-slate-400">{[identity.phone, identity.email].filter(Boolean).join(" | ") || "Phone/email missing"}</p>
+              <p className="text-lg font-black text-slate-900 dark:text-white">{identity.shopName || DEFAULT_SHOP_NAME}</p>
+              {identity.tagline ? <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-200">{identity.tagline}</p> : null}
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{identity.address || "Address missing"}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{[identity.phone, identity.email].filter(Boolean).join(" | ") || "Phone/email missing"}</p>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-2 text-xs">
               {["shopName", "address", "phone"].map((key) => {
                 const label = key === "shopName" ? "Shop name" : key === "address" ? "Address" : "Phone";
                 const ok = Boolean(String(identity[key] || "").trim());
                 return (
-                  <div key={key} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-3 py-2">
-                    <span className="text-slate-300">{label}</span>
+                  <div key={key} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2">
+                    <span className="text-slate-700 dark:text-slate-300">{label}</span>
                     <Badge tone={ok ? "green" : "amber"}>{ok ? "Ready" : "Missing"}</Badge>
                   </div>
                 );
@@ -766,34 +934,30 @@ export default function PrintCenter() {
 
         <SectionCard
           title="Backend-rendered Preview"
-          subtitle="Preview uses backend HTML where available, otherwise the central Store Profile template."
-          right={<FileText size={16} className="text-sky-300" />}
+          subtitle="Rendered with the same document and paper settings used for printing."
+          right={<FileText size={16} className="text-sky-700 dark:text-sky-300" />}
           className="min-w-0"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <Badge tone={status.tone}>{status.text}</Badge>
             {working ? <Badge tone="amber">Working</Badge> : <Badge tone="green">Idle</Badge>}
           </div>
-          <div className="h-[min(560px,calc(100vh-260px))] min-h-[260px] overflow-hidden rounded-xl bg-slate-900/40">
-          <div className="h-full w-full overflow-y-auto bg-slate-950/30 p-3" ref={printRef}>
-            <PrintOrchestrator documentId={documentType} referenceId={reference} format={paper} templateId={template} onLoaded={() => {
-              if (autoPrint) {
-                setTimeout(handleReactPrint, 500);
-              }
-            }} />
+          <div className="h-[min(560px,calc(100vh-260px))] min-h-[260px] overflow-auto rounded-xl border border-token-border bg-white custom-scrollbar">
+            {previewHtml && (
+              <iframe title="Document preview" srcDoc={previewHtml} sandbox="" className="h-full w-full border-0 bg-white" />
+            )}
           </div>
-        </div>
         </SectionCard>
 
         <div className="space-y-4">
-          <SectionCard title="Printer Selection" subtitle="Saved printer profiles and browser print status" right={<Settings2 size={16} className="text-emerald-300" />}>
+          <SectionCard title="Printer Selection" subtitle={`Workstation defaults for ${doc.label}`} right={<Settings2 size={16} className="text-emerald-700 dark:text-emerald-300" />}>
             {currentPrinter ? (
               <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="min-w-0 truncate text-sm font-bold text-emerald-100">{currentPrinter.displayName}</p>
+                  <p className="min-w-0 truncate text-sm font-bold text-emerald-700 dark:text-emerald-100">{currentPrinter.displayName}</p>
                   <Badge tone="green">{currentPrinter.status || "Ready"}</Badge>
                 </div>
-                <p className="mt-1 text-xs text-emerald-100/70">{currentPrinter.source} printer profile</p>
+                <p className="mt-1 text-xs text-emerald-800 dark:text-emerald-100">{currentPrinter.source} printer profile</p>
               </div>
             ) : (
               <WorkstationNotice
@@ -802,24 +966,39 @@ export default function PrintCenter() {
                 text="Print Center will use browser preview. Configure saved printer profiles in Settings for faster printing."
               />
             )}
+            {profile?.printer && !printers.some((row) => row.name === profile.printer && (!profile.silent || row.installed)) && (
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-300" role="status">
+                Saved printer unavailable: {profile.printer}. Printing will use the browser dialog.
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => savePrinterProfile()}>
+                <Save size={14} /> Save document defaults
+              </Button>
+              {profile && (
+                <Button size="sm" variant="secondary" onClick={() => savePrinterProfile(true)}>
+                  Reset defaults
+                </Button>
+              )}
+            </div>
             <div className="mt-3 space-y-2">
               {printers.slice(0, 5).map((row) => (
                 <button
                   type="button"
                   key={row.name}
-                  onClick={() => setPrinterName(row.name)}
+                  onClick={() => choosePrinter(row.name)}
                   className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
-                    printerName === row.name ? "border-indigo-400/50 bg-indigo-500/15 text-indigo-100" : "border-white/10 bg-black/20 text-slate-300 hover:border-white/20"
+                    printerName === row.name ? "border-indigo-400/50 bg-indigo-500/15 text-indigo-800 dark:text-indigo-100" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 text-token-text-secondary dark:text-slate-300 hover:border-white/20"
                   }`}
                 >
                   <span className="truncate font-semibold">{row.displayName}</span>
-                  {row.isDefault ? <CheckCircle2 size={14} className="text-emerald-300" /> : <span className="text-slate-500">{row.status || "Saved"}</span>}
+                  {row.isDefault ? <CheckCircle2 size={14} className="text-emerald-700 dark:text-emerald-300" /> : <span className="text-slate-500">{row.status || "Saved"}</span>}
                 </button>
               ))}
             </div>
           </SectionCard>
 
-          <SectionCard title="Print History" subtitle="Last local print attempts with retry for failed jobs" right={<History size={16} className="text-indigo-300" />}>
+          <SectionCard title="Print History" subtitle="Last local print attempts with retry for failed jobs" right={<History size={16} className="text-indigo-700 dark:text-indigo-300" />}>
             {history.length === 0 ? (
               <EmptyState title="No print attempts yet" text="Test print or print a document to start local workstation history." />
             ) : (
@@ -837,10 +1016,10 @@ export default function PrintCenter() {
                       <tr key={row.id}>
                         <td>{formatDate(row.createdAt)}</td>
                         <td>
-                          <p className="font-semibold text-white">{row.label}</p>
+                          <p className="font-semibold text-slate-900 dark:text-white">{row.label}</p>
                           <p className="text-[10px] text-slate-500">{row.reference || "No reference"} / {row.printerName}</p>
                         </td>
-                        <td><Badge tone={row.status === "Completed" ? "green" : "red"}>{row.status}</Badge></td>
+                        <td><Badge tone={row.status === "Failed" ? "red" : "sky"}>{row.status}</Badge></td>
                         <td>
                           {row.status === "Failed" ? (
                             <Button size="sm" variant="secondary" onClick={() => handlePrint({ retry: row })}>

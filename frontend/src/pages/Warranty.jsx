@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -20,6 +20,8 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -33,7 +35,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartGradientDefs, ChartTooltip } from "../components/charts/ChartPrimitives";
+import { CHART_CURSOR_LINE, CHART_THEME } from "../config/chartTheme";
 
+import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
 import { printHtmlDocument } from "../lib/printBridge";
 import { openPrintCenter } from "../lib/printCenter";
@@ -142,13 +147,13 @@ function ToneTabButton({ label, count = null, tone = "sky", active = false, onCl
   return (
     <button
       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition border ${
-        active ? `${toneClass} is-active` : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
+        active ? `${toneClass} is-active` : "bg-surface-ground dark:bg-white/5 border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
       }`}
       onClick={onClick}
     >
       {label}
       {count !== null && (
-        <span className="inline-flex min-w-5 items-center justify-center rounded-full border border-white/15 bg-black/20 px-1.5 py-0.5 text-[10px] leading-none text-slate-200">
+        <span className="inline-flex min-w-5 items-center justify-center rounded-full border border-token-border-subtle dark:border-white/15 bg-surface-ground dark:bg-black/20 px-1.5 py-0.5 text-[10px] leading-none text-token-text-secondary dark:text-slate-200">
           {Number(count || 0).toLocaleString()}
         </span>
       )}
@@ -195,9 +200,16 @@ function MiniTable({
   );
 }
 
+const WARRANTY_TABS = [
+  "overview", "records", "claims", "rules", "conditions", "reports",
+  "reports-active", "reports-expired", "reports-rejected", "reports-replaced",
+];
+
 export default function Warranty() {
   const { toast } = useFeedback();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const linkedWarrantyId = searchParams.get("id");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(() =>
@@ -212,7 +224,7 @@ export default function Warranty() {
   const [conditions, setConditions] = useState([]);
   const [reports, setReports] = useState(null);
   const [lookupRows, setLookupRows] = useState([]);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = usePageTab(WARRANTY_TABS);
   const [datePreset, setDatePreset] = useState("last30");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedWarranty, setSelectedWarranty] = useState(null);
@@ -517,6 +529,7 @@ export default function Warranty() {
   const openWarrantyDrawer = useCallback(
     async (record) => {
       if (!record?.id) return;
+      setSelectedWarranty(null);
       setDrawerOpen(true);
       setBusy(true);
       try {
@@ -537,6 +550,12 @@ export default function Warranty() {
     },
     [toast],
   );
+
+  useEffect(() => {
+    if (linkedWarrantyId && /^[1-9]\d*$/.test(linkedWarrantyId)) {
+      openWarrantyDrawer({ id: linkedWarrantyId });
+    }
+  }, [linkedWarrantyId, openWarrantyDrawer]);
 
   const openWarrantyCertificate = useCallback(
     (record) => {
@@ -1087,18 +1106,6 @@ export default function Warranty() {
     ];
   }, [claimApprovalRate, claimTrendSeries.approved, claimTrendSeries.rejected, claimTrendSeries.total, expiringOpsRows, kpi.active_warranties, kpi.approved_claims, kpi.expired_warranties, kpi.expiring_soon, kpi.pending_claims, kpi.rejected_claims, kpi.total_claims, kpi.total_warranties, records.length, repairWarrantyRatio, repeatedIssuePct, revenueImpactPct, statusOverviewChart]);
 
-  const topTabs = useMemo(
-    () => [
-      { key: "overview", label: "Overview", tone: "sky", count: null },
-      { key: "records", label: "Warranty Records", tone: "cyan", count: records.length },
-      { key: "claims", label: "Claims Desk", tone: "violet", count: claims.length },
-      { key: "rules", label: "Warranty Rules", tone: "amber", count: rules.length },
-      { key: "conditions", label: "Coverage Conditions", tone: "indigo", count: conditions.length },
-      { key: "reports", label: "Reports", tone: "green", count: 4 },
-    ],
-    [claims.length, conditions.length, records.length, rules.length],
-  );
-
   const reportTabs = useMemo(
     () => [
       { key: "reports-active", label: "Active Warranties", tone: "green", count: reports?.active_warranties?.length || 0 },
@@ -1200,88 +1207,82 @@ export default function Warranty() {
           eyebrow="Warranty & Claim Protection"
           title={tabMeta.title}
           subtitle={tabMeta.subtitle}
-          action={
-            <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-              <Select
-                className="!text-xs"
-                minWidth={190}
-                maxWidth={220}
-                fullWidth={false}
-                value={datePreset}
-                onChange={(event) => applyDatePreset(event.target.value)}
-              >
-                <option value="last7">Last 7 Days</option>
-                <option value="last30">Last 30 Days</option>
-                <option value="thisMonth">This Month</option>
-                <option value="all">All Dates</option>
-                <option value="custom">Custom Range</option>
-              </Select>
-              {datePreset === "custom" && (
-                <>
-                  <input
-                    type="date"
-                    className="field !h-10 !py-2 !px-3 !text-xs min-w-[150px]"
-                    value={filters.date_from}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, date_from: event.target.value }))}
-                  />
-                  <input
-                    type="date"
-                    className="field !h-10 !py-2 !px-3 !text-xs min-w-[150px]"
-                    value={filters.date_to}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, date_to: event.target.value }))}
-                  />
-                </>
-              )}
-              {(isOverviewTab || isReportsContext) && (
-                <>
-                  <Button size="sm" className="!h-10 !px-3.5" variant="secondary" onClick={exportOverviewPdf}>
-                    <FileText size={13} /> Export PDF
-                  </Button>
-                  <Button size="sm" className="!h-10 !px-3.5" variant="secondary" onClick={exportOverviewCsv}>
-                    <Download size={13} /> Export CSV
-                  </Button>
-                </>
-              )}
-              {(isOverviewTab || isRecordsTab) && (
-                <Button size="sm" className="!h-10 !px-3.5" onClick={() => setShowCreateWarranty(true)}>
-                  <Plus size={13} /> Create Warranty
-                </Button>
-              )}
-              {(isOverviewTab || isClaimsTab) && (
-                <Button size="sm" className="!h-10 !px-3.5" variant="ghost" onClick={() => setActiveTab("claims")}>
-                  <ShieldAlert size={13} /> Quick Claim
-                </Button>
-              )}
-              {isReportDetailTab && (
-                <Button size="sm" className="!h-10 !px-3.5" variant="ghost" onClick={() => setActiveTab("reports")}>
-                  <LineChartIcon size={13} /> Back To Reports
-                </Button>
-              )}
-              <Button variant="secondary" className="!h-10 !px-3.5" size="sm" onClick={refreshAll} disabled={busy}>
-                Refresh
-              </Button>
-            </div>
-          }
         />
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+            {isReportDetailTab && (
+              <Button size="sm" variant="secondary" onClick={() => setActiveTab("reports")}>
+                <LineChartIcon size={13} /> Back to Reports
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={refreshAll} disabled={busy}>
+              Refresh
+            </Button>
+            {(isOverviewTab || isClaimsTab) && (
+              <Button size="sm" variant="secondary" onClick={() => setActiveTab("claims")}>
+                <ShieldAlert size={13} /> Quick Claim
+              </Button>
+            )}
+            {(isOverviewTab || isRecordsTab) && (
+              <Button size="sm" onClick={() => setShowCreateWarranty(true)}>
+                <Plus size={13} /> Create Warranty
+              </Button>
+            )}
+        </div>
 
         {isOverviewTab && (
           <FilterToolbar
             right={
-              <div className="flex items-center gap-2">
-                <Button size="sm" onClick={performLookup} disabled={busy}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  className="!text-xs"
+                  minWidth={145}
+                  maxWidth={170}
+                  fullWidth={false}
+                  value={datePreset}
+                  onChange={(event) => applyDatePreset(event.target.value)}
+                >
+                  <option value="last7">Last 7 Days</option>
+                  <option value="last30">Last 30 Days</option>
+                  <option value="thisMonth">This Month</option>
+                  <option value="all">All Dates</option>
+                  <option value="custom">Custom Range</option>
+                </Select>
+                {datePreset === "custom" && (
+                  <>
+                    <input
+                      type="date"
+                      aria-label="Start date"
+                      className="field !h-9 !py-1.5 !px-2.5 !text-xs w-[138px]"
+                      value={filters.date_from}
+                      onChange={(event) => setFilters((prev) => ({ ...prev, date_from: event.target.value }))}
+                    />
+                    <input
+                      type="date"
+                      aria-label="End date"
+                      className="field !h-9 !py-1.5 !px-2.5 !text-xs w-[138px]"
+                      value={filters.date_to}
+                      onChange={(event) => setFilters((prev) => ({ ...prev, date_to: event.target.value }))}
+                    />
+                  </>
+                )}
+                <Button size="sm" variant="secondary" onClick={performLookup} disabled={busy}>
                   Lookup
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setLookupRows([])}>
-                  Clear
-                </Button>
+                {lookupRows.length > 0 && (
+                  <Button size="sm" variant="secondary" onClick={() => setLookupRows([])}>
+                    Clear
+                  </Button>
+                )}
               </div>
             }
           >
-            <div className="relative flex-1 min-w-[260px]">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <div className="relative flex-1 min-w-[220px]">
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
               <input
-                className="field !h-9 !py-1.5 !pl-9 !pr-16 !text-xs w-full"
-                placeholder="Search warranty, IMEI, serial, customer, claim ID..."
+                aria-label="Search warranty, IMEI, serial, customer, or claim ID"
+                className="field !h-9 !py-1.5 !pl-9 !pr-3 !text-xs w-full"
+                placeholder="Search warranty, IMEI, serial, customer, claim ID…"
                 value={lookupQuery}
                 onChange={(event) => setLookupQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -1291,17 +1292,14 @@ export default function Warranty() {
                   }
                 }}
               />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] uppercase tracking-[0.16em] text-slate-500">
-                Ctrl + K
-              </span>
             </div>
             {lookupRows.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-slate-400">Lookup results:</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">Lookup results:</span>
                 {lookupRows.slice(0, 4).map((row) => (
                   <button
                     key={row.id}
-                    className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] text-indigo-200 hover:bg-indigo-500/20 transition"
+                    className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/20 transition"
                     onClick={() => openWarrantyDrawer(row)}
                   >
                     {row.warranty_id || row.warranty_number || `WRN-${row.id}`}
@@ -1316,36 +1314,27 @@ export default function Warranty() {
         )}
 
         {(isOverviewTab || workspaceKpis.length > 0) && (
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-2">
-              {isOverviewTab
-                ? overviewKpis.map((row) => (
-                    <OverviewKpiCard
-                      key={row.key}
-                      title={row.title}
-                      value={row.value}
-                      deltaLabel={row.delta}
-                      tone={row.tone}
-                      icon={row.icon}
-                    />
-                  ))
-                : visibleWorkspaceKpis.map((row) => (
-                    <KpiCard
-                      key={row.key}
-                      title={row.title}
-                      value={Number(row.value || 0).toLocaleString()}
-                      icon={row.icon}
-                      tone={row.tone}
-                    />
-                  ))}
-            </div>
-            {!isOverviewTab && isCompactHeight && workspaceKpis.length > 4 && (
-              <div className="flex justify-end">
-                <Button size="sm" variant="ghost" onClick={() => setShowAllKpis((prev) => !prev)}>
-                  {showAllKpis ? "Show Fewer KPIs" : "Show All KPIs"}
-                </Button>
-              </div>
-            )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {isOverviewTab
+              ? overviewKpis.slice(0, 4).map((row) => (
+                  <OverviewKpiCard
+                    key={row.key}
+                    title={row.title}
+                    value={row.value}
+                    deltaLabel={row.delta}
+                    tone={row.tone}
+                    icon={row.icon}
+                  />
+                ))
+              : visibleWorkspaceKpis.slice(0, 4).map((row) => (
+                  <KpiCard
+                    key={row.key}
+                    title={row.title}
+                    value={Number(row.value || 0).toLocaleString()}
+                    icon={row.icon}
+                    tone={row.tone}
+                  />
+                ))}
           </div>
         )}
 
@@ -1435,69 +1424,58 @@ export default function Warranty() {
         </SectionCard>
         )}
 
-        <SectionCard title="Warranty Workspace" className={isCompactHeight ? "!p-4" : ""}>
-          <div className="flex flex-wrap gap-2 mb-3">
-            {topTabs.map((tab) => (
-              <ToneTabButton
-                key={tab.key}
-                label={tab.label}
-                count={tab.count}
-                tone={tab.tone}
-                active={activeTab === tab.key}
-                onClick={() => setActiveTab(tab.key)}
-              />
-            ))}
-          </div>
-
+        <div className="space-y-4">
           {activeTab === "overview" && (
-            <div className="space-y-3 warranty-overview-grid">
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-                <SectionCard title="Warranty Status Overview" className="xl:col-span-3 !p-3">
-                  <div className={isCompactHeight ? "h-40" : "h-48"}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie data={statusOverviewChart} dataKey="value" nameKey="name" innerRadius={44} outerRadius={72} stroke="none">
-                          {statusOverviewChart.map((entry, index) => (
-                            <Cell key={`${entry.name}-${index}`} fill={entry.color || CHART_COLORS[index % CHART_COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="mt-2 space-y-1">
-                    {statusOverviewChart.map((row) => (
-                      <div key={`status-${row.name}`} className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-300">{row.name}</span>
-                        <span className="font-bold text-white">{Number(row.value || 0).toLocaleString()}</span>
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
-
-                <SectionCard title="Warranty Distribution by Product Type" className="xl:col-span-3 !p-3">
-                  <div className={isCompactHeight ? "h-40" : "h-48"}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie data={productCategoryChart} dataKey="value" nameKey="name" innerRadius={42} outerRadius={72} stroke="none">
-                          {productCategoryChart.map((entry, index) => (
-                            <Cell key={`${entry.name}-${index}`} fill={entry.color || CHART_COLORS[index % CHART_COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="mt-2 space-y-1">
-                    {productCategoryChart.map((row) => {
-                      const pct = records.length ? (Number(row.value || 0) / records.length) * 100 : 0;
+            <div className="space-y-4 warranty-overview-grid">
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                <SectionCard title="Warranty Status Overview" subtitle="Distribution across current records" className="xl:col-span-3">
+                  <div className="space-y-3 pt-1">
+                    {statusOverviewChart.map((row, index) => {
+                      const total = statusOverviewChart.reduce((s, r) => s + Number(r.value || 0), 0) || 1;
+                      const pct = Math.round((Number(row.value || 0) / total) * 100);
                       return (
-                        <div key={`cat-${row.name}`} className="flex items-center justify-between text-[11px]">
-                          <span className="truncate pr-2 text-slate-300">{row.name}</span>
-                          <span className="font-bold text-white">{formatPct(pct)}</span>
+                        <div key={`status-${row.name}`} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-300">{row.name}</span>
+                            <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
+                              {Number(row.value || 0).toLocaleString()} <span className="text-slate-500 dark:text-slate-400 font-normal">({pct}%)</span>
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{ width: `${pct}%`, backgroundColor: row.color || CHART_COLORS[index % CHART_COLORS.length] }}
+                            />
+                          </div>
                         </div>
                       );
                     })}
+                  </div>
+                </SectionCard>
+
+                <SectionCard title="By Product Type" subtitle="Share of active & expired records" className="xl:col-span-3">
+                  <div className="space-y-3 pt-1">
+                    {productCategoryChart.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">No product distribution data yet.</p>
+                    ) : (
+                      productCategoryChart.map((row, index) => {
+                        const pct = records.length ? (Number(row.value || 0) / records.length) * 100 : 0;
+                        return (
+                          <div key={`cat-${row.name}`} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="truncate pr-2 text-slate-600 dark:text-slate-300">{row.name}</span>
+                              <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{formatPct(pct)}</span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                              <div
+                                className="h-full rounded-full"
+                                style={{ width: `${Math.min(100, pct)}%`, backgroundColor: row.color || CHART_COLORS[index % CHART_COLORS.length] }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </SectionCard>
 
@@ -1505,46 +1483,44 @@ export default function Warranty() {
                   title="Expiring Warranties"
                   subtitle="Operational urgency desk"
                   className="xl:col-span-6 !p-3"
-                  right={<button className="text-[11px] text-indigo-300 hover:text-indigo-100" onClick={() => setActiveTab("records")}>View All</button>}
+                  right={<button className="text-[11px] text-indigo-700 dark:text-indigo-300 hover:text-indigo-100" onClick={() => setActiveTab("records")}>View All</button>}
                 >
-                  <AppTableShell minWidth={760} className={`ops-table-shell ${isCompactHeight ? "max-h-[220px]" : "max-h-[250px]"}`} innerClassName="table-compact">
+                  <AppTableShell minWidth={480} className={`ops-table-shell ${isCompactHeight ? "max-h-[220px]" : "max-h-[250px]"}`} innerClassName="table-compact">
                       <AppTableHead>
                         <tr>
                           <th>Product</th>
-                          <th>IMEI / Serial</th>
                           <th>Customer</th>
                           <th>End Date</th>
-                          <th>Days</th>
-                          <th>Type</th>
-                          <th>Status</th>
-                          <th>Actions</th>
+                          <th>Urgency</th>
+                          <th className="text-right">Actions</th>
                         </tr>
                       </AppTableHead>
                       <tbody>
                         {!expiringOpsRows.length && (
-                          <AppTableEmptyRow colSpan={8} title="No expiring warranties" text="" />
+                          <AppTableEmptyRow colSpan={5} title="No expiring warranties" text="" />
                         )}
                         {expiringOpsRows.slice(0, 35).map((row) => {
                           const days = Number(row.daysLeft || 0);
                           const urgencyTone = days < 0 ? "red" : days === 0 ? "red" : days <= 7 ? "amber" : "green";
                           return (
                             <tr key={`exp-${row.id}`}>
-                              <td>{row.product_or_service_name}</td>
-                              <td>{row.imei_or_serial || "-"}</td>
-                              <td>{row.customer_name || "-"}</td>
-                              <td>{toHumanDate(row.end_date)}</td>
-                              <td>
+                              <td className="max-w-[140px]">
+                                <div className="truncate font-medium text-slate-900 dark:text-slate-100">{row.product_or_service_name}</div>
+                                {row.imei_or_serial ? (
+                                  <div className="truncate font-mono text-[10px] text-slate-500 dark:text-slate-400">{row.imei_or_serial}</div>
+                                ) : null}
+                              </td>
+                              <td className="max-w-[110px] truncate">{row.customer_name || "-"}</td>
+                              <td className="whitespace-nowrap tabular-nums">{toHumanDate(row.end_date)}</td>
+                              <td className="whitespace-nowrap">
                                 <StatusPill
                                   tone={urgencyTone}
                                   label={days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? "Expired today" : `${days}d left`}
                                 />
                               </td>
-                              <td>{row.warranty_type || "-"}</td>
-                              <td><StatusPill label={row.status || "-"} /></td>
-                              <td>
-                                <div className="flex gap-1">
+                              <td className="text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
                                   <Button size="sm" variant="ghost" onClick={() => quickRenewWarranty(row)}>Renew</Button>
-                                  <Button size="sm" variant="ghost" onClick={() => quickClaimWarranty(row)}>Claim</Button>
                                   <Button size="sm" variant="ghost" onClick={() => openWarrantyDrawer(row)}>View</Button>
                                 </div>
                               </td>
@@ -1561,7 +1537,7 @@ export default function Warranty() {
                   title="Recent Claims Monitor"
                   subtitle="Claim workflow queue and technician actions"
                   className="xl:col-span-8 !p-3"
-                  right={<button className="text-[11px] text-indigo-300 hover:text-indigo-100" onClick={() => setActiveTab("claims")}>Open Claims Desk</button>}
+                  right={<button className="text-[11px] text-indigo-700 dark:text-indigo-300 hover:text-indigo-100" onClick={() => setActiveTab("claims")}>Open Claims Desk</button>}
                 >
                   <AppTableShell minWidth={820} className={`ops-table-shell ${isCompactHeight ? "max-h-[220px]" : "max-h-[240px]"}`} innerClassName="table-compact">
                       <AppTableHead>
@@ -1611,73 +1587,85 @@ export default function Warranty() {
                 <SectionCard title="Warranty Performance" className="xl:col-span-4 !p-3">
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider">Approval Rate</p>
-                        <p className="text-lg font-black text-emerald-300">{formatPct(claimApprovalRate)}</p>
+                      <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">Approval Rate</p>
+                        <p className="text-lg font-black text-emerald-700 dark:text-emerald-300">{formatPct(claimApprovalRate)}</p>
                       </div>
-                      <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider">Avg Resolution</p>
-                        <p className="text-lg font-black text-sky-300">{avgResolutionDays.toFixed(1)}d</p>
+                      <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">Avg Resolution</p>
+                        <p className="text-lg font-black text-sky-700 dark:text-sky-300">{avgResolutionDays.toFixed(1)}d</p>
                       </div>
-                      <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider">Repair-Warranty</p>
-                        <p className="text-lg font-black text-violet-300">{formatPct(repairWarrantyRatio)}</p>
+                      <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">Repair-Warranty</p>
+                        <p className="text-lg font-black text-violet-700 dark:text-violet-300">{formatPct(repairWarrantyRatio)}</p>
                       </div>
-                      <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider">Repeated Issues</p>
-                        <p className="text-lg font-black text-amber-300">{formatPct(repeatedIssuePct)}</p>
+                      <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">Repeated Issues</p>
+                        <p className="text-lg font-black text-amber-700 dark:text-amber-300">{formatPct(repeatedIssuePct)}</p>
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                      <p className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Claim Trend</p>
-                      <div className={isCompactHeight ? "h-20" : "h-24"}>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={reports?.claim_trend || []}>
-                            <Line type="monotone" dataKey="total_claims" stroke="#38bdf8" strokeWidth={2} dot={false} />
-                            <Line type="monotone" dataKey="approved" stroke="#22c55e" strokeWidth={1.8} dot={false} />
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Claim Trend</p>
+                      {(reports?.claim_trend || []).length > 0 ? (
+                        <div className={isCompactHeight ? "h-24" : "h-28"}>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={reports?.claim_trend || []} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
+                              <ChartGradientDefs
+                                gradients={[
+                                  { id: "warrantyClaimGrad", color: CHART_THEME.primary, topOpacity: 0.28, bottomOpacity: 0.02 },
+                                ]}
+                              />
+                              <Tooltip cursor={CHART_CURSOR_LINE} content={<ChartTooltip />} />
+                              <Area type="monotone" dataKey="total_claims" name="Total claims" stroke={CHART_THEME.primary} fill="url(#warrantyClaimGrad)" strokeWidth={2} dot={false} isAnimationActive={false} />
+                              <Area type="monotone" dataKey="approved" name="Approved" stroke={CHART_THEME.success} fill="none" strokeWidth={1.75} dot={false} isAnimationActive={false} />
+                            </AreaChart>
+                          </ResponsiveContainer>
+                        </div>
+                      ) : (
+                        <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-slate-200 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400">
+                          No claim trend data recorded yet
+                        </div>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Top Claimed Products</p>
+                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Top Claimed Products</p>
                         <div className="space-y-1">
                           {topClaimedProducts.slice(0, 3).map((row) => (
-                            <div key={`top-prod-${row.name}`} className="flex justify-between text-[11px]">
-                              <span className="truncate pr-2 text-slate-300">{row.name}</span>
-                              <span className="font-bold text-white">{row.value}</span>
+                            <div key={`top-prod-${row.name}`} className="flex justify-between text-xs">
+                              <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{row.name}</span>
+                              <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{row.value}</span>
                             </div>
                           ))}
-                          {!topClaimedProducts.length && <div className="text-[11px] text-slate-500">No data</div>}
+                          {!topClaimedProducts.length && <div className="text-xs text-slate-500 dark:text-slate-400">No data</div>}
                         </div>
                       </div>
-                      <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Top Issue Types</p>
+                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Top Issue Types</p>
                         <div className="space-y-1">
                           {topIssueTypes.slice(0, 3).map((row) => (
-                            <div key={`top-issue-${row.name}`} className="flex justify-between text-[11px]">
-                              <span className="truncate pr-2 text-slate-300">{row.name}</span>
-                              <span className="font-bold text-white">{row.value}</span>
+                            <div key={`top-issue-${row.name}`} className="flex justify-between text-xs">
+                              <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{row.name}</span>
+                              <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{row.value}</span>
                             </div>
                           ))}
-                          {!topIssueTypes.length && <div className="text-[11px] text-slate-500">No data</div>}
+                          {!topIssueTypes.length && <div className="text-xs text-slate-500 dark:text-slate-400">No data</div>}
                         </div>
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-white/10 bg-black/20 p-2">
-                      <p className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Technician Warranty Performance</p>
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-2.5 dark:border-white/[0.08] dark:bg-white/[0.02]">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">Technician Warranty Performance</p>
                       <div className="space-y-1">
                         {technicianPerformance.slice(0, 4).map((row) => (
-                          <div key={`tech-${row.technician}`} className="flex items-center justify-between text-[11px]">
-                            <span className="truncate pr-2 text-slate-300">{row.technician}</span>
-                            <span className="text-slate-200">{formatPct(row.resolve_rate)} | {row.resolution_avg.toFixed(1)}d</span>
+                          <div key={`tech-${row.technician}`} className="flex items-center justify-between text-xs">
+                            <span className="truncate pr-2 text-slate-700 dark:text-slate-300">{row.technician}</span>
+                            <span className="tabular-nums text-slate-600 dark:text-slate-200">{formatPct(row.resolve_rate)} · {row.resolution_avg.toFixed(1)}d</span>
                           </div>
                         ))}
-                        {!technicianPerformance.length && <div className="text-[11px] text-slate-500">No technician claim activity.</div>}
+                        {!technicianPerformance.length && <div className="text-xs text-slate-500 dark:text-slate-400">No technician claim activity.</div>}
                       </div>
                     </div>
                   </div>
@@ -1688,9 +1676,9 @@ export default function Warranty() {
                 <SectionCard title="Warranty Rules & Policies" className="xl:col-span-4 !p-3">
                   <div className="space-y-1.5 text-[11px]">
                     {rules.slice(0, 8).map((row) => (
-                      <div key={`rule-${row.id}`} className="rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 flex items-center justify-between gap-2">
-                        <span className="truncate text-slate-300">{row.rule_name}</span>
-                        <span className="font-bold text-white">{Number(row.warranty_days || 0)}d</span>
+                      <div key={`rule-${row.id}`} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5 flex items-center justify-between gap-2">
+                        <span className="truncate text-slate-700 dark:text-slate-300">{row.rule_name}</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{Number(row.warranty_days || 0)}d</span>
                       </div>
                     ))}
                     {!rules.length && <p className="text-slate-500">No rules configured.</p>}
@@ -1700,12 +1688,12 @@ export default function Warranty() {
                 <SectionCard title="Warranty Alerts" className="xl:col-span-4 !p-3">
                   <div className="space-y-1.5">
                     {highRiskAlerts.map((row, index) => (
-                      <div key={`alert-${index}`} className="rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
+                      <div key={`alert-${index}`} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2 py-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-[11px] font-bold text-white">{row.type}</p>
+                          <p className="text-[11px] font-bold text-slate-900 dark:text-white">{row.type}</p>
                           <StatusPill tone={row.severity} label={String(row.severity || "").toUpperCase()} />
                         </div>
-                        <p className="text-[11px] text-slate-300 mt-0.5">{row.detail}</p>
+                        <p className="text-[11px] text-slate-700 dark:text-slate-300 mt-0.5">{row.detail}</p>
                       </div>
                     ))}
                   </div>
@@ -2157,7 +2145,7 @@ export default function Warranty() {
                     />
                   ))}
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Includes Active Warranties, Expired Warranties, Claims Summary, Rejected Claims, and Replacement History.
                 </p>
               </SectionCard>
@@ -2191,14 +2179,14 @@ export default function Warranty() {
               </div>
             </SectionCard>
           )}
-        </SectionCard>
+        </div>
       </div>
 
       <AppModal
         open={showCreateWarranty}
         onClose={() => setShowCreateWarranty(false)}
         title="Create Warranty Record"
-        panelClassName="max-w-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10"
+        panelClassName="max-w-2xl bg-white dark: border border-slate-200 dark:border-white/10"
       >
             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-2">
               <input
@@ -2270,7 +2258,7 @@ export default function Warranty() {
         onClose={() => setDrawerOpen(false)}
         title={selectedWarranty?.warranty_id || "Warranty Details"}
         subtitle="Warranty Details"
-        panelClassName="sm:max-w-xl bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-white/10"
+        panelClassName="sm:max-w-xl bg-white dark: border-l border-slate-200 dark:border-white/10"
         headerActions={selectedWarranty ? (
           <Button size="sm" variant="secondary" onClick={() => openWarrantyCertificate(selectedWarranty)}>
             <FileText size={12} /> Print Certificate
@@ -2278,7 +2266,7 @@ export default function Warranty() {
         ) : null}
       >
             <div className="p-4 space-y-3 min-h-0 flex-1 overflow-y-auto custom-scrollbar">
-              {busy && !selectedWarranty && <div className="text-sm text-slate-400">Loading warranty details...</div>}
+              {busy && !selectedWarranty && <div className="text-sm text-slate-500 dark:text-slate-400">Loading warranty details...</div>}
               {selectedWarranty && (
                 <>
                   <SectionCard title="Primary Record">
@@ -2353,9 +2341,9 @@ export default function Warranty() {
 
 function InfoRow({ label, value }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-black/20 px-2.5 py-2">
+    <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2.5 py-2">
       <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
-      <p className="mt-0.5 text-xs text-slate-200">{value}</p>
+      <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-200">{value}</p>
     </div>
   );
 }

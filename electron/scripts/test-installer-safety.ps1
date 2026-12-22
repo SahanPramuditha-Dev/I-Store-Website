@@ -5,6 +5,7 @@ $source = Get-Content -LiteralPath $installerPath -Raw
 
 $forbiddenPatterns = @(
     'taskkill\s+/F\s+/IM',
+    'Rename\s+"\$LOCALAPPDATA\\iStore"',
     'RMDir\s+/r\s+"\$LOCALAPPDATA\\iStore"'
 )
 
@@ -14,7 +15,7 @@ foreach ($pattern in $forbiddenPatterns) {
     }
 }
 
-foreach ($required in @('iStore.update-safety', '!macro customInit', '!macro customInstall')) {
+foreach ($required in @('iStore.update-safety', '!macro customCheckAppRunning', 'iStore.setup-backup', '!macro customInstall')) {
     if (-not $source.Contains($required)) {
         throw "Required installer safety behavior is missing: $required"
     }

@@ -1,6 +1,6 @@
 ---
 name: 🐛 Bug Report
-description: Create a report to help us improve iStore ERP
+description: Create a report to help us improve E Store ERP
 title: "[BUG] "
 labels: ["bug"]
 assignees: []

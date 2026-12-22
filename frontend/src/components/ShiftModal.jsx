@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { 
-  DollarSign, CheckCircle2, AlertTriangle, Calculator, Clock, 
+  DollarSign, CheckCircle2, AlertTriangle, Calculator, Clock, Info,
   Lock, Sparkles, X, ArrowDownRight, ArrowUpRight, Printer, 
   FileText, MessageSquare, ShieldCheck, RefreshCw 
 } from "lucide-react";
@@ -11,19 +11,19 @@ import { useFeedback } from "./FeedbackProvider";
 import { openPrintCenter } from "../lib/printCenter";
 
 const DENOMINATIONS = [
-  { label: "Rs. 5,000", value: 5000 },
-  { label: "Rs. 1,000", value: 1000 },
-  { label: "Rs. 500", value: 500 },
-  { label: "Rs. 100", value: 100 },
-  { label: "Rs. 50", value: 50 },
-  { label: "Rs. 20", value: 20 },
-  { label: "Rs. 10", value: 10 },
-  { label: "Rs. 5", value: 5 },
-  { label: "Rs. 2", value: 2 },
-  { label: "Rs. 1", value: 1 },
+  { label: "LKR 5,000", value: 5000 },
+  { label: "LKR 1,000", value: 1000 },
+  { label: "LKR 500", value: 500 },
+  { label: "LKR 100", value: 100 },
+  { label: "LKR 50", value: 50 },
+  { label: "LKR 20", value: 20 },
+  { label: "LKR 10", value: 10 },
+  { label: "LKR 5", value: 5 },
+  { label: "LKR 2", value: 2 },
+  { label: "LKR 1", value: 1 },
 ];
 
-export function ShiftModal({ open, onClose, currentShift, onShiftUpdated }) {
+export function ShiftModal({ open, onClose, currentShift, onShiftUpdated, branchLabel }) {
   const { toast } = useFeedback();
   const [activeTab, setActiveTab] = useState("close"); // 'close' | 'movement' | 'x_report'
 
@@ -31,6 +31,32 @@ export function ShiftModal({ open, onClose, currentShift, onShiftUpdated }) {
   const [openingFloat, setOpeningFloat] = useState("10000");
   const [shiftName, setShiftName] = useState("Main Register");
   const [openNotes, setOpenNotes] = useState("");
+  const [showOpenDenoms, setShowOpenDenoms] = useState(false);
+  const [openCounts, setOpenCounts] = useState({});
+  const [countPending, setCountPending] = useState(false);
+  const [showOpeningError, setShowOpeningError] = useState(false);
+  const openingAmount = Number(openingFloat);
+  const validOpeningAmount = /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(openingFloat)
+    && Number.isSafeInteger(Math.round(openingAmount * 100));
+  const openingError = showOpeningError && !validOpeningAmount;
+  const openCountTotal = Object.entries(openCounts).reduce(
+    (sum, [value, quantity]) => sum + Number(value) * quantity,
+    0,
+  );
+
+  function updateOpeningFloat(value) {
+    setOpeningFloat(value);
+    setOpenCounts({});
+    setCountPending(false);
+  }
+
+  function closeOpeningDialog() {
+    setOpenCounts({});
+    setCountPending(false);
+    setShowOpenDenoms(false);
+    setShowOpeningError(false);
+    onClose();
+  }
   const [loading, setLoading] = useState(false);
 
   // Cash movement state
@@ -78,16 +104,22 @@ export function ShiftModal({ open, onClose, currentShift, onShiftUpdated }) {
 
   const handleOpenShift = async (e) => {
     e.preventDefault();
+    if (loading || countPending) return;
+    if (!validOpeningAmount) {
+      setShowOpeningError(true);
+      e.currentTarget.elements.namedItem("openingFloat")?.focus();
+      return;
+    }
     setLoading(true);
     try {
       const res = await api.post("/shifts/open", {
-        opening_float: parseFloat(openingFloat) || 0,
+        opening_float: openingAmount,
         shift_name: shiftName,
         notes: openNotes
       });
       toast(res.data?.message || "Shift opened successfully!", "success");
       onShiftUpdated?.();
-      onClose();
+      closeOpeningDialog();
     } catch (err) {
       toast(err?.response?.data?.detail || "Failed to open shift", "error");
     } finally {
@@ -175,59 +207,193 @@ export function ShiftModal({ open, onClose, currentShift, onShiftUpdated }) {
     return (
       <AppModal
         open={open}
-        onClose={onClose}
+        onClose={closeOpeningDialog}
         title={
-          <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold">
-            <DollarSign size={18} />
+          <h2 className="flex items-center gap-2 text-base font-semibold leading-tight">
+            <DollarSign size={18} aria-hidden="true" className="shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>Open Cash Register Shift</span>
-          </div>
+          </h2>
         }
-        panelClassName="max-w-md"
+        panelClassName="max-w-lg"
+        headerClassName="items-center !px-5 !py-4"
       >
-        <form onSubmit={handleOpenShift} className="space-y-4 py-2">
-          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-700 dark:text-emerald-300">
-            Enter the starting cash amount (float) present in the cash drawer at the beginning of this shift.
+        <form noValidate onSubmit={handleOpenShift} className="space-y-4 px-5 py-4">
+          {branchLabel && (
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              {branchLabel}
+            </p>
+          )}
+          <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[13px] leading-5 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+            <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-slate-500 dark:text-slate-400" />
+            <span>Enter the starting cash float in the drawer before ringing up sales.</span>
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">Opening Cash Float (LKR)</label>
-            <Input
-              type="number"
-              min="0"
-              step="100"
-              value={openingFloat}
-              onChange={(e) => setOpeningFloat(e.target.value)}
-              placeholder="e.g. 5000"
-              required
-              autoFocus
-              className="text-lg font-bold font-mono"
-            />
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <label htmlFor="shift-opening-float" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Opening Cash Float (LKR)
+              </label>
+              <button
+                type="button"
+                aria-expanded={showOpenDenoms}
+                onClick={() => {
+                  if (showOpenDenoms && countPending) {
+                    setOpenCounts({});
+                    setCountPending(false);
+                  }
+                  setShowOpenDenoms(!showOpenDenoms);
+                }}
+                className="inline-flex items-center gap-1 rounded text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 dark:text-emerald-400"
+              >
+                <Calculator size={12} aria-hidden="true" />
+                {showOpenDenoms ? (countPending ? "Discard draft count" : "Hide note counter") : "Count by notes"}
+              </button>
+            </div>
+
+            <div className="flex h-11 items-center overflow-hidden rounded-xl border border-slate-300 bg-white transition focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950">
+              <span className="flex h-full items-center border-r border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                LKR
+              </span>
+              <div className="group relative h-full min-w-0 flex-1 text-right text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                <input
+                  id="shift-opening-float"
+                  name="openingFloat"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={openingFloat}
+                  onChange={(e) => updateOpeningFloat(e.target.value)}
+                  onBlur={() => setShowOpeningError(true)}
+                  aria-invalid={openingError || undefined}
+                  aria-describedby={openingError ? "shift-opening-float-error" : undefined}
+                  placeholder="0.00"
+                  required
+                  autoFocus
+                  className={`h-full w-full bg-transparent px-3 text-right outline-none ${openingFloat ? "text-transparent focus:text-inherit" : ""}`}
+                />
+                {openingFloat && (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[calc(100%-1.5rem)] items-center overflow-hidden group-focus-within:hidden">
+                    {Number(openingFloat).toLocaleString("en-LK", { maximumFractionDigits: 20 })}
+                  </span>
+                )}
+              </div>
+            </div>
+            {openingError && (
+              <p id="shift-opening-float-error" role="alert" className="text-xs text-red-700 dark:text-red-300">
+                Enter a non-negative LKR amount with up to two decimal places.
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-4" role="group" aria-label="Quick float presets">
+              {[5000, 10000, 20000, 50000].map((preset) => {
+                const active = Number(openingFloat) === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateOpeningFloat(String(preset))}
+                    className={`h-9 rounded-lg border px-1 text-xs font-semibold tabular-nums transition ${
+                      active
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-700 shadow-sm dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-300"
+                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    {preset.toLocaleString()}
+                  </button>
+                );
+              })}
+            </div>
+
+            {showOpenDenoms && (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
+                <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 min-[500px]:grid-cols-3">
+                  {DENOMINATIONS.slice(0, 6).map((d) => (
+                    <label key={d.value} className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
+                      <span>{d.label}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={openCounts[d.value] || ""}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const qty = Math.max(0, parseInt(e.target.value || "0", 10) || 0);
+                          setOpenCounts((previous) => ({ ...previous, [d.value]: qty }));
+                          setCountPending(true);
+                        }}
+                        className="w-12 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right font-bold tabular-nums text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold tabular-nums" aria-live="polite">
+                    Counted total: LKR {openCountTotal.toLocaleString("en-LK")}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    disabled={!countPending}
+                    className="!normal-case"
+                    onClick={() => {
+                      setOpeningFloat(String(openCountTotal));
+                      setCountPending(false);
+                    }}
+                  >
+                    Use counted total
+                  </Button>
+                </div>
+                {countPending && (
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Apply the counted total before starting the shift.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">Shift Session Name</label>
-            <Input
-              type="text"
-              value={shiftName}
-              onChange={(e) => setShiftName(e.target.value)}
-              placeholder="e.g. Morning Shift / POS Terminal 1"
-            />
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+            <div>
+              <label htmlFor="shift-session-name" className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Shift Session Name
+              </label>
+              <Input
+                id="shift-session-name"
+                type="text"
+                value={shiftName}
+                onChange={(e) => setShiftName(e.target.value)}
+                placeholder="e.g. Main Register"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="shift-opening-notes" className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Opening Notes (Optional)
+              </label>
+              <Input
+                id="shift-opening-notes"
+                type="text"
+                value={openNotes}
+                onChange={(e) => setOpenNotes(e.target.value)}
+                placeholder="e.g. 5x 1000 notes"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">Opening Notes (Optional)</label>
-            <Input
-              type="text"
-              value={openNotes}
-              onChange={(e) => setOpenNotes(e.target.value)}
-              placeholder="e.g. Starting with 5x 1000 notes"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
-            <Button variant="secondary" type="button" onClick={onClose} disabled={loading}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={loading || !openingFloat} className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-              {loading ? "Opening..." : "Start Shift"}
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-white/10">
+            <Button variant="secondary" type="button" onClick={closeOpeningDialog} disabled={loading} className="h-10 !rounded-lg !py-0 !text-sm !font-semibold !normal-case">
+              Cancel
+            </Button>
+            <Button
+              variant="success"
+              type="submit"
+              disabled={loading || countPending}
+              className="h-10 !rounded-lg !bg-emerald-700 !bg-none !py-0 !text-sm !font-semibold !normal-case hover:!bg-emerald-800"
+            >
+              <CheckCircle2 size={15} aria-hidden="true" />
+              {loading ? "Opening..." : "Start shift"}
             </Button>
           </div>
         </form>
@@ -492,7 +658,7 @@ export function ShiftModal({ open, onClose, currentShift, onShiftUpdated }) {
                 type="text"
                 value={movementReason}
                 onChange={(e) => setMovementReason(e.target.value)}
-                placeholder={movementType === "drop" ? "e.g. Safe deposit bag #042" : "e.g. Added Rs. 100/500 coins and change"}
+                placeholder={movementType === "drop" ? "e.g. Safe deposit bag #042" : "e.g. Added LKR 100/500 coins and change"}
                 required
               />
             </div>
@@ -518,7 +684,7 @@ export function ShiftModal({ open, onClose, currentShift, onShiftUpdated }) {
                 <button
                   type="button"
                   onClick={fetchXReport}
-                  className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                  className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-white"
                   title="Refresh X-Reading"
                 >
                   <RefreshCw size={14} className={xReportLoading ? "animate-spin" : ""} />

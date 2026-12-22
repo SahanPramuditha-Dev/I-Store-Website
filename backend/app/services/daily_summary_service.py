@@ -1,119 +1,110 @@
 """
 daily_summary_service.py
 ========================
-Generates enterprise daily Z-Report business summaries and dispatches them via WhatsApp.
+Works out the day's figures for the owner's WhatsApp summary, by the same rules as the reports.
 """
 
-from datetime import datetime, date, time
-from typing import Dict, Any, Optional
+import json
+from datetime import date, timedelta, timezone
+from typing import Any, Dict, Optional
+
+from fastapi import Request
+from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, desc
 
-from app.models import Sale, SaleItem, RepairTicket, User, AppSetting, SecuritySetting
-from app.utils.time import utcnow
-from app.utils.whatsapp_helper import dispatch_whatsapp_event, normalize_sri_lankan_phone
+from app.core.tenant_guard import get_tenant_context, scope_query
+from app.models import AppSetting, InventoryItem, InvoicePayment, RepairHistory, RepairTicket, Sale, SaleItem, User
+from app.services.profit_service import profit_report
+from app.utils.time import business_zone, local_day_start, utcnow
 
 
-def get_daily_business_metrics(db: Session, target_date: Optional[date] = None) -> Dict[str, Any]:
-    """Computes comprehensive daily metrics for sales, payments, repairs, and top products."""
-    if not target_date:
-        target_date = date.today()
+def owner_phone(db: Session, request: Request) -> str | None:
+    """Where the owner's summaries go: the owner's own number, else the store's. Never a built-in number."""
+    owners = scope_query(
+        db.query(User).filter(func.lower(User.role).in_(["owner", "admin"]), User.is_deleted.isnot(True)), User, request
+    ).order_by(User.phone_number.is_(None), User.id)
+    owner = owners.first()
+    if owner and owner.phone_number:
+        return owner.phone_number
+    saved = db.query(AppSetting).filter(
+        AppSetting.key.in_(["store_owner_phone", "business_phone", "admin_phone", "contact_phone"])
+    ).first()
+    if saved and saved.value:
+        return saved.value
+    state = db.query(AppSetting).filter(AppSetting.key == "settings_state_v2").first()
+    try:
+        contact = json.loads(state.value)["store_profile"]["contact_information"] if state else {}
+    except (KeyError, TypeError, ValueError):
+        contact = {}
+    return contact.get("primary_phone") or contact.get("whatsapp_number") or None
 
-    start_dt = datetime.combine(target_date, time.min)
-    end_dt = datetime.combine(target_date, time.max)
 
-    # 1. Sales query
-    sales = db.query(Sale).filter(
-        and_(
-            Sale.created_at >= start_dt,
-            Sale.created_at <= end_dt,
-            Sale.is_voided == False,  # noqa: E712
-            Sale.is_return == False   # noqa: E712
-        )
+def _method_group(method: str) -> str:
+    name = (method or "").lower()
+    if name == "cash":
+        return "cash_total"
+    if "card" in name:
+        return "card_total"
+    if "bank" in name or "transfer" in name:
+        return "bank_total"
+    return "other_total"
+
+
+def get_daily_business_metrics(db: Session, request: Request, target_date: Optional[date] = None) -> Dict[str, Any]:
+    """Sales, money received, repairs and best sellers for one day of the shop."""
+    zone = business_zone(db, get_tenant_context(request)[0])
+    day = target_date or utcnow().replace(tzinfo=timezone.utc).astimezone(zone).date()
+    start, end = local_day_start(day, zone), local_day_start(day + timedelta(days=1), zone)
+
+    def of_day(query, column):
+        return query.filter(column >= start, column < end)
+
+    sales = scope_query(of_day(db.query(Sale), Sale.created_at), Sale, request).filter(
+        Sale.is_voided.isnot(True), Sale.is_return.isnot(True), Sale.invoice_status != "draft",
     ).all()
+    sale_ids = [sale.id for sale in sales]
 
-    gross_sales = sum(float(s.total or s.grand_total or 0) for s in sales)
-    total_discounts = sum(float(s.discount_amount or s.discount or 0) for s in sales)
-    total_invoices = len(sales)
+    received = {"cash_total": 0.0, "card_total": 0.0, "bank_total": 0.0, "other_total": 0.0}
+    payments = scope_query(
+        of_day(db.query(InvoicePayment.payment_method, func.sum(InvoicePayment.amount)), InvoicePayment.created_at)
+        .join(Sale, Sale.id == InvoicePayment.invoice_id)
+        .filter(Sale.is_voided.isnot(True), InvoicePayment.payment_type.in_(["normal", "balance_payment"])),
+        Sale, request,
+    ).group_by(InvoicePayment.payment_method)
+    for method, amount in payments:
+        received[_method_group(method)] += float(amount or 0)
 
-    # 2. Payment breakdown
-    cash_total = sum(float(s.total or 0) for s in sales if str(s.payment_method or '').lower() == 'cash')
-    card_total = sum(float(s.total or 0) for s in sales if 'card' in str(s.payment_method or '').lower())
-    bank_total = sum(float(s.total or 0) for s in sales if 'bank' in str(s.payment_method or '').lower() or 'transfer' in str(s.payment_method or '').lower())
-    credit_total = sum(float(s.total or 0) for s in sales if 'credit' in str(s.payment_method or '').lower())
-    other_total = gross_sales - (cash_total + card_total + bank_total + credit_total)
+    name = func.coalesce(InventoryItem.name, SaleItem.description, "Product")
+    lines = db.query(
+        name, func.sum(SaleItem.quantity).label("total_qty"), func.sum(SaleItem.line_total),
+    ).outerjoin(InventoryItem, InventoryItem.id == SaleItem.item_id).filter(SaleItem.sale_id.in_(sale_ids)).group_by(name)
+    sold = [{"name": row[0], "qty": int(row[1] or 0), "revenue": float(row[2] or 0)} for row in lines.order_by(desc("total_qty"))]
 
-    # 3. Units sold & Top products
-    sale_ids = [s.id for s in sales]
-    units_sold = 0
-    top_products = []
-    if sale_ids:
-        items = db.query(
-            SaleItem.product_name,
-            func.sum(SaleItem.quantity).label("total_qty"),
-            func.sum(SaleItem.line_total).label("total_revenue")
-        ).filter(
-            SaleItem.sale_id.in_(sale_ids)
-        ).group_by(
-            SaleItem.product_name
-        ).order_by(
-            desc("total_qty")
-        ).limit(3).all()
-
-        for item in items:
-            top_products.append({
-                "name": item[0] or "Product",
-                "qty": int(item[1] or 0),
-                "revenue": float(item[2] or 0)
-            })
-
-        total_units = db.query(func.sum(SaleItem.quantity)).filter(SaleItem.sale_id.in_(sale_ids)).scalar()
-        units_sold = int(total_units or 0)
-
-    # 4. Repair metrics
-    repairs_intake = db.query(RepairTicket).filter(
-        and_(
-            RepairTicket.created_at >= start_dt,
-            RepairTicket.created_at <= end_dt,
-            RepairTicket.is_deleted == False  # noqa: E712
-        )
-    ).count()
-
-    repairs_completed = db.query(RepairTicket).filter(
-        and_(
-            RepairTicket.status.in_(["completed", "delivered"]),
-            RepairTicket.created_at >= start_dt,
-            RepairTicket.is_deleted == False  # noqa: E712
-        )
-    ).count()
-
-    repair_revenue = db.query(func.sum(RepairTicket.estimated_cost)).filter(
-        and_(
-            RepairTicket.status.in_(["completed", "delivered"]),
-            RepairTicket.created_at >= start_dt,
-            RepairTicket.is_deleted == False  # noqa: E712
-        )
-    ).scalar() or 0.0
+    repairs = scope_query(db.query(RepairTicket).filter(RepairTicket.is_deleted.isnot(True)), RepairTicket, request)
+    finished = of_day(
+        repairs.join(RepairHistory, RepairHistory.repair_id == RepairTicket.id).filter(RepairHistory.status == "completed"),
+        RepairHistory.created_at,
+    )
+    totals = profit_report(db, request, day.isoformat(), day.isoformat())["totals"]
 
     return {
-        "date_str": target_date.strftime("%B %d, %Y"),
-        "gross_sales": gross_sales,
-        "total_discounts": total_discounts,
-        "total_invoices": total_invoices,
-        "units_sold": units_sold,
-        "cash_total": cash_total,
-        "card_total": card_total,
-        "bank_total": bank_total,
-        "credit_total": credit_total,
-        "other_total": max(0.0, other_total),
-        "top_products": top_products,
-        "repairs_intake": repairs_intake,
-        "repairs_completed": repairs_completed,
-        "repair_revenue": float(repair_revenue)
+        "date_str": day.strftime("%B %d, %Y"),
+        "gross_sales": totals["product_income"] + totals["repair_income"],
+        "refunds": totals["refunds"],
+        "gross_profit": totals["gross_profit"],
+        "total_discounts": sum(float(sale.discount_amount or 0) for sale in sales),
+        "total_invoices": len(sales),
+        "units_sold": sum(row["qty"] for row in sold),
+        **received,
+        "credit_total": sum(float(sale.balance_due or 0) for sale in sales),
+        "top_products": sold[:3],
+        "repairs_intake": of_day(repairs, RepairTicket.created_at).count(),
+        "repairs_completed": finished.distinct().count(),
+        "repair_revenue": totals["repair_income"],
     }
 
 
-def format_daily_summary_whatsapp_message(metrics: Dict[str, Any], store_name: str = "I-Store") -> str:
+def format_daily_summary_whatsapp_message(metrics: Dict[str, Any], store_name: str = "E Store") -> str:
     """Formats the metrics into an executive WhatsApp Z-Report."""
     top_items_text = ""
     if metrics["top_products"]:
@@ -127,18 +118,20 @@ def format_daily_summary_whatsapp_message(metrics: Dict[str, Any], store_name: s
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"🏬 *{store_name}* • 📅 *{metrics['date_str']}*\n\n"
         f"💰 *FINANCIAL OVERVIEW:*\n"
-        f"• *Gross Revenue:* LKR {metrics['gross_sales']:,.2f}\n"
+        f"• *Sales:* LKR {metrics['gross_sales']:,.2f}\n"
+        f"• Refunds: LKR {metrics['refunds']:,.2f}\n"
+        f"• *Gross Profit:* LKR {metrics['gross_profit']:,.2f}\n"
         f"• Total Invoices: {metrics['total_invoices']}\n"
         f"• Total Units Sold: {metrics['units_sold']}\n"
         f"• Total Discounts Given: LKR {metrics['total_discounts']:,.2f}\n\n"
-        f"💳 *COLLECTION BREAKDOWN:*\n"
-        f"• 💵 Cash in Drawer: LKR {metrics['cash_total']:,.2f}\n"
+        f"💳 *MONEY RECEIVED:*\n"
+        f"• 💵 Cash: LKR {metrics['cash_total']:,.2f}\n"
         f"• 💳 Card Payments: LKR {metrics['card_total']:,.2f}\n"
         f"• 🏦 Bank Transfers: LKR {metrics['bank_total']:,.2f}\n"
     )
 
     if metrics["credit_total"] > 0:
-        msg += f"• 📋 Customer Credit: LKR {metrics['credit_total']:,.2f}\n"
+        msg += f"• 📋 Still Owed on Today's Invoices: LKR {metrics['credit_total']:,.2f}\n"
 
     msg += (
         f"\n🛠️ *SERVICE CENTER & REPAIRS:*\n"
@@ -147,7 +140,7 @@ def format_daily_summary_whatsapp_message(metrics: Dict[str, Any], store_name: s
         f"• Repair Revenue: LKR {metrics['repair_revenue']:,.2f}\n"
         f"{top_items_text}\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"_Generated automatically by I-Store ERP System._"
+        f"_Generated automatically by E Store ERP System._"
     )
 
     return msg

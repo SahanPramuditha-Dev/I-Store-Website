@@ -6,9 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from alembic.script import ScriptDirectory
+
 
 def test_clean_database_upgrades_to_single_head(tmp_path):
     backend_dir = Path(__file__).resolve().parents[1]
+    heads = ScriptDirectory(str(backend_dir / "alembic")).get_heads()
+    assert len(heads) == 1, heads
     db_path = tmp_path / "fresh.sqlite"
     env = os.environ.copy()
     env["SQLITE_FILE"] = str(db_path)
@@ -24,9 +28,16 @@ def test_clean_database_upgrades_to_single_head(tmp_path):
 
     assert result.returncode == 0, result.stderr
     with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA index_info('ix_inventory_items_barcode')").fetchall()[
+            0
+        ][2] == "barcode"
+        assert any(
+            row[2:5] == ("repair_tickets", "repair_ticket_id", "id")
+            for row in connection.execute("PRAGMA foreign_key_list('portal_service_requests')")
+        )
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            ("20260923_0022",)
+            (heads[0],)
         ]
 
 

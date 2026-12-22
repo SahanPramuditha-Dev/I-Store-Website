@@ -180,7 +180,7 @@ def backfill_uuids(conn: sqlite3.Connection, table: str):
 # ── Main ───────────────────────────────────────────────────────────────────
 
 def main():
-    parser = argparse.ArgumentParser(description="I-Store hybrid schema migration")
+    parser = argparse.ArgumentParser(description="E Store hybrid schema migration")
     parser.add_argument("--db", default=str(DEFAULT_DB), help="Path to istore.db")
     parser.add_argument("--dry-run", action="store_true", help="Show changes without applying")
     args = parser.parse_args()
@@ -197,7 +197,7 @@ def main():
         print(f"[ERROR] Not a valid SQLite file: {db_path}")
         sys.exit(1)
 
-    print(f"\n  I-Store Hybrid Schema Migration")
+    print(f"\n  E Store Hybrid Schema Migration")
     print(f"  Database: {db_path} ({db_path.stat().st_size // 1024} KB)")
     print()
 

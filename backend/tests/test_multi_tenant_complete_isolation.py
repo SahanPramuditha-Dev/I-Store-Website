@@ -49,6 +49,7 @@ class MockUser:
         self.organization_id = organization_id
         self.branch_id = branch_id
         self.role = role
+        self.role_id = None
         self.username = f"user_{id}"
         self.full_name = f"User {id}"
 

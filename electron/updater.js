@@ -13,7 +13,6 @@ const db = require("./local-db");
 const { createBackup } = require("./db-backup");
 const fs = require("fs");
 const path = require("path");
-const { isNewerVersion } = require("./update-version");
 
 // Only enable release checks after the release pipeline has published a
 // matching latest.yml and blockmap.  This keeps a missing/broken GitHub
@@ -25,6 +24,7 @@ let initialized = false;
 let checkInProgress = false;
 let activeCheckSource = "manual";
 let operationsState = { active: false, reason: null, route: null };
+let getBusyReason = () => null;
 let downloadInProgress = false;
 let installInProgress = false;
 let lastUpdateInfo = null;
@@ -41,7 +41,7 @@ let currentUpdaterState = {
 
 function _isMissingReleaseMetadata(message) {
   const msg = String(message || "");
-  return msg.includes("404") || msg.includes("latest.yml") || msg.includes("ERR_NON_2XX_3XX_RESPONSE");
+  return /\b404\b|ERR_UPDATER_CHANNEL_FILE_NOT_FOUND/.test(msg);
 }
 
 function _releaseChannelError() {
@@ -92,6 +92,9 @@ function _clearSnoozeIfExpired() {
 }
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const FAILED_CHECK_RETRY_MS = 30 * 60 * 1000;
+// Short tick so reminders and due checks run close to the time the user chose.
+const SCHEDULER_TICK_MS = 5 * 60 * 1000;
 const PRE_INSTALL_BACKUP_TIMEOUT_MS = 60_000;
 
 function _withTimeout(promise, timeoutMs, operation) {
@@ -108,14 +111,34 @@ function _automaticCheckIsDue() {
   return !lastCheckAt || Date.now() - lastCheckAt >= AUTO_CHECK_INTERVAL_MS;
 }
 
-function _markAutomaticCheck() {
+function _markAutomaticCheck(at = Date.now()) {
   const prefs = _readSnoozePrefs();
-  prefs.lastAutomaticCheckAt = Date.now();
+  prefs.lastAutomaticCheckAt = at;
   _writeSnoozePrefs(prefs);
 }
 
+function _runBackgroundCheck() {
+  return _runUpdateCheck("background").catch((err) => {
+    // A till that was offline should try again soon, not after a full interval.
+    _markAutomaticCheck(Date.now() - AUTO_CHECK_INTERVAL_MS + FAILED_CHECK_RETRY_MS);
+    _logEvent("background_check_failed", { error: err.message });
+  });
+}
+
+function _schedulerTick() {
+  if (_isSnoozed()) return;
+  const reminderIsDue = Boolean(_readSnoozePrefs().snoozeUntil);
+  _clearSnoozeIfExpired();
+  if (reminderIsDue && currentUpdaterState.status === "available") {
+    _logEvent("update_reminder_shown", { version: currentUpdaterState.version });
+    _updateState({ reminder: true });
+    return;
+  }
+  if (reminderIsDue || _automaticCheckIsDue()) _runBackgroundCheck();
+}
+
 async function _runUpdateCheck(source = "manual") {
-  if (installInProgress || downloadInProgress || currentUpdaterState.status === "ready-to-install") return { skipped: true, reason: "update-in-progress" };
+  if (installInProgress || downloadInProgress || (currentUpdaterState.status === "ready-to-install" || (currentUpdaterState.status === "blocked" && currentUpdaterState.retryAction === "install"))) return { skipped: true, reason: "update-in-progress" };
   if (checkInProgress) return { checking: true };
   checkInProgress = true;
   activeCheckSource = source;
@@ -149,7 +172,12 @@ function _logEvent(event, payload = {}) {
 }
 
 function initAutoUpdater(win, options = {}) {
+  function handle(channel, handler) {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, options.wrapHandler ? options.wrapHandler(handler) : handler);
+  }
   _mainWindow = win;
+  getBusyReason = options.getBusyReason || (() => null);
 
   if (initialized) return;
   initialized = true;
@@ -239,9 +267,9 @@ function initAutoUpdater(win, options = {}) {
   });
 
   // ── Register IPC Handlers for Updater ────────────────────────────────────
-  ipcMain.handle("updater:check", async () => {
+  handle("updater:check", async () => {
     if (!UPDATE_CHECKS_ENABLED) return { skipped: true, reason: "release-metadata-unavailable" };
-    if (installInProgress || downloadInProgress || currentUpdaterState.status === "ready-to-install") return { skipped: true, reason: "update-in-progress" };
+    if (installInProgress || downloadInProgress || (currentUpdaterState.status === "ready-to-install" || (currentUpdaterState.status === "blocked" && currentUpdaterState.retryAction === "install"))) return { skipped: true, reason: "update-in-progress" };
     if (checkInProgress) return { checking: true };
     try {
       _logEvent("manual_check_requested");
@@ -254,7 +282,7 @@ function initAutoUpdater(win, options = {}) {
         return { ok: true, upToDate: true };
       }
 
-      if (isNewerVersion(res.updateInfo.version, app.getVersion())) {
+      if (res.isUpdateAvailable === true) {
         _updateState({ status: "available", version: res.updateInfo.version, releaseNotes: res.updateInfo.releaseNotes, error: null });
         return { ok: true, updateAvailable: true, updateInfo: res.updateInfo };
       }
@@ -277,11 +305,11 @@ function initAutoUpdater(win, options = {}) {
     }
   });
 
-  ipcMain.handle("updater:download", async () => {
+  handle("updater:download", async () => {
     if (installInProgress || downloadInProgress) return { ok: false, error: "An update operation is already running." };
     if (checkInProgress) return { ok: false, error: "Wait for the update check to finish." };
     if (operationsState.active) {
-      _updateState({ status: "blocked", reason: operationsState.reason || "operations-active", route: operationsState.route });
+      _updateState({ status: "blocked", retryAction: "download", reason: operationsState.reason || "operations-active", route: operationsState.route });
       return { blocked: true, reason: operationsState.reason || "operations-active" };
     }
     try {
@@ -299,21 +327,28 @@ function initAutoUpdater(win, options = {}) {
     }
   });
 
-  ipcMain.handle("updater:install", async () => {
+  handle("updater:install", async () => {
     if (installInProgress) return { installing: true };
     if (downloadInProgress || checkInProgress) return { error: "Wait for the update operation to finish before installing." };
     _logEvent("install_requested");
     if (operationsState.active) {
       _logEvent("install_blocked", { reason: operationsState.reason || "operations-active", route: operationsState.route });
-      _updateState({ status: "blocked", reason: operationsState.reason || "operations-active", route: operationsState.route });
+      _updateState({ status: "blocked", retryAction: "install", reason: operationsState.reason || "operations-active", route: operationsState.route });
       return { blocked: true, reason: operationsState.reason || "operations-active" };
+    }
+
+    const busyReason = getBusyReason();
+    if (busyReason) {
+      _logEvent("install_blocked", { reason: busyReason });
+      _updateState({ status: "blocked", retryAction: "install", reason: busyReason, count: null, route: null });
+      return { blocked: true, reason: busyReason };
     }
 
     try {
       const pending = typeof db.getPendingOutbox === "function" ? db.getPendingOutbox() : [];
       if (Array.isArray(pending) && pending.length > 0) {
         _logEvent("install_blocked", { reason: "pending-outbox", count: pending.length });
-        _updateState({ status: "blocked", reason: "pending-outbox", count: pending.length });
+        _updateState({ status: "blocked", retryAction: "install", reason: "pending-outbox", count: pending.length });
         return { blocked: true, reason: "pending-outbox", count: pending.length };
       }
 
@@ -336,10 +371,11 @@ function initAutoUpdater(win, options = {}) {
       }
       _logEvent("pre_install_backup_completed");
       const remaining = typeof db.getPendingOutbox === "function" ? db.getPendingOutbox() : [];
-      if (operationsState.active || remaining.length > 0) {
+      const busyAfterBackup = getBusyReason();
+      if (operationsState.active || busyAfterBackup || remaining.length > 0) {
         installInProgress = false;
-        const reason = operationsState.active ? "operations-active" : "pending-outbox";
-        _updateState({ status: "blocked", reason, count: remaining.length });
+        const reason = operationsState.active ? "operations-active" : busyAfterBackup || "pending-outbox";
+        _updateState({ status: "blocked", retryAction: "install", reason, count: remaining.length });
         _logEvent("install_blocked_after_backup", { reason, count: remaining.length });
         return { blocked: true, reason, count: remaining.length };
       }
@@ -364,15 +400,15 @@ function initAutoUpdater(win, options = {}) {
     }
   });
 
-  ipcMain.handle("updater:getVersion", () => {
+  handle("updater:getVersion", () => {
     return { version: app.getVersion() };
   });
 
-  ipcMain.handle("updater:getState", () => {
-    return currentUpdaterState;
+  handle("updater:getState", () => {
+    return { ...currentUpdaterState, snoozed: _isSnoozed() };
   });
 
-  ipcMain.handle("updater:setOperationsActive", (_e, active, detail = {}) => {
+  handle("updater:setOperationsActive", (_e, active, detail = {}) => {
     operationsState = {
       active: Boolean(active),
       reason: detail?.reason || null,
@@ -385,7 +421,8 @@ function initAutoUpdater(win, options = {}) {
   if (UPDATE_CHECKS_ENABLED && process.env.NODE_ENV !== "development" && require("electron").app.isPackaged) {
     // Consume next-startup snooze now (it only blocked the previous session's auto-check)
     const prefs = _readSnoozePrefs();
-    if (prefs.snoozeUntil === "next-startup") {
+    const remindNow = prefs.snoozeUntil === "next-startup";
+    if (remindNow) {
       delete prefs.snoozeUntil;
       _writeSnoozePrefs(prefs);
     }
@@ -393,28 +430,14 @@ function initAutoUpdater(win, options = {}) {
     // Startup checks are delayed and persisted across restarts. Reopening or
     // refreshing the renderer must never create another check or UI blocker.
     setTimeout(() => {
-      if (!_isSnoozed() && _automaticCheckIsDue()) {
-        _runUpdateCheck("background").catch((err) => {
-          _logEvent("background_check_failed", { error: err.message });
-        });
+      if (!_isSnoozed() && (remindNow || _automaticCheckIsDue())) {
+        _runBackgroundCheck();
       } else {
         _logEvent("background_check_skipped", { reason: _isSnoozed() ? "snoozed" : "cooldown" });
       }
     }, 45_000);
 
-    // Periodic check every 6 hours
-    _periodicCheckInterval = setInterval(() => {
-      if (_isSnoozed()) {
-        _logEvent("periodic_check_snoozed");
-        return;
-      }
-      _clearSnoozeIfExpired();
-      _logEvent("periodic_check_started");
-      if (!_automaticCheckIsDue()) return;
-      _runUpdateCheck("background").catch((err) => {
-        _logEvent("periodic_check_failed", { error: err.message });
-      });
-    }, AUTO_CHECK_INTERVAL_MS);
+    _periodicCheckInterval = setInterval(_schedulerTick, SCHEDULER_TICK_MS);
 
     app.on("before-quit", () => {
       if (_periodicCheckInterval) {
@@ -425,7 +448,7 @@ function initAutoUpdater(win, options = {}) {
   }
 
   // ── Snooze IPC ────────────────────────────────────────────────────────────
-  ipcMain.handle("updater:snooze", (_e, duration) => {
+  handle("updater:snooze", (_e, duration) => {
     // duration: number of hours, or 'next-startup'
     const prefs = _readSnoozePrefs();
     if (duration === "next-startup") {
@@ -440,7 +463,7 @@ function initAutoUpdater(win, options = {}) {
   });
 
   // ── Update Log IPC ────────────────────────────────────────────────────────
-  ipcMain.handle("updater:getUpdateLog", (_e, maxLines = 50) => {
+  handle("updater:getUpdateLog", (_e, maxLines = 50) => {
     try {
       const logPath = path.join(app.getPath("userData"), "logs", "update.log");
       if (!fs.existsSync(logPath)) return { lines: [] };

@@ -1,3 +1,4 @@
+import InventoryExport from "./InventoryExport";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../lib/api";
@@ -35,34 +36,30 @@ export default function InventorySerials() {
     <AppCard
       title="Serial / IMEI Records"
       actions={(
-        <div className="flex items-center gap-2">
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by IMEI/Serial, SKU, Product..." className="w-[420px] rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100" />
+        <div className="flex flex-wrap items-center gap-2">
+          <input aria-label="Scan or paste serial or IMEI" onKeyDown={(event) => { if (event.key === "Enter") run(); }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Scan or paste a serial or IMEI" className="w-full sm:w-72 rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary" />
           <button onClick={run} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white">Search</button>
-          <Select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-slate-100">
+          <Select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-xs text-token-text-primary">
             {statuses.map((s) => <option key={s} value={s}>{formatLabel(s)}</option>)}
           </Select>
-          <button onClick={() => downloadCsv("inventory-serials.csv", [
+          <InventoryExport onCsv={() => downloadCsv("inventory-serials.csv", [
             { label: "Serial", value: "serial_number" },
             { label: "Product", value: "item_name" },
             { label: "SKU", value: "sku" },
             { label: "Status", value: "status" },
             { label: "Created At", value: "created_at" },
-          ], filtered)} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200">
-            Export CSV
-          </button>
-          <button onClick={async () => downloadPdf("inventory-serials", "Inventory Serials Report", [
+          ], filtered)}
+            onPdf={async () => downloadPdf("inventory-serials", "Inventory Serials Report", [
             { label: "Serial", value: "serial_number" },
             { label: "Product", value: "item_name" },
             { label: "SKU", value: "sku" },
             { label: "Status", value: "status" },
             { label: "Created At", value: "created_at" },
-          ], filtered)} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200">
-            Export PDF
-          </button>
+          ], filtered)} />
         </div>
       )}
     >
-      {loading && <p className="mb-2 text-sm text-slate-400">Loading...</p>}
+      {loading && <p className="mb-2 text-sm text-token-text-secondary">Loading...</p>}
         <StickyTable
           maxHeight={560}
           rows={pageRows}
@@ -72,24 +69,24 @@ export default function InventorySerials() {
               label: "Serial / Dual IMEI",
               render: (r) => (
                 <div className="space-y-0.5">
-                  <div className="font-mono text-slate-200 text-xs flex items-center gap-1.5">
+                  <div className="font-mono text-token-text-primary text-xs flex items-center gap-1.5">
                     <span>{r.serial_number || r.imei}</span>
-                    {r.serial_number && String(r.serial_number).length === 15 && (
-                      <span className="text-[9px] bg-emerald-500/20 text-emerald-300 font-bold px-1 rounded">IMEI 1</span>
+                    {String(r.serial_number || r.imei || "").length === 15 || r.imei2 && (
+                      <span className="text-[9px] bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 font-bold px-1 rounded">IMEI 1</span>
                     )}
                   </div>
                   {r.imei2 && (
-                    <div className="font-mono text-indigo-300 text-[11px] flex items-center gap-1.5">
+                    <div className="font-mono text-indigo-700 dark:text-indigo-300 text-[11px] flex items-center gap-1.5">
                       <span>{r.imei2}</span>
-                      <span className="text-[9px] bg-indigo-500/20 text-indigo-300 font-bold px-1 rounded">IMEI 2 (eSIM)</span>
+                      <span className="text-[9px] bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 font-bold px-1 rounded">IMEI 2</span>
                     </div>
                   )}
                 </div>
               ),
             },
-            { key: "item_name", label: "Product", render: (r) => <span className="text-slate-300">{r.item_name}</span> },
-            { key: "sku", label: "SKU", render: (r) => <span className="text-slate-400">{r.sku}</span> },
-            { key: "status", label: "Status", render: (r) => <span className="text-xs text-slate-300">{formatLabel(r.status)}</span> },
+            { key: "item_name", label: "Product", render: (r) => <span className="text-token-text-secondary">{r.item_name}</span> },
+            { key: "sku", label: "SKU", render: (r) => <span className="text-token-text-secondary">{r.sku}</span> },
+            { key: "status", label: "Status", render: (r) => <span className="text-xs text-token-text-secondary">{formatLabel(r.status)}</span> },
             { key: "sale_id", label: "Last Sale", render: (r) => <span className="text-slate-500">{r.sale_id ? `INV-${String(r.sale_id).padStart(5, "0")}` : "-"}</span> },
             { key: "created_at", label: "Added", render: (r) => <span className="text-slate-500">{r.created_at ? new Date(r.created_at).toLocaleString() : "-"}</span> },
             {
@@ -97,14 +94,14 @@ export default function InventorySerials() {
               label: "Actions",
               align: "right",
               render: (r) => (
-                <button onClick={() => navigate(`/inventory/serials/${r.id}`)} className="rounded border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-200">
+                <button onClick={() => navigate(`/inventory/serials/${r.id}`)} className="rounded border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-xs text-indigo-800 dark:text-indigo-200">
                   View
                 </button>
               ),
             },
           ]}
         />
-      <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+      <div className="mt-2 flex items-center justify-between text-xs text-token-text-secondary">
         <span>{filtered.length} serial records</span>
         <div className="inline-flex items-center gap-1">
           <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Prev</button>

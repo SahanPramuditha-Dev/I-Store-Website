@@ -118,7 +118,7 @@ def verify_customer_session_token(token_str: str) -> Tuple[bool, str, Optional[D
 def request_customer_otp(
     phone: str,
     channel: str = "whatsapp",
-    store_name: str = "I-Store",
+    store_name: str = "E Store",
     db: Optional[Session] = None,
     store_id: str = "default",
 ) -> Dict[str, Any]:
@@ -241,6 +241,25 @@ def verify_customer_otp(
     return True, "Verification successful", session_token
 
 
+def find_legacy_invoice_for_link(db: Session, invoice_no: str):
+    from app.models import Sale
+    from app.utils.time import utcnow
+
+    candidates = db.query(Sale).filter(Sale.invoice_no == invoice_no).limit(2).all()
+    if len(candidates) != 1:
+        return None
+    sale = candidates[0]
+    issued_at = sale.finalized_at or sale.created_at
+    if (
+        sale.is_deleted or sale.is_voided or sale.is_return
+        or sale.invoice_status in {"draft", "voided", "refunded"}
+        or sale.public_link_expires_at is not None
+        or issued_at is None or issued_at <= utcnow() - timedelta(days=7)
+    ):
+        return None
+    return sale
+
+
 def verify_smart_invoice_token(
     invoice_no: str,
     token: str,
@@ -257,19 +276,12 @@ def verify_smart_invoice_token(
     if not token or not hmac.compare_digest(token.strip(), expected_token):
         return False, "Invalid or expired invoice security token.", None, None
 
-    customer_phone = ""
-    customer_name = "Customer"
     invoice_summary = None
 
     if db:
         try:
-            from app.models import Sale, Customer
-            sale = db.query(Sale).filter(Sale.invoice_no == clean_no, Sale.is_deleted == False).first()
+            sale = find_legacy_invoice_for_link(db, clean_no)
             if sale:
-                customer = db.query(Customer).filter(Customer.id == sale.customer_id).first() if sale.customer_id else None
-                if customer:
-                    customer_phone = customer.phone
-                    customer_name = customer.name
                 invoice_summary = {
                     "invoice_no": clean_no,
                     "total": float(sale.total or 0),

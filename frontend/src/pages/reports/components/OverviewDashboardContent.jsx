@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { groupDays, monthOf, sumDays } from "../../../lib/profit";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowDownRight,
@@ -29,11 +30,28 @@ import {
   YAxis,
 } from "recharts";
 import { Badge, Button, KpiCard, SectionCard, Table } from "../../../components/UI";
+import { isReturned, isSold } from "../../../lib/stockMovements";
+import {
+  ChartCard,
+  ChartGradientDefs,
+  ChartLegend,
+  ChartTooltip,
+  HorizontalBarList,
+} from "../../../components/charts/ChartPrimitives";
+import {
+  CHART_CURSOR_BAR,
+  CHART_CURSOR_LINE,
+  CHART_GRID_PROPS,
+  CHART_THEME,
+  CHART_XAXIS_PROPS,
+  CHART_YAXIS_PROPS,
+  formatCompact,
+} from "../../../config/chartTheme";
 
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short" });
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const PIE_COLORS = ["#38bdf8", "#6366f1", "#14b8a6", "#f59e0b", "#f97316", "#a78bfa"];
+const PIE_COLORS = CHART_THEME.palette;
 
 function money(value) {
   return `LKR ${Math.round(Number(value || 0)).toLocaleString(MONEY_LOCALE)}`;
@@ -83,16 +101,11 @@ function isCompletedRepair(status) {
   return value === "completed" || value === "delivered";
 }
 
-function isCreditLike(paymentMethod) {
-  const value = String(paymentMethod || "").toLowerCase();
-  return value.includes("credit") || value.includes("due") || value.includes("partial");
-}
-
 function compareTone(value, invert = false) {
-  if (value === 0) return "text-slate-400";
+  if (value === 0) return "text-slate-500 dark:text-slate-400";
   const positive = value > 0;
   const success = invert ? !positive : positive;
-  return success ? "text-emerald-300" : "text-rose-300";
+  return success ? "text-emerald-600 dark:text-emerald-300" : "text-rose-600 dark:text-rose-300";
 }
 
 function compareLabel(current, previous, compareToLabel, invert = false) {
@@ -110,7 +123,7 @@ function MetricHint({ hint, className = "" }) {
 
 function CompactTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -122,7 +135,7 @@ function CompactTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -166,6 +179,7 @@ export default function OverviewDashboardContent({
   movementRows,
   notificationsRows,
   summary,
+  profitDays,
   onOverviewComputed,
 }) {
   const navigate = useNavigate();
@@ -194,65 +208,32 @@ export default function OverviewDashboardContent({
     const currentMonthKey = toMonthKey(today);
     const lastMonthKey = toMonthKey(addDays(new Date(today.getFullYear(), today.getMonth(), 1), -1));
 
-    const dailyRevenue = {};
-    const monthlyProductRevenue = {};
-    const monthlyRepairRevenue = {};
+    const months = groupDays(profitDays, monthOf);
+    const dailyRevenue = Object.fromEntries((profitDays || []).map((day) => [day.date, day.income]));
     const paymentBreakdownMap = {};
 
     postedSales.forEach((sale) => {
-      const dayKey = toDayKey(sale.created_at);
-      const monthKey = toMonthKey(sale.created_at);
       const total = Number(sale.total || 0);
-      if (dayKey) dailyRevenue[dayKey] = (dailyRevenue[dayKey] || 0) + total;
-      if (monthKey) monthlyProductRevenue[monthKey] = (monthlyProductRevenue[monthKey] || 0) + total;
       const method = sale.payment_method || "Unknown";
       paymentBreakdownMap[method] = (paymentBreakdownMap[method] || 0) + total;
     });
 
-    completedRepairs.forEach((repair) => {
-      const recognizedAt = repair.delivered_at || repair.created_at;
-      const dayKey = toDayKey(recognizedAt);
-      const monthKey = toMonthKey(recognizedAt);
-      const value = Number(repair.invoice_amount ?? repair.estimated_cost ?? 0);
-      if (dayKey) dailyRevenue[dayKey] = (dailyRevenue[dayKey] || 0) + value;
-      if (monthKey) monthlyRepairRevenue[monthKey] = (monthlyRepairRevenue[monthKey] || 0) + value;
-    });
-
-    const monthlyExpense = {};
-    purchaseRows.forEach((po) => {
-      const monthKey = toMonthKey(po.created_at);
-      if (!monthKey) return;
-      monthlyExpense[monthKey] = (monthlyExpense[monthKey] || 0) + Number(po.total_cost || 0);
-    });
-
-    const repairDueRows = repairRows
-      .map((repair) => ({
-        ...repair,
-        due: Math.max(0, Number(repair.invoice_amount ?? repair.estimated_cost ?? 0) - Number(repair.advance_payment || 0)),
-      }))
-      .filter((repair) => repair.due > 0);
-
+    // Money owed is the open balance of invoices. A repair estimate is not owed until it is billed.
     const creditSales = salesRows.filter(
-      (sale) => !sale.is_voided && (!sale.paid || isCreditLike(sale.payment_method)),
+      (sale) => !sale.is_voided && !sale.is_return && Number(sale.credit_amount || 0) > 0,
     );
 
-    const outstandingValue =
-      creditSales.reduce((acc, sale) => acc + Number(sale.total || 0), 0) +
-      repairDueRows.reduce((acc, repair) => acc + Number(repair.due || 0), 0);
+    const outstandingValue = creditSales.reduce((acc, sale) => acc + Number(sale.credit_amount || 0), 0);
 
     const outstandingCustomers = new Set([
       ...creditSales.map((sale) => `sale-${sale.customer_id || "walk-in"}`),
-      ...repairDueRows.map((repair) => `repair-${repair.customer_id || "walk-in"}`),
     ]).size;
 
-    const monthProduct = monthlyProductRevenue[currentMonthKey] || 0;
-    const monthRepair = monthlyRepairRevenue[currentMonthKey] || 0;
-    const monthRevenue = monthProduct + monthRepair;
-    const lastMonthRevenue =
-      (monthlyProductRevenue[lastMonthKey] || 0) + (monthlyRepairRevenue[lastMonthKey] || 0);
-    const monthExpenses = monthlyExpense[currentMonthKey] || 0;
-    const lastMonthExpenses = monthlyExpense[lastMonthKey] || 0;
-    const monthNet = monthRevenue - monthExpenses;
+    const thisMonth = months[currentMonthKey] || sumDays([]);
+    const monthRevenue = thisMonth.income;
+    const lastMonthRevenue = months[lastMonthKey]?.income || 0;
+    const monthExpenses = thisMonth.expenses;
+    const monthNet = thisMonth.profit;
     const monthMargin = monthRevenue > 0 ? (monthNet / monthRevenue) * 100 : 0;
 
     const inventoryValue = inventoryRows.reduce(
@@ -268,8 +249,8 @@ export default function OverviewDashboardContent({
     });
     const outOfStockItems = inventoryRows.filter((item) => Number(item.quantity || 0) <= 0);
 
-    const totalRevenue = Number(summary?.summary?.total_revenue || monthRevenue);
-    const grossProfit = Number(summary?.summary?.gross_profit || monthNet);
+    const totalRevenue = Number(summary?.summary?.total_revenue || 0);
+    const grossProfit = Number(summary?.summary?.gross_profit || 0);
 
     const totalBilled =
       postedSales.reduce((acc, sale) => acc + Number(sale.total || 0), 0) +
@@ -298,7 +279,7 @@ export default function OverviewDashboardContent({
 
     const monthKeysForBars = [];
     for (let i = 5; i >= 0; i -= 1) {
-      const date = addDays(new Date(today.getFullYear(), today.getMonth(), 1), -i * 30);
+      const date = new Date(today.getFullYear(), today.getMonth() - i, 1);
       const key = toMonthKey(date);
       if (!monthKeysForBars.includes(key)) monthKeysForBars.push(key);
     }
@@ -307,8 +288,8 @@ export default function OverviewDashboardContent({
       const [year, month] = key.split("-").map(Number);
       return {
         month: MONTH_LABEL.format(new Date(year, month - 1, 1)),
-        product: Number(monthlyProductRevenue[key] || 0),
-        repair: Number(monthlyRepairRevenue[key] || 0),
+        product: Number(months[key]?.product_income || 0),
+        repair: Number(months[key]?.repair_income || 0),
       };
     });
 
@@ -318,12 +299,12 @@ export default function OverviewDashboardContent({
 
     const topProducts = Object.values(
       movementRows.reduce((acc, movement) => {
-        const type = String(movement.movement_type || "").toUpperCase();
-        if (type !== "SALE" && type !== "RETURN") return acc;
+        const sold = isSold(movement.movement_type);
+        if (!sold && !isReturned(movement.movement_type)) return acc;
         const name = movement.item_name || `Item #${movement.item_id}`;
         if (!acc[name]) acc[name] = { name, units: 0 };
         const qty = Math.abs(Number(movement.quantity || 0));
-        acc[name].units += type === "SALE" ? qty : -qty;
+        acc[name].units += sold ? qty : -qty;
         return acc;
       }, {}),
     )
@@ -350,9 +331,8 @@ export default function OverviewDashboardContent({
       const previousKey = `${prevYear}-${String(monthIndex).padStart(2, "0")}`;
       return {
         month: MONTH_LABEL.format(new Date(currentYear, index, 1)),
-        current: Number(monthlyProductRevenue[currentKey] || 0) + Number(monthlyRepairRevenue[currentKey] || 0),
-        previous:
-          Number(monthlyProductRevenue[previousKey] || 0) + Number(monthlyRepairRevenue[previousKey] || 0),
+        current: months[currentKey]?.income || 0,
+        previous: months[previousKey]?.income || 0,
       };
     });
 
@@ -442,10 +422,9 @@ export default function OverviewDashboardContent({
       monthMargin,
       outstandingValue,
       outstandingCustomers,
-      monthProduct,
-      monthRepair,
+      monthProduct: thisMonth.product_income,
+      monthRepair: thisMonth.repair_income,
       monthExpenses,
-      lastMonthExpenses,
       inventoryValue,
       inventorySkuCount: inventoryRows.length,
       repairsDoneMonth: completedRepairs.filter(
@@ -492,7 +471,6 @@ export default function OverviewDashboardContent({
 
   const todayTrend = compareLabel(analytics.todayRevenue, analytics.yesterdayRevenue, "yesterday");
   const monthTrend = compareLabel(analytics.monthRevenue, analytics.lastMonthRevenue, "last month");
-  const expenseTrend = compareLabel(analytics.monthExpenses, analytics.lastMonthExpenses, "last month", true);
 
   return (
     <>
@@ -583,7 +561,7 @@ export default function OverviewDashboardContent({
           value={money(analytics.monthExpenses)}
           icon={<ArrowDownRight size={18} />}
           tone="red"
-          hint={<MetricHint hint={expenseTrend.text} className={expenseTrend.className} />}
+          hint="Recorded expenses"
         />
         <KpiCard
           title="Inventory Value"
@@ -594,125 +572,164 @@ export default function OverviewDashboardContent({
         />
       </div>
 
-      <SectionCard title="Sales Trend (30 Days)" subtitle="Combined product + repair revenue">
-        <div className="h-[320px]">
+      <ChartCard
+        title="Sales Trend (30 Days)"
+        subtitle="Combined product + repair revenue"
+        empty={!analytics.salesTrend.some((row) => row.revenue > 0 || (comparisonMode && row.compare > 0))}
+        emptyTitle="No sales recorded in the last 30 days"
+        emptyText="Completed POS invoices and delivered repairs will populate this trend."
+        legend={
+          <ChartLegend
+            items={[
+              { label: "Current 30 days", color: CHART_THEME.primary },
+              ...(comparisonMode ? [{ label: "Previous 30 days", color: CHART_THEME.slate, dashed: true }] : []),
+            ]}
+          />
+        }
+      >
+        <div className="h-[300px] min-w-0">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={analytics.salesTrend}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
-              <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-              <YAxis
-                tick={{ fill: "#94a3b8", fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                width={72}
-                tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+            <AreaChart data={analytics.salesTrend} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+              <ChartGradientDefs
+                gradients={[
+                  { id: "overviewSalesGrad", color: CHART_THEME.primary, topOpacity: 0.28, bottomOpacity: 0.01 },
+                ]}
               />
+              <CartesianGrid {...CHART_GRID_PROPS} />
+              <XAxis dataKey="label" {...CHART_XAXIS_PROPS} minTickGap={22} />
+              <YAxis {...CHART_YAXIS_PROPS} width={64} tickFormatter={formatCompact} />
               <Tooltip
-                formatter={(value) => money(value)}
-                contentStyle={{
-                  backgroundColor: "#0f172a",
-                  borderRadius: "12px",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                }}
+                cursor={CHART_CURSOR_LINE}
+                content={<ChartTooltip valueFormatter={money} />}
               />
               {comparisonMode && (
                 <Area
                   type="monotone"
                   dataKey="compare"
-                  stroke="#94a3b8"
-                  fill="rgba(148,163,184,0.15)"
-                  strokeWidth={2}
+                  stroke={CHART_THEME.slate}
+                  fill="none"
+                  strokeWidth={1.75}
+                  strokeDasharray="4 4"
+                  dot={false}
                   name="Previous 30 days"
+                  isAnimationActive={false}
                 />
               )}
               <Area
                 type="monotone"
                 dataKey="revenue"
-                stroke="#38bdf8"
-                fill="rgba(56,189,248,0.25)"
+                stroke={CHART_THEME.primary}
+                fill="url(#overviewSalesGrad)"
                 strokeWidth={2.5}
+                dot={false}
+                activeDot={{ r: 5, fill: CHART_THEME.primary, strokeWidth: 2, stroke: "var(--surface-card)" }}
                 name="Current 30 days"
+                isAnimationActive={false}
               />
             </AreaChart>
           </ResponsiveContainer>
         </div>
-      </SectionCard>
+      </ChartCard>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-8" title="Repair vs Product Revenue" subtitle="Monthly split (stacked)">
-          <div className="h-[300px]">
+        <ChartCard
+          className="xl:col-span-8"
+          title="Repair vs Product Revenue"
+          subtitle="Monthly split (stacked)"
+          empty={!analytics.repairVsProductData.some((row) => row.product > 0 || row.repair > 0)}
+          emptyTitle="No monthly revenue breakdown yet"
+          emptyText="Product sales and repair revenue will stack here month by month."
+          legend={
+            <ChartLegend
+              items={[
+                { label: "Product", color: CHART_THEME.primary },
+                { label: "Repair", color: CHART_THEME.success },
+              ]}
+            />
+          }
+        >
+          <div className="h-[280px] min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analytics.repairVsProductData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
-                <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis
-                  tick={{ fill: "#94a3b8", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
-                />
-                <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="product" stackId="rev" fill="#6366f1" radius={[6, 6, 0, 0]} name="Product" />
-                <Bar dataKey="repair" stackId="rev" fill="#14b8a6" radius={[6, 6, 0, 0]} name="Repair" />
+              <BarChart data={analytics.repairVsProductData} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                <CartesianGrid {...CHART_GRID_PROPS} />
+                <XAxis dataKey="month" {...CHART_XAXIS_PROPS} />
+                <YAxis {...CHART_YAXIS_PROPS} width={64} tickFormatter={formatCompact} />
+                <Tooltip cursor={CHART_CURSOR_BAR} content={<ChartTooltip valueFormatter={money} showTotal />} />
+                <Bar dataKey="product" stackId="rev" fill={CHART_THEME.primary} radius={[0, 0, 0, 0]} maxBarSize={32} name="Product" isAnimationActive={false} />
+                <Bar dataKey="repair" stackId="rev" fill={CHART_THEME.success} radius={[5, 5, 0, 0]} maxBarSize={32} name="Repair" isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </SectionCard>
+        </ChartCard>
 
-        <SectionCard className="xl:col-span-4" title="Payment Method Breakdown" subtitle="Cash / Card / Credit and others">
-          <div className="h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={analytics.paymentBreakdown} dataKey="value" nameKey="name" innerRadius={58} outerRadius={85} stroke="none">
-                  {analytics.paymentBreakdown.map((entry, index) => (
-                    <Cell key={entry.name} fill={PIE_COLORS[index % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(value) => money(value)} />
-              </PieChart>
-            </ResponsiveContainer>
+        <ChartCard
+          className="xl:col-span-4"
+          title="Payment Method Breakdown"
+          subtitle="Cash / Card / Credit and others"
+          empty={!analytics.paymentBreakdown.some((row) => row.value > 0)}
+          emptyCompact
+          emptyTitle="No payment breakdown"
+          emptyText="Payment mix will appear once invoices are recorded."
+        >
+          <div className="space-y-4">
+            <div className="h-[190px] min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={analytics.paymentBreakdown}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={54}
+                    outerRadius={80}
+                    paddingAngle={2}
+                    stroke="none"
+                    isAnimationActive={false}
+                  >
+                    {analytics.paymentBreakdown.map((entry, index) => (
+                      <Cell key={entry.name} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<ChartTooltip valueFormatter={money} />} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <HorizontalBarList
+              items={analytics.paymentBreakdown.slice(0, 5).map((row, index) => ({
+                label: row.name,
+                value: row.value,
+                color: PIE_COLORS[index % PIE_COLORS.length],
+              }))}
+              formatValue={money}
+            />
           </div>
-          <div className="space-y-1.5">
-            {analytics.paymentBreakdown.slice(0, 5).map((row, index) => (
-              <div key={row.name} className="flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PIE_COLORS[index % PIE_COLORS.length] }} />
-                  <span>{row.name}</span>
-                </div>
-                <span className="font-bold text-white">{money(row.value)}</span>
-              </div>
-            ))}
-          </div>
-        </SectionCard>
+        </ChartCard>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-5" title="Top 5 Products" subtitle="By sold units">
-          <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart layout="vertical" data={analytics.topProducts} margin={{ left: 12, right: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(148,163,184,0.08)" />
-                <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  tick={{ fill: "#cbd5e1", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={120}
-                />
-                <Tooltip formatter={(value) => `${value} units`} />
-                <Bar dataKey="units" fill="#38bdf8" radius={[0, 8, 8, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </SectionCard>
+        <ChartCard
+          className="xl:col-span-5"
+          title="Top 5 Products"
+          subtitle="By sold units"
+          empty={!analytics.topProducts.some((row) => row.units > 0)}
+          emptyCompact
+          emptyTitle="No product sales yet"
+          emptyText="Top-selling products by unit volume will rank here."
+        >
+          <HorizontalBarList
+            items={analytics.topProducts.map((row, index) => ({
+              label: row.name,
+              value: row.units,
+              color: PIE_COLORS[index % PIE_COLORS.length],
+            }))}
+            formatValue={(value) => `${Number(value || 0).toLocaleString()} units`}
+            showShare={false}
+          />
+        </ChartCard>
 
-        <SectionCard className="xl:col-span-7" title="Daily Income Heatmap" subtitle="Calendar view for the current month">
-          <div className="grid grid-cols-7 gap-2">
+        <ChartCard className="xl:col-span-7" title="Daily Income Heatmap" subtitle="Calendar view for the current month">
+          <div className="grid grid-cols-7 gap-1.5">
             {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((name) => (
-              <p key={name} className="text-[10px] text-slate-400 text-center uppercase tracking-wide">
+              <p key={name} className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 text-center uppercase tracking-wide">
                 {name}
               </p>
             ))}
@@ -721,72 +738,85 @@ export default function OverviewDashboardContent({
             ))}
             {analytics.heatmapCells.map((cell) => {
               const intensity = analytics.maxIncome > 0 ? cell.value / analytics.maxIncome : 0;
-              const bg = `rgba(56, 189, 248, ${0.12 + intensity * 0.65})`;
+              const bg = cell.value > 0
+                ? `rgba(99, 102, 241, ${0.14 + intensity * 0.52})`
+                : "transparent";
               return (
                 <div
                   key={`cell-${cell.day}`}
-                  className="h-14 rounded-lg border border-white/10 p-2"
-                  style={{ backgroundColor: bg }}
+                  className="h-14 rounded-lg border border-slate-200/80 bg-slate-50/60 p-1.5 dark:border-white/[0.08] dark:bg-white/[0.02]"
+                  style={cell.value > 0 ? { backgroundColor: bg } : undefined}
                   title={`${cell.day}: ${money(cell.value)}`}
                 >
-                  <p className="text-[11px] font-bold text-white">{cell.day}</p>
-                  <p className="text-[10px] text-slate-200 truncate">{cell.value > 0 ? money(cell.value) : "-"}</p>
+                  <p className="text-[11px] font-semibold tabular-nums text-slate-800 dark:text-slate-100">{cell.day}</p>
+                  <p className="text-[10px] tabular-nums text-slate-900 dark:text-white truncate">{cell.value > 0 ? formatCompact(cell.value) : "—"}</p>
                 </div>
               );
             })}
           </div>
-        </SectionCard>
+        </ChartCard>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-8" title="Monthly Growth" subtitle="Current year vs previous year overlay">
-          <div className="h-[280px]">
+        <ChartCard
+          className="xl:col-span-8"
+          title="Monthly Growth"
+          subtitle="Current year vs previous year overlay"
+          empty={!analytics.monthlyGrowthData.some((row) => row.current > 0 || row.previous > 0)}
+          emptyTitle="No yearly growth data yet"
+          emptyText="Monthly revenue comparison across years will appear here."
+          legend={
+            <ChartLegend
+              items={[
+                { label: "Current Year", color: CHART_THEME.success },
+                { label: "Previous Year", color: CHART_THEME.ai, dashed: true },
+              ]}
+            />
+          }
+        >
+          <div className="h-[260px] min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={analytics.monthlyGrowthData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
-                <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis
-                  tick={{ fill: "#94a3b8", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
-                />
-                <Tooltip formatter={(value) => money(value)} />
-                <Line type="monotone" dataKey="current" stroke="#22c55e" strokeWidth={2.4} dot={false} name="Current Year" />
+              <LineChart data={analytics.monthlyGrowthData} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                <CartesianGrid {...CHART_GRID_PROPS} />
+                <XAxis dataKey="month" {...CHART_XAXIS_PROPS} />
+                <YAxis {...CHART_YAXIS_PROPS} width={64} tickFormatter={formatCompact} />
+                <Tooltip cursor={CHART_CURSOR_LINE} content={<ChartTooltip valueFormatter={money} />} />
+                <Line type="monotone" dataKey="current" stroke={CHART_THEME.success} strokeWidth={2.4} dot={false} activeDot={{ r: 5 }} name="Current Year" isAnimationActive={false} />
                 <Line
                   type="monotone"
                   dataKey="previous"
-                  stroke="#a78bfa"
+                  stroke={CHART_THEME.ai}
                   strokeWidth={2}
-                  strokeDasharray="5 4"
+                  strokeDasharray="4 4"
                   dot={false}
+                  activeDot={{ r: 4 }}
                   name="Previous Year"
+                  isAnimationActive={false}
                 />
               </LineChart>
             </ResponsiveContainer>
           </div>
-        </SectionCard>
+        </ChartCard>
 
         <SectionCard className="xl:col-span-4" title="Business Health Score" subtitle="Profit margin, stock levels, payment collection">
           <div className="space-y-3">
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Health Index</p>
-              <p className="mt-1 text-3xl font-black text-white">{analytics.healthScore}/100</p>
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Health Index</p>
+              <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">{analytics.healthScore}<span className="text-base font-medium text-slate-500 dark:text-slate-400">/100</span></p>
             </div>
 
             {[
-              { label: "Profit Margin", value: analytics.marginRatio * 100 },
-              { label: "Stock Health", value: analytics.stockHealthyRatio * 100 },
-              { label: "Collection Rate", value: analytics.collectionRate * 100 },
+              { label: "Profit Margin", value: analytics.marginRatio * 100, color: CHART_THEME.primary },
+              { label: "Stock Health", value: analytics.stockHealthyRatio * 100, color: CHART_THEME.success },
+              { label: "Collection Rate", value: analytics.collectionRate * 100, color: CHART_THEME.info },
             ].map((item) => (
               <div key={item.label}>
-                <div className="flex items-center justify-between text-[11px] text-slate-300">
+                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
                   <span>{item.label}</span>
-                  <span>{item.value.toFixed(1)}%</span>
+                  <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{item.value.toFixed(1)}%</span>
                 </div>
-                <div className="mt-1 h-2 rounded-full bg-slate-800/70">
-                  <div className="h-2 rounded-full bg-sky-400" style={{ width: `${clamp(item.value, 0, 100)}%` }} />
+                <div className="mt-1.5 h-2 rounded-full bg-slate-200 dark:bg-white/[0.08]">
+                  <div className="h-2 rounded-full transition-[width] duration-300" style={{ width: `${clamp(item.value, 0, 100)}%`, backgroundColor: item.color }} />
                 </div>
               </div>
             ))}
@@ -796,19 +826,19 @@ export default function OverviewDashboardContent({
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-6" title="Goal Tracker" subtitle="Monthly revenue target vs actual">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>Target {money(analytics.monthlyTarget)}</span>
-              <span>{clamp(analytics.goalProgress, 0, 100).toFixed(1)}%</span>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+              <span>Target <strong className="tabular-nums text-slate-900 dark:text-white">{money(analytics.monthlyTarget)}</strong></span>
+              <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{clamp(analytics.goalProgress, 0, 100).toFixed(1)}%</span>
             </div>
-            <div className="h-3 rounded-full bg-slate-800/70 overflow-hidden">
+            <div className="h-2.5 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
               <div
-                className="h-3 rounded-full bg-gradient-to-r from-sky-400 to-indigo-500"
+                className="h-2.5 rounded-full bg-indigo-500 transition-[width] duration-300"
                 style={{ width: `${clamp(analytics.goalProgress, 0, 100)}%` }}
               />
             </div>
-            <p className="text-xs text-slate-400">
-              Actual this month: <span className="font-bold text-white">{money(analytics.monthRevenue)}</span>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Actual this month: <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{money(analytics.monthRevenue)}</span>
             </p>
           </div>
         </SectionCard>
@@ -816,12 +846,12 @@ export default function OverviewDashboardContent({
         <SectionCard className="xl:col-span-6" title="Announcements & Alerts" subtitle="Overdue payments, stock risk, and repair delays">
           <div className="space-y-2">
             {[...analytics.systemAlerts, ...analytics.notificationAlerts].slice(0, 7).map((alert) => (
-              <div key={alert.id} className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5">
+              <div key={alert.id} className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2.5 dark:border-white/[0.07] dark:bg-white/[0.02]">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-white truncate">{alert.title}</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{alert.title}</p>
                   <Badge tone={alert.tone || "slate"}>{alert.tone === "red" ? "Critical" : "Info"}</Badge>
                 </div>
-                <p className="text-xs text-slate-400 mt-1">{alert.message}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{alert.message}</p>
               </div>
             ))}
           </div>

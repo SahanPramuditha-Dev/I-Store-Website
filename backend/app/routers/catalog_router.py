@@ -47,7 +47,23 @@ def list_product_types(db: Session = Depends(get_db), _=Depends(get_current_user
             db.add(pt)
         db.commit()
         types = db.query(ProductType).all()
-    return [{"id": t.id, "name": t.name, "requires_serialization": t.requires_serialization, "requires_inventory": t.requires_inventory, "description": t.description} for t in types]
+    linked_counts = dict(
+        db.query(MasterProduct.product_type_id, func.count(MasterProduct.id))
+        .filter(MasterProduct.product_type_id.in_([product_type.id for product_type in types]))
+        .group_by(MasterProduct.product_type_id)
+        .all()
+    )
+    return [
+        {
+            "id": product_type.id,
+            "name": product_type.name,
+            "requires_serialization": product_type.requires_serialization,
+            "requires_inventory": product_type.requires_inventory,
+            "description": product_type.description,
+            "linked_master_products": linked_counts.get(product_type.id, 0),
+        }
+        for product_type in types
+    ]
 
 
 @router.post("/product-types", dependencies=[Depends(require_permission("inventory.manage"))])

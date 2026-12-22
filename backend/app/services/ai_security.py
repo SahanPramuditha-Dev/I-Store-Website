@@ -1,7 +1,7 @@
 """
 ai_security.py
 ==============
-I-Store ERP — WhatsApp AI Security, Rate Limiting & Prompt Injection Protection.
+E Store ERP — WhatsApp AI Security, Rate Limiting & Prompt Injection Protection.
 Protects the Gemini AI layer against quota exhaustion, flooding, prompt overrides, and unauthorized discounts.
 """
 

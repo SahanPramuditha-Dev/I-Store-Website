@@ -25,6 +25,7 @@ export default function UpdateNotification() {
   const [releaseNotes, setReleaseNotes] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [blockedReason, setBlockedReason] = useState("");
+  const [retryAction, setRetryAction] = useState(null);
   const [dismissed, setDismissed] = useState(false);
   const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
   const snoozeRef = useRef(null);
@@ -35,7 +36,7 @@ export default function UpdateNotification() {
 
     // Fetch initial updater state on mount
     window.istore.updater.getState?.().then((data) => {
-      if (!data?.status || data.status === "idle" || (data.source === "background" && ["checking", "not-available", "error"].includes(data.status))) return;
+      if (!data?.status || data.status === "idle" || (data.status === "available" && data.snoozed) || (data.source === "background" && ["checking", "not-available", "error"].includes(data.status))) return;
       handleStateUpdate(data);
     }).catch(() => {});
 
@@ -98,7 +99,9 @@ export default function UpdateNotification() {
       setStatus("installing");
     } else if (data.status === "blocked") {
       setStatus("blocked");
+      setRetryAction(data.retryAction || null);
       const reasonMap = {
+        "open-cart":         "A sale is still in the cart. Finish or clear it, then try again.",
         "pending-outbox":    `${data.count ?? "Some"} offline changes are still syncing. Please wait for sync to complete before updating.`,
         "operations-active": "A critical operation is in progress. Please finish it before applying the update.",
       };
@@ -115,7 +118,7 @@ export default function UpdateNotification() {
       setProgress(0);
       const result = await window.istore.updater.downloadUpdate();
       if (result?.blocked) {
-        handleStateUpdate({ status: "blocked", ...result });
+        handleStateUpdate({ status: "blocked", retryAction: "download", ...result });
       } else if (result?.ok === false || result?.error) {
         throw new Error(result.error || "Failed to start download.");
       }
@@ -131,7 +134,7 @@ export default function UpdateNotification() {
     try {
       const result = await window.istore.updater.installUpdate();
       if (result?.blocked) {
-        handleStateUpdate({ status: "blocked", ...result });
+        handleStateUpdate({ status: "blocked", retryAction: "install", ...result });
       } else if (result?.error) {
         throw new Error(result.error);
       }
@@ -246,7 +249,7 @@ export default function UpdateNotification() {
           </>}
           {(status === "blocked" || status === "error") && <>
             <button className="estore-update__button estore-update__button--secondary" onClick={() => setDismissed(true)}>Dismiss</button>
-            <button className="estore-update__button estore-update__button--primary" onClick={handleManualCheck}>Check again</button>
+            <button className="estore-update__button estore-update__button--primary" onClick={status === "blocked" && retryAction === "install" ? handleInstallNow : status === "blocked" && retryAction === "download" ? handleDownloadNow : handleManualCheck}>{status === "blocked" && retryAction ? "Try again" : "Check again"}</button>
           </>}
         </footer>}
       </section>

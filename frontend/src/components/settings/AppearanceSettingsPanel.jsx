@@ -47,9 +47,9 @@ const DEFAULTS = {
 
 function RowToggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -60,10 +60,10 @@ function RowToggle({ label, checked, onChange, hint }) {
 function NumberField({ label, value, onChange, suffix }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <div className="flex gap-2">
         <Input type="number" value={Number(value || 0)} onChange={(e) => onChange(Number(e.target.value || 0))} />
-        {suffix ? <span className="px-3 py-2 rounded-lg border border-white/10 bg-white/5 text-xs text-slate-300 grid place-items-center">{suffix}</span> : null}
+        {suffix ? <span className="px-3 py-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-xs text-token-text-secondary dark:text-slate-300 grid place-items-center">{suffix}</span> : null}
       </div>
     </label>
   );
@@ -99,7 +99,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Color theme</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Color theme</span>
             <Select value={data.theme.color_theme || "Dark"} onChange={(e) => updatePath("theme.color_theme", e.target.value)}>
               <option>Dark</option>
               <option>Light</option>
@@ -107,21 +107,21 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Accent color</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Accent color</span>
             <div className="flex gap-2">
-              <input type="color" className="h-10 w-12 rounded-md border border-white/10 bg-slate-900" value={data.theme.accent_color || "#6c63ff"} onChange={(e) => updatePath("theme.accent_color", e.target.value)} />
+              <input type="color" className="h-10 w-12 rounded-md border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900" value={data.theme.accent_color || "#6c63ff"} onChange={(e) => updatePath("theme.accent_color", e.target.value)} />
               <Input value={data.theme.accent_color || "#6c63ff"} onChange={(e) => updatePath("theme.accent_color", e.target.value)} />
             </div>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Sidebar style</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Sidebar style</span>
             <Select value={data.theme.sidebar_style || "Full labels"} onChange={(e) => updatePath("theme.sidebar_style", e.target.value)}>
               <option>Full labels</option>
               <option>Collapsed icons</option>
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Sidebar position</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Sidebar position</span>
             <Select value={data.theme.sidebar_position || "Left"} onChange={(e) => updatePath("theme.sidebar_position", e.target.value)}>
               <option>Left</option>
               <option>Right</option>
@@ -129,7 +129,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
           </label>
           <RowToggle label="Compact mode" checked={data.theme.compact_mode} onChange={(v) => updatePath("theme.compact_mode", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Animation speed</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Animation speed</span>
             <Select value={data.theme.animation_speed || "Normal"} onChange={(e) => updatePath("theme.animation_speed", e.target.value)}>
               <option>Slow</option>
               <option>Normal</option>
@@ -147,7 +147,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Default date range</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Default date range</span>
             <Select value={data.dashboard_display.default_date_range_on_load || "Today"} onChange={(e) => updatePath("dashboard_display.default_date_range_on_load", e.target.value)}>
               <option>Today</option>
               <option>This Week</option>
@@ -171,7 +171,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
           <RowToggle label="Show product images" checked={data.pos_display.show_product_images_in_pos} onChange={(v) => updatePath("pos_display.show_product_images_in_pos", v)} />
           <NumberField label="Products per page (grid)" value={data.pos_display.products_per_page_pos_grid} onChange={(v) => updatePath("pos_display.products_per_page_pos_grid", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Default POS view</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Default POS view</span>
             <Select value={data.pos_display.default_pos_view || "Grid"} onChange={(e) => updatePath("pos_display.default_pos_view", e.target.value)}>
               <option>Grid</option>
               <option>List</option>
@@ -192,7 +192,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <NumberField label="Rows per page (default)" value={data.table_display.rows_per_page_default} onChange={(v) => updatePath("table_display.rows_per_page_default", v)} />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Table density</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Table density</span>
             <Select value={data.table_display.table_density || "Compact"} onChange={(e) => updatePath("table_display.table_density", e.target.value)}>
               <option>Compact</option>
               <option>Normal</option>
@@ -212,7 +212,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Date format</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Date format</span>
             <Select value={data.number_date_display.date_format || "DD/MM/YYYY"} onChange={(e) => updatePath("number_date_display.date_format", e.target.value)}>
               <option>DD/MM/YYYY</option>
               <option>YYYY-MM-DD</option>
@@ -220,7 +220,7 @@ export default function AppearanceSettingsPanel({ sectionValue, onSectionChange,
             </Select>
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Time format</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Time format</span>
             <Select value={data.number_date_display.time_format || "12-hour"} onChange={(e) => updatePath("number_date_display.time_format", e.target.value)}>
               <option>12-hour</option>
               <option>24-hour</option>

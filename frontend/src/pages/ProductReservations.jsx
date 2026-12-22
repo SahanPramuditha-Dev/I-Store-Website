@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ClipboardList, Plus, ReceiptText, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, BadgeDollarSign, ClipboardList, Clock, Plus, ReceiptText, RefreshCw, X } from "lucide-react";
 import api from "../lib/api";
 import { openPrintCenter } from "../lib/printCenter";
 import { useFetch } from "../hooks/useFetch";
@@ -254,16 +254,16 @@ export default function ProductReservations() {
       />
 
       <div className="grid gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
-        <KpiCard title="Reservations" value={summary.count} icon={<ClipboardList size={18} />} />
-        <KpiCard title="Active" value={summary.activeCount} tone="amber" />
-        <KpiCard title="Advance Collected" value={`LKR ${asMoney(summary.advanceTotal)}`} tone="green" />
-        <KpiCard title="Balance Due" value={`LKR ${asMoney(summary.balanceDue)}`} tone="red" />
+        <KpiCard title="Reservations" value={summary.count} icon={<ClipboardList size={17} />} tone="indigo" />
+        <KpiCard title="Active" value={summary.activeCount} icon={<Clock size={17} />} tone="amber" />
+        <KpiCard title="Advance Collected" value={`LKR ${asMoney(summary.advanceTotal)}`} icon={<BadgeDollarSign size={17} />} tone="green" />
+        <KpiCard title="Balance Due" value={`LKR ${asMoney(summary.balanceDue)}`} icon={<AlertTriangle size={17} />} tone="red" />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 min-h-0 flex-1">
         <section className="panel p-4 xl:col-span-2 flex flex-col min-h-0">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <div className="text-xs text-slate-400">Total: {filteredRows.length}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Total: {filteredRows.length}</div>
             <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-48">
               {STATUS_OPTIONS.map((value) => (
                 <option key={value} value={value}>
@@ -291,7 +291,7 @@ export default function ProductReservations() {
                     onClick={() => setSelectedId(row.id)}
                     className={selectedId === row.id ? "bg-indigo-500/10" : ""}
                   >
-                    <td className="font-semibold text-sky-300">{row.reservation_number}</td>
+                    <td className="font-semibold text-sky-700 dark:text-sky-300">{row.reservation_number}</td>
                     <td>{row.customer_name || "-"}</td>
                     <td>{row.product_name || row.requested_product_name || "-"}</td>
                     <td>
@@ -312,25 +312,25 @@ export default function ProductReservations() {
         </section>
 
         <section className="panel p-4 flex flex-col gap-3 min-h-0">
-          {!selectedReservation && <p className="text-slate-400 text-sm">Select a reservation to view details.</p>}
+          {!selectedReservation && <p className="text-slate-500 dark:text-slate-400 text-sm">Select a reservation to view details.</p>}
           {selectedReservation && (
             <>
               <div>
-                <h3 className="font-black text-white text-lg">{selectedReservation.reservation_number}</h3>
-                <p className="text-xs text-slate-400 mt-1">{selectedReservation.customer_name}</p>
+                <h3 className="font-black text-slate-900 dark:text-white text-lg">{selectedReservation.reservation_number}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{selectedReservation.customer_name}</p>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg border border-white/10 p-2">
-                  <p className="text-slate-400">Estimated</p>
-                  <p className="font-bold text-white">LKR {asMoney(selectedReservation.estimated_total)}</p>
+                  <p className="text-slate-500 dark:text-slate-400">Estimated</p>
+                  <p className="font-bold text-slate-900 dark:text-white">LKR {asMoney(selectedReservation.estimated_total)}</p>
                 </div>
                 <div className="rounded-lg border border-white/10 p-2">
-                  <p className="text-slate-400">Advance Paid</p>
-                  <p className="font-bold text-emerald-300">LKR {asMoney(selectedReservation.advance_paid_total)}</p>
+                  <p className="text-slate-500 dark:text-slate-400">Advance Paid</p>
+                  <p className="font-bold text-emerald-700 dark:text-emerald-300">LKR {asMoney(selectedReservation.advance_paid_total)}</p>
                 </div>
                 <div className="rounded-lg border border-white/10 p-2 col-span-2">
-                  <p className="text-slate-400">Balance Due</p>
-                  <p className="font-bold text-amber-300">LKR {asMoney(selectedReservation.balance_due)}</p>
+                  <p className="text-slate-500 dark:text-slate-400">Balance Due</p>
+                  <p className="font-bold text-amber-700 dark:text-amber-300">LKR {asMoney(selectedReservation.balance_due)}</p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -351,7 +351,7 @@ export default function ProductReservations() {
                 <Button size="sm" variant="danger" onClick={cancelReservation}>Cancel</Button>
               </div>
               <div className="mt-2 min-h-0 flex-1 overflow-auto rounded-lg border border-white/10 p-2">
-                <p className="text-[11px] uppercase tracking-widest text-slate-400 mb-2">Advance History</p>
+                <p className="text-[11px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2">Advance History</p>
                 {loadingAdvances && <p className="text-xs text-slate-500">Loading...</p>}
                 {!loadingAdvances && reservationAdvances.length === 0 && (
                   <p className="text-xs text-slate-500">No advances recorded.</p>
@@ -360,9 +360,9 @@ export default function ProductReservations() {
                   <ul className="space-y-2">
                     {reservationAdvances.map((row) => (
                       <li key={row.id} className="rounded-md border border-white/10 p-2 text-xs">
-                        <p className="font-semibold text-sky-300">{row.advance_number}</p>
-                        <p className="text-slate-300">Paid: LKR {asMoney(row.amount)} | Remaining: LKR {asMoney(row.remaining_amount)}</p>
-                        <p className="text-slate-400">{row.status} | {row.payment_method}</p>
+                        <p className="font-semibold text-sky-700 dark:text-sky-300">{row.advance_number}</p>
+                        <p className="text-slate-700 dark:text-slate-300">Paid: LKR {asMoney(row.amount)} | Remaining: LKR {asMoney(row.remaining_amount)}</p>
+                        <p className="text-slate-500 dark:text-slate-400">{row.status} | {row.payment_method}</p>
                         <div className="mt-1">
                           <Button size="sm" variant="secondary" onClick={() => printAdvanceReceipt(row.id)}>
                             Print Receipt
@@ -383,15 +383,10 @@ export default function ProductReservations() {
         onClose={() => setShowCreateModal(false)}
         title="Create Reservation"
         panelClassName="max-w-3xl"
-        headerActions={
-          <button onClick={() => setShowCreateModal(false)} className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors">
-            <X size={18} />
-          </button>
-        }
       >
         <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
           <div>
-            <label className="text-xs text-slate-400">Customer</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Customer</label>
             <Select value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })} className="mt-1">
               <option value="">Select customer</option>
               {customers.map((row) => (
@@ -402,7 +397,7 @@ export default function ProductReservations() {
             </Select>
           </div>
           <div>
-            <label className="text-xs text-slate-400">Reservation Type</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Reservation Type</label>
             <Select value={form.reservation_type} onChange={(e) => setForm({ ...form, reservation_type: e.target.value })} className="mt-1">
               <option value="in_stock_reservation">In-stock reservation</option>
               <option value="special_order">Special order</option>
@@ -410,7 +405,7 @@ export default function ProductReservations() {
             </Select>
           </div>
           <div>
-            <label className="text-xs text-slate-400">Product</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Product</label>
             <ProductSelect
               value={form.product_id}
               products={inventory || []}
@@ -420,15 +415,15 @@ export default function ProductReservations() {
             />
           </div>
           <div>
-            <label className="text-xs text-slate-400">Requested Product Name</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Requested Product Name</label>
             <Input value={form.requested_product_name} onChange={(e) => setForm({ ...form, requested_product_name: e.target.value })} className="mt-1" />
           </div>
           <div>
-            <label className="text-xs text-slate-400">Quantity</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Quantity</label>
             <Input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="mt-1" />
           </div>
           <div>
-            <label className="text-xs text-slate-400">Estimated Total</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Estimated Total</label>
             <Input type="number" min={0} value={form.estimated_total} onChange={(e) => setForm({ ...form, estimated_total: e.target.value })} className="mt-1" />
           </div>
           <div className="flex items-center gap-2 md:col-span-2">
@@ -438,26 +433,26 @@ export default function ProductReservations() {
               checked={!!form.advance_required}
               onChange={(e) => setForm({ ...form, advance_required: e.target.checked })}
             />
-            <label htmlFor="advance-required" className="text-xs text-slate-300">
+            <label htmlFor="advance-required" className="text-xs text-slate-700 dark:text-slate-300">
               Advance required
             </label>
           </div>
           {form.advance_required && (
             <div>
-              <label className="text-xs text-slate-400">Advance Required Amount</label>
+              <label className="text-xs text-slate-500 dark:text-slate-400">Advance Required Amount</label>
               <Input type="number" min={0} value={form.advance_required_amount} onChange={(e) => setForm({ ...form, advance_required_amount: e.target.value })} className="mt-1" />
             </div>
           )}
           <div>
-            <label className="text-xs text-slate-400">Expected Arrival</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Expected Arrival</label>
             <Input type="datetime-local" value={form.expected_arrival_date} onChange={(e) => setForm({ ...form, expected_arrival_date: e.target.value })} className="mt-1" />
           </div>
           <div>
-            <label className="text-xs text-slate-400">Expiry Date</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Expiry Date</label>
             <Input type="datetime-local" value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} className="mt-1" />
           </div>
           <div className="md:col-span-2">
-            <label className="text-xs text-slate-400">Notes</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Notes</label>
             <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="mt-1" />
           </div>
         </div>
@@ -472,22 +467,17 @@ export default function ProductReservations() {
         onClose={() => setShowAdvanceModal(false)}
         title="Collect Advance"
         panelClassName="max-w-xl"
-        headerActions={
-          <button onClick={() => setShowAdvanceModal(false)} className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors">
-            <X size={18} />
-          </button>
-        }
       >
         <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
-          <div className="md:col-span-2 text-xs text-slate-400">
+          <div className="md:col-span-2 text-xs text-slate-500 dark:text-slate-400">
             {selectedReservation?.reservation_number} | {selectedReservation?.customer_name}
           </div>
           <div>
-            <label className="text-xs text-slate-400">Amount</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Amount</label>
             <Input type="number" min={0} value={advanceForm.amount} onChange={(e) => setAdvanceForm({ ...advanceForm, amount: e.target.value })} className="mt-1" />
           </div>
           <div>
-            <label className="text-xs text-slate-400">Payment Method</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Payment Method</label>
             <Select value={advanceForm.payment_method} onChange={(e) => setAdvanceForm({ ...advanceForm, payment_method: e.target.value })} className="mt-1">
               <option value="cash">Cash</option>
               <option value="card">Card</option>
@@ -495,7 +485,7 @@ export default function ProductReservations() {
             </Select>
           </div>
           <div className="md:col-span-2">
-            <label className="text-xs text-slate-400">Notes</label>
+            <label className="text-xs text-slate-500 dark:text-slate-400">Notes</label>
             <Input value={advanceForm.notes} onChange={(e) => setAdvanceForm({ ...advanceForm, notes: e.target.value })} className="mt-1" />
           </div>
         </div>

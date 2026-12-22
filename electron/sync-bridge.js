@@ -45,7 +45,7 @@ const WRITE_CHANNELS = new Set(["db:upsert", "db:delete", "db:outbox:enqueue", "
 const SYNC_CHANNELS  = new Set(["db:sync:push", "db:sync:pull"]);
 
 // ── Configurable sync endpoint ─────────────────────────────────────────────
-const API_BASE = process.env.VITE_API_URL || "http://localhost:8000";
+let apiBase = process.env.VITE_API_URL || "http://localhost:8000";
 
 // ── Sync state ─────────────────────────────────────────────────────────────
 let _syncLock  = false;   // prevent concurrent push/pull cycles
@@ -60,38 +60,44 @@ let _authToken = null;    // set via db:auth:token channel (see preload)
  * Call this once from main.js after the local-db has been opened.
  */
 function register(options = {}) {
+  if (options.apiBase) apiBase = options.apiBase;
+  function handle(channel, handler) {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, options.wrapHandler ? options.wrapHandler(handler) : handler);
+  }
   // ── Read handlers ────────────────────────────────────────────────────────
-  ipcMain.handle("db:select",      (_e, table, where, params) => db.selectAll(table, where, params));
-  ipcMain.handle("db:selectOne",   (_e, table, uuid)           => db.selectOne(table, uuid));
-  ipcMain.handle("db:outbox:list", ()                          => db.getPendingOutbox());
-  ipcMain.handle("db:cursor:get",  (_e, entity)                => db.getLastSyncCursor(entity));
+  handle("db:select",      (_e, table, where, params) => db.selectAll(table, where, params));
+  handle("db:selectOne",   (_e, table, uuid)           => db.selectOne(table, uuid));
+  handle("db:outbox:list", ()                          => db.getPendingOutbox());
+  handle("db:cursor:get",  (_e, entity)                => db.getLastSyncCursor(entity));
 
   // ── Write handlers ───────────────────────────────────────────────────────
-  ipcMain.handle("db:upsert",          (_e, table, row)              => db.upsert(table, row));
-  ipcMain.handle("db:delete",          (_e, table, uuid)             => db.softDelete(table, uuid));
-  ipcMain.handle("db:outbox:enqueue",  (_e, event)                   => db.enqueueOutbox(event));
-  ipcMain.handle("db:outbox:status",   (_e, id, status, error)       => db.updateOutboxStatus(id, status, error));
-  ipcMain.handle("db:outbox:purge",    (_e, days)                    => db.purgeCompletedOutbox(days));
-  ipcMain.handle("db:cursor:set",      (_e, entity, timestamp)       => db.setLastSyncCursor(entity, timestamp));
+  handle("db:upsert",          (_e, table, row)              => db.upsert(table, row));
+  handle("db:delete",          (_e, table, uuid)             => db.softDelete(table, uuid));
+  handle("db:outbox:enqueue",  (_e, event)                   => db.enqueueOutbox(event));
+  handle("db:outbox:status",   (_e, id, status, error)       => db.updateOutboxStatus(id, status, error));
+  handle("db:outbox:purge",    (_e, days)                    => db.purgeCompletedOutbox(days));
+  handle("db:cursor:set",      (_e, entity, timestamp)       => db.setLastSyncCursor(entity, timestamp));
 
   // ── Auth token (stored only in main process memory) ──────────────────────
-  ipcMain.handle("db:auth:setToken", (_e, token) => {
+  handle("db:auth:setToken", (_e, token) => {
     _authToken = token;
     return true;
   });
 
   // ── Licensing Handlers ───────────────────────────────────────────────────
-  ipcMain.handle("license:status", async () => {
+  handle("license:status", async () => {
     return licenseManager.verifyOrHeartbeatLicense();
   });
 
-  ipcMain.handle("license:getFingerprint", async () => {
+  handle("license:getFingerprint", async () => {
     return licenseManager.getHardwareFingerprint();
   });
 
-  ipcMain.handle("license:activate", async (_e, key) => {
+  handle("license:activate", async (_e, key) => {
     const result = await licenseManager.activatePOSDevice(key);
-    if (result?.success && typeof options.onLicenseActivated === "function") {
+    // A 7-day unlock keeps the same shop, so nothing has to restart.
+    if (result?.success && !result.temporary && typeof options.onLicenseActivated === "function") {
       options.onLicenseActivated(result);
       return { ...result, restarting: true };
     }
@@ -99,7 +105,7 @@ function register(options = {}) {
   });
 
   // ── Sync: push outbox to server ──────────────────────────────────────────
-  ipcMain.handle("db:sync:push", async () => {
+  handle("db:sync:push", async () => {
     if (_syncLock) return { skipped: true, reason: "sync already in progress" };
     if (!net.isOnline()) return { skipped: true, reason: "offline" };
     if (!_authToken)    return { skipped: true, reason: "no auth token" };
@@ -153,7 +159,7 @@ function register(options = {}) {
   });
 
   // ── Sync: pull changed entities from server ──────────────────────────────
-  ipcMain.handle("db:sync:pull", async (_e, entities) => {
+  handle("db:sync:pull", async (_e, entities) => {
     if (!net.isOnline()) return { skipped: true, reason: "offline" };
     if (!_authToken)    return { skipped: true, reason: "no auth token" };
 
@@ -200,10 +206,14 @@ function register(options = {}) {
  * @param {number} [intervalMs=120000]  Default: every 2 minutes
  */
 function schedulePeriodicSync(win, intervalMs = 120_000) {
+  let syncing = false;
+  let closed = false;
   const runSync = async () => {
-    if (!net.isOnline()) return;
+    if (closed || syncing || !net.isOnline()) return;
+    syncing = true;
     try {
       const pushResult = await _handleIpc("db:sync:push");
+      if (closed) return;
       const pullResult = await _handleIpc("db:sync:pull", []);
       // Notify renderer of sync completion
       if (win && !win.isDestroyed()) {
@@ -211,16 +221,18 @@ function schedulePeriodicSync(win, intervalMs = 120_000) {
       }
     } catch (err) {
       console.error("[sync-bridge] Periodic sync error:", err.message);
+    } finally {
+      syncing = false;
     }
   };
 
   const intervalId = setInterval(runSync, intervalMs);
-
-  // Clean up on window close
-  win.on("closed", () => clearInterval(intervalId));
-
-  // Run immediately on startup
-  setTimeout(runSync, 3_000);
+  const startupId = setTimeout(runSync, 3_000);
+  win.once("closed", () => {
+    closed = true;
+    clearInterval(intervalId);
+    clearTimeout(startupId);
+  });
 
   console.log(`[sync-bridge] Periodic sync scheduled every ${intervalMs / 1000}s.`);
 }
@@ -231,7 +243,7 @@ function schedulePeriodicSync(win, intervalMs = 120_000) {
 
 /** Electron net.fetch wrapper with auth header injection */
 async function _apiFetch(path, options = {}) {
-  const url = `${API_BASE}${path}`;
+  const url = `${apiBase}${path}`;
   const headers = {
     Authorization: `Bearer ${_authToken}`,
     ...(options.headers || {}),

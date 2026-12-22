@@ -10,7 +10,7 @@ export default function ResponsivePanel({
   return (
     <section
       className={cx(
-        "min-h-0 min-w-0 rounded-2xl border border-white/10 bg-slate-900/60 backdrop-blur-md",
+        "min-h-0 min-w-0 rounded-2xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/60 backdrop-blur-md",
         padded ? "p-4" : "",
         className,
       )}

@@ -29,7 +29,7 @@ import { API_BASE_URL } from "../../../lib/api";
 
 const MONEY_LOCALE = "en-LK";
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const PIE_COLORS = ["#38bdf8", "#22c55e", "#f59e0b", "#6366f1", "#f97316", "#a78bfa", "#14b8a6"];
+const PIE_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "#f97316", "#a78bfa", "#14b8a6"];
 const TAB_KEYS = [
   { key: "technician", label: "By Technician" },
   { key: "status", label: "By Status" },
@@ -118,7 +118,7 @@ function parseBrandModelFallback(device) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -130,7 +130,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -267,6 +267,23 @@ export default function RepairReportsContent({
       completedWithTime.length > 0
         ? completedWithTime.reduce((acc, row) => acc + Number(row.time_taken_hours || 0), 0) / completedWithTime.length
         : 0;
+
+    const turnaroundWeeks = new Map();
+    for (const row of completedWithTime) {
+      const delivery = toDate(row.delivered_at);
+      if (!delivery) continue;
+      const week = new Date(Date.UTC(delivery.getUTCFullYear(), delivery.getUTCMonth(), delivery.getUTCDate()));
+      week.setUTCDate(week.getUTCDate() - ((week.getUTCDay() + 6) % 7));
+      const key = week.toISOString().slice(0, 10);
+      const values = turnaroundWeeks.get(key) || [];
+      values.push(Number(row.time_taken_hours));
+      turnaroundWeeks.set(key, values);
+    }
+    const weeklyTurnaround = [...turnaroundWeeks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([week, values]) => {
+      const sorted = values.sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      return { week, count: sorted.length, hours: sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2 };
+    });
 
     const statusDistribution = [
       { name: "Completed", value: completedRows.length },
@@ -517,6 +534,7 @@ export default function RepairReportsContent({
       repairRevenue,
       avgRepairValue,
       avgRepairTimeHours,
+      weeklyTurnaround,
       partsCostTotal,
       statusDistribution,
       technicianRows,
@@ -880,7 +898,7 @@ export default function RepairReportsContent({
                 <XAxis dataKey="technician" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Bar dataKey="jobs" fill="#6366f1" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="jobs" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -896,7 +914,7 @@ export default function RepairReportsContent({
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Line type="monotone" dataKey="jobs" stroke="#38bdf8" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="jobs" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -933,6 +951,25 @@ export default function RepairReportsContent({
           </div>
         </SectionCard>
 
+        <SectionCard className="xl:col-span-12" title="Weekly median repair turnaround" subtitle="Delivered jobs with a recorded duration · weeks grouped by delivery date in UTC">
+          {analytics.weeklyTurnaround.length ? <>
+            <div className="h-56 min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={analytics.weeklyTurnaround} accessibilityLayer>
+                  <CartesianGrid stroke="var(--border-default)" strokeDasharray="4 4" vertical={false} />
+                  <XAxis dataKey="week" minTickGap={15} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
+                  <YAxis tick={{ fill: "var(--text-muted)", fontSize: 11 }} unit="h" />
+                  <Tooltip formatter={(value) => [`${Number(value).toFixed(1)} h`, "Median"]} />
+                  <Line type="linear" dataKey="hours" stroke="var(--chart-2)" strokeWidth={2.5} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <details className="text-xs"><summary className="cursor-pointer">View weekly figures</summary>
+              <ul className="space-y-1">{analytics.weeklyTurnaround.map(({ week, count, hours }) => <li key={week}>{week} · {hours.toFixed(1)} h median · {count} {count === 1 ? "job" : "jobs"}</li>)}</ul>
+            </details>
+          </> : <p className="text-sm">No delivered repairs with recorded turnaround in this period.</p>}
+        </SectionCard>
+
         <SectionCard className="xl:col-span-4" title="Turnaround Time Distribution">
           <div className="h-[250px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -941,7 +978,7 @@ export default function RepairReportsContent({
                 <XAxis dataKey="bucket" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#f59e0b" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="count" fill="var(--chart-4)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -955,7 +992,7 @@ export default function RepairReportsContent({
                 <XAxis dataKey="repairType" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="revenue" fill="#22c55e" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="revenue" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -979,7 +1016,7 @@ export default function RepairReportsContent({
       {renderTabContent()}
 
       <SectionCard title="Repair Job Log" subtitle="Detailed operational job table">
-        <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
           <Table>
             <thead>
               <tr>
@@ -1001,7 +1038,7 @@ export default function RepairReportsContent({
             <tbody>
               {pagedRows.length === 0 && (
                 <tr>
-                  <td colSpan={13} className="py-6 text-slate-400">
+                  <td colSpan={13} className="py-6 text-slate-500 dark:text-slate-400">
                     No repair jobs found for selected filters.
                   </td>
                 </tr>
@@ -1035,7 +1072,7 @@ export default function RepairReportsContent({
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Showing {fromRow} to {toRow} of {filteredRows.length} jobs
           </p>
           <div className="flex items-center gap-2">
@@ -1054,13 +1091,13 @@ export default function RepairReportsContent({
         <SectionCard title="Repair Alerts">
           <div className="space-y-2">
             {analytics.delayedRows.length > 0 && (
-              <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-amber-100 text-sm flex items-center gap-2">
+              <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-100 text-sm flex items-center gap-2">
                 <AlertTriangle size={14} />
                 SLA breaches detected: {analytics.delayedRows.length} job(s).
               </div>
             )}
             {analytics.cancelledRows.length > 0 && (
-              <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-rose-100 text-sm flex items-center gap-2">
+              <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-rose-800 dark:text-rose-100 text-sm flex items-center gap-2">
                 <ShieldAlert size={14} />
                 Cancelled repairs logged: {analytics.cancelledRows.length} job(s).
               </div>

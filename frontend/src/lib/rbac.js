@@ -7,6 +7,7 @@ const ROUTE_PERMISSION_MAP = [
   { prefix: "/purchase", permission: "purchasing.view" },
   { prefix: "/expenses", permission: "expenses.view" },
   { prefix: "/pos", permission: "pos.view" },
+  { prefix: "/sales", permission: "pos.view" },
   { prefix: "/customers", permission: "customers.view" },
   { prefix: "/warranty", permission: "warranty.view" },
   { prefix: "/returns", permission: "returns.view" },
@@ -14,15 +15,17 @@ const ROUTE_PERMISSION_MAP = [
   { prefix: "/reports", permission: "reports.view" },
   { prefix: "/barcodes", permission: "labels.view" },
   { prefix: "/print-center", permission: ["settings.view", "pos.print", "pos.reprint", "returns.print", "warranty.print", "repairs.print_job_card", "labels.print", "advance.view"] },
+  { prefix: "/sync-recovery", permission: ["reports.view", "pos.view"] },
+  { prefix: "/shift-history", permission: "financial_audit.view" },
   { prefix: "/backup", permission: "backup.view" },
   { prefix: "/settings", permission: "settings.view" },
   { prefix: "/notifications", permission: "notifications.view" },
   { prefix: "/permissions", permission: "access.view" },
   { prefix: "/audit", permission: "audit.view" },
-  { prefix: "/financials", permission: "reports.financial" },
+  { prefix: "/financials", permission: "financial_audit.view" },
 ];
 
-export const AUTH_STORAGE_KEYS = ["token", "username", "permissions", "session_id", "login_role", "login_role_label"];
+export const AUTH_STORAGE_KEYS = ["token", "username", "permissions", "session_id", "login_role", "login_role_label", "full_name"];
 const SESSION_AUTH_KEYS = ["token", "session_id", "permissions"];
 
 function uniqueStrings(values) {
@@ -40,13 +43,24 @@ export function clearAuthState() {
   SESSION_AUTH_KEYS.forEach((key) => sessionStorage.removeItem(key));
 }
 
+export function roleToLabel(role) {
+  const raw = String(role || "").trim();
+  if (!raw) return "Staff";
+  return raw
+    .split("_")
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part))
+    .join(" ");
+}
+
 export function getAuthValue(key) {
   return sessionStorage.getItem(key) || localStorage.getItem(key);
 }
 
-export function setSessionAuthValue(key, value) {
-  sessionStorage.setItem(key, value);
-  localStorage.removeItem(key);
+export function setSessionAuthValue(key, value, persist = false) {
+  const storage = persist ? localStorage : sessionStorage;
+  const otherStorage = persist ? sessionStorage : localStorage;
+  storage.setItem(key, value);
+  otherStorage.removeItem(key);
 }
 
 export function loadPermissions() {
@@ -115,11 +129,13 @@ export const NAV_PERMISSION_MAP = {
   "/pos": "pos.view",
   "/customers": "customers.view",
   "/reports": "reports.view",
-  "/financials": "reports.financial",
+  "/financials": "financial_audit.view",
   "/barcodes": "labels.view",
   "/print-center": ["settings.view", "pos.print", "pos.reprint", "returns.print", "warranty.print", "repairs.print_job_card", "labels.print", "advance.view"],
   "/audit": "audit.view",
   "/backup": "backup.view",
+  "/sync-recovery": "reports.view",
+  "/shift-history": "financial_audit.view",
   "/settings": "settings.view",
   "/notifications": "notifications.view",
   "/permissions": "access.view",

@@ -3,15 +3,17 @@ import logging
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Optional, List
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, BackgroundTasks, Request
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
 from app.constants import SALE_INVENTORY_LINE_TYPES, SALE_LINE_TYPES
 from app.database import get_db
-from app.auth import get_current_user, require_permission
-from app.core.tenant_guard import scope_query, stamp_tenant
+from app.auth import get_current_user, has_permission, require_permission
+from app.core.tenant_guard import get_tenant_context, scope_query, stamp_tenant
 from app.services.capability_service import has_capability
 from app.utils.whatsapp_helper import log_and_send_whatsapp
 from app.models import (
@@ -27,6 +29,7 @@ from app.models import (
     RefundPayment,
     Return as ReturnCase,
     ReturnItem,
+    RepairHistory,
     RepairTicket,
     ReturnRecord,
     Sale,
@@ -36,14 +39,16 @@ from app.models import (
     SuspendedPosCart,
     WarrantyRecord,
 )
-from app.schemas import SaleIn, SaleReturnIn, SaleVoidIn, QuickAddItemIn
+from app.schemas import SaleExchangeIn, SaleIn, SaleReturnIn, SaleVoidIn, QuickAddItemIn
 from app.services.advance_service import (
     ADVANCE_NON_APPLICABLE_STATUSES,
     apply_advance_to_invoice,
+    record_checkout_payment_balances,
     as_money,
     available_advances_query,
     calc_advance_remaining,
     get_reserved_qty_for_item,
+    get_reserved_quantities,
     sync_repair_advance_totals,
     sync_reservation_advance_totals,
 )
@@ -51,7 +56,10 @@ from app.services.accounting_ledger_service import record_ledger_entry
 from app.services.approval_service import consume_approval_request
 from app.services.numbering_service import next_number
 from app.services.domain_audit_service import assert_accounting_period_open, record_domain_audit
+from app.services.money_owed import customer_owes, open_invoice_conditions
 from app.services.settings_policy_service import (
+    credit_days,
+    enforce_credit_limit,
     enforce_pos_checkout_policy,
     enforce_void_refund_policy,
     is_manager_or_higher,
@@ -67,9 +75,18 @@ from app.services.return_service import (
     RETURN_STATUS_REFUNDED,
     create_return_record as create_return_record_entry,
     get_returned_qty_for_sale_item,
+    get_sale_item_max_refund_amount,
     process_return_record as process_return_record_entry,
+    return_period_error,
 )
-from app.utils.time import utcnow, format_iso_utc
+from app.services.returns_management_service import (
+    get_return_reasons,
+    get_return_rules,
+    get_returned_qty_for_sale_item as get_all_returned_qty,
+    refunded_amount_for_sale,
+)
+from app.services.till_returns_service import EXCHANGE_EVENT, exchange_event_message
+from app.utils.time import business_zone, format_iso_utc, local_day_start, utcnow
 
 router = APIRouter(prefix="/pos", tags=["pos"])
 logger = logging.getLogger("istore.api")
@@ -163,8 +180,7 @@ def _stock_label(available_qty: int) -> str:
     return "Available"
 
 
-def _inventory_card_payload(db: Session, row: InventoryItem) -> dict:
-    reserved_qty = get_reserved_qty_for_item(db, int(row.id))
+def _inventory_card_payload(row: InventoryItem, reserved_qty: int) -> dict:
     available_qty = int(row.quantity or 0) - int(reserved_qty or 0)
     return {
         "id": row.id,
@@ -213,6 +229,69 @@ def _log_invoice_event(
     )
 
 
+class CardPaymentSettings(BaseModel):
+    require_reference: bool = False
+
+
+def _card_payment_setting(db, request):
+    org_id, _ = get_tenant_context(request)
+    key = f"pos_card_reference_required:{org_id or 1}"
+    return key, db.query(AppSetting).filter_by(key=key).first()
+
+
+@router.get("/card-payment-settings", dependencies=[Depends(require_permission("pos.view"))])
+def get_card_payment_settings(request: Request, db: Session = Depends(get_db)):
+    _, row = _card_payment_setting(db, request)
+    return CardPaymentSettings(require_reference=bool(row and row.value == "true"))
+
+
+@router.put("/card-payment-settings", dependencies=[Depends(require_permission("settings.edit"))])
+def save_card_payment_settings(settings: CardPaymentSettings, request: Request, db: Session = Depends(get_db)):
+    key, row = _card_payment_setting(db, request)
+    if row is None:
+        row = AppSetting(key=key)
+        db.add(row)
+    row.value = json.dumps(settings.require_reference)
+    db.commit()
+    return settings
+
+
+def _receiving_accounts_setting(db, request):
+    org_id, _ = get_tenant_context(request)
+    key = f"pos_receiving_accounts:{org_id or 1}"
+    return key, db.query(AppSetting).filter_by(key=key).first()
+
+
+@router.get("/receiving-accounts", dependencies=[Depends(require_permission("pos.view"))])
+def receiving_accounts(request: Request, db: Session = Depends(get_db)):
+    _, row = _receiving_accounts_setting(db, request)
+    return json.loads(row.value) if row else []
+
+
+@router.put("/receiving-accounts", dependencies=[Depends(require_permission("settings.edit"))])
+def save_receiving_accounts(accounts: list[dict[str, str]], request: Request, db: Session = Depends(get_db)):
+    import re
+
+    cleaned = []
+    seen = set()
+    for account in accounts:
+        account_id = account.get("id", "")
+        name = account.get("name", "").strip()
+        last_four = account.get("last_four", "")
+        if (not re.fullmatch(r"[a-f0-9]{32}", account_id) or account_id in seen
+                or not 1 <= len(name) <= 60 or not re.fullmatch(r"[0-9]{4}", last_four)):
+            raise HTTPException(status_code=400, detail="Each receiving account needs a unique ID, a name and exactly four digits.")
+        seen.add(account_id)
+        cleaned.append({"id": account_id, "name": name, "last_four": last_four})
+    key, row = _receiving_accounts_setting(db, request)
+    if row is None:
+        row = AppSetting(key=key)
+        db.add(row)
+    row.value = json.dumps(cleaned)
+    db.commit()
+    return cleaned
+
+
 @router.get('/print-profile', dependencies=[Depends(require_permission("pos.view"))])
 def get_pos_print_profile(db: Session = Depends(get_db), _=Depends(get_current_user)):
     row = db.query(AppSetting).filter(AppSetting.key == "print_profile").first()
@@ -227,6 +306,7 @@ def get_pos_print_profile(db: Session = Depends(get_db), _=Depends(get_current_u
 
 @router.get('/sales', dependencies=[Depends(require_permission("pos.view"))])
 def sales(
+    request: Request,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=100, ge=1, le=2000),
     customer_id: int | None = Query(default=None),
@@ -238,7 +318,7 @@ def sales(
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    query = db.query(Sale)
+    query = scope_query(db.query(Sale), Sale, request, branch_scoped=True)
     if customer_id:
         query = query.filter(Sale.customer_id == int(customer_id))
     if repair_ticket_id:
@@ -290,9 +370,109 @@ def sales(
         } for s in rows
     ]
 
+
+INVOICE_VIEWS = {
+    "all": lambda: [],
+    "paid": lambda: [Sale.is_return.is_(False), Sale.is_voided.is_(False), func.coalesce(Sale.balance_due, 0) <= 0],
+    "owing": lambda: [Sale.is_return.is_(False), Sale.is_voided.is_(False), Sale.balance_due > 0],
+    "overdue": lambda: open_invoice_conditions(),
+    "refunds": lambda: [Sale.is_return.is_(True)],
+    "voided": lambda: [Sale.is_voided.is_(True)],
+}
+
+
+@router.get("/invoices", dependencies=[Depends(require_permission("pos.view"))])
+def list_invoices(
+    request: Request,
+    q: str = Query(default="", max_length=100),
+    view: str = Query(default="all", pattern="^(all|paid|owing|overdue|refunds|voided)$"),
+    payment_method: str = Query(default="", max_length=40),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    """Searchable invoice list with totals for everything that matches, not only the page shown."""
+    query = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(Sale.is_deleted.is_(False))
+    zone = business_zone(db, get_tenant_context(request)[0])
+    if date_from:
+        query = query.filter(Sale.created_at >= local_day_start(date_from, zone))
+    if date_to:
+        query = query.filter(Sale.created_at < local_day_start(date_to + timedelta(days=1), zone))
+    if payment_method:
+        query = query.filter(func.lower(Sale.payment_method) == payment_method.strip().lower())
+    text = q.strip()
+    if text:
+        query = query.outerjoin(Customer, Customer.id == Sale.customer_id).filter(or_(
+            Sale.invoice_no.icontains(text, autoescape=True),
+            Customer.name.icontains(text, autoescape=True),
+            Customer.phone.icontains(text, autoescape=True),
+        ))
+
+    days_to_pay = credit_days(db)
+    late_before = utcnow() - timedelta(days=days_to_pay)
+
+    def conditions(name: str) -> list:
+        return [*INVOICE_VIEWS[name](), *([Sale.created_at < late_before] if name == "overdue" else [])]
+
+    counts = {name: query.filter(*conditions(name)).count() for name in INVOICE_VIEWS}
+    query = query.filter(*conditions(view))
+    active = query.filter(Sale.is_voided.is_(False))
+    sold, owing = active.filter(Sale.is_return.is_(False)).with_entities(
+        func.coalesce(func.sum(Sale.total), 0), func.coalesce(func.sum(Sale.balance_due), 0),
+    ).one()
+    refunded = active.filter(Sale.is_return.is_(True)).with_entities(
+        func.coalesce(func.sum(func.abs(Sale.total)), 0),
+    ).scalar()
+
+    rows = (
+        query.options(joinedload(Sale.customer), joinedload(Sale.creator))
+        .order_by(Sale.created_at.desc(), Sale.id.desc())
+        .offset((page - 1) * page_size).limit(page_size).all()
+    )
+    item_counts = dict(
+        db.query(SaleItem.sale_id, func.count(SaleItem.id))
+        .filter(SaleItem.sale_id.in_([row.id for row in rows])).group_by(SaleItem.sale_id).all()
+    ) if rows else {}
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "invoice_no": _invoice_label(row),
+                "created_at": format_iso_utc(row.created_at),
+                "customer_id": row.customer_id,
+                "customer_name": row.customer.name if row.customer else None,
+                "customer_phone": row.customer.phone if row.customer else None,
+                "staff": (row.creator.full_name or row.creator.username) if row.creator else None,
+                "item_count": item_counts.get(row.id, 0),
+                "payment_method": row.payment_method,
+                "total": float(row.total or 0),
+                "balance_due": float(row.balance_due or 0),
+                "due_date": format_iso_utc(row.created_at + timedelta(days=days_to_pay)),
+                "is_overdue": bool(
+                    not row.is_voided and not row.is_return and (row.balance_due or 0) > 0 and row.created_at < late_before
+                ),
+                "invoice_status": row.invoice_status,
+                "is_return": bool(row.is_return),
+                "is_voided": bool(row.is_voided),
+                "original_sale_id": row.original_sale_id,
+            }
+            for row in rows
+        ],
+        "total": counts[view],
+        "page": page,
+        "page_size": page_size,
+        "counts": counts,
+        "summary": {"sold": float(sold), "refunded": float(refunded or 0), "owing": float(owing)},
+    }
+
+
 @router.get('/sales/{sale_id}', dependencies=[Depends(require_permission("pos.view"))])
-def get_sale(sale_id: int, db: Session = Depends(get_db), _=Depends(get_current_user)):
-    sale = db.query(Sale).filter(Sale.id == sale_id).first()
+def get_sale(sale_id: int, request: Request, db: Session = Depends(get_db), _=Depends(get_current_user)):
+    sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(
+        Sale.id == sale_id, Sale.is_deleted.is_(False),
+    ).first()
     if not sale:
         raise HTTPException(status_code=404, detail="Sale not found")
 
@@ -315,7 +495,9 @@ def get_sale(sale_id: int, db: Session = Depends(get_db), _=Depends(get_current_
             "serial_number": si.serial_number,
             "quantity": si.quantity,
             "price": si.price,
-            "line_total": float(si.quantity or 0) * float(si.price or 0),
+            "original_unit_price": float(si.price or 0) + float(si.discount_amount or 0) / (float(si.quantity or 0) or 1),
+            "discount_amount": float(si.discount_amount or 0),
+            "line_total": round(float(si.quantity or 0) * float(si.price or 0), 2),
             "warranty_days": si.warranty_days,
             "already_returned_qty": already_returned_qty,
             "returnable_qty": max(0, sold_qty - already_returned_qty),
@@ -337,6 +519,7 @@ def get_sale(sale_id: int, db: Session = Depends(get_db), _=Depends(get_current_
 
     warranty_payload = [
         {
+            "record_id": row.id,
             "warranty_id": row.warranty_code,
             "item_name": row.product_or_service_name,
             "warranty_type": row.warranty_type,
@@ -431,6 +614,7 @@ def get_sale(sale_id: int, db: Session = Depends(get_db), _=Depends(get_current_
         "total": sale.total,
         "amount_paid": float(sale.amount_paid or 0),
         "balance_due": float(sale.balance_due or 0),
+        "due_date": format_iso_utc(sale.created_at + timedelta(days=credit_days(db))) if sale.created_at else None,
         "payment_status": sale.payment_status,
         "is_return": sale.is_return,
         "original_sale_id": sale.original_sale_id,
@@ -484,6 +668,7 @@ def recent_transactions(
 
 @router.get('/product-search', dependencies=[Depends(require_permission("pos.view"))])
 def pos_product_search(
+    request: Request,
     q: str = Query(default="", min_length=0),
     category: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=250),
@@ -491,26 +676,36 @@ def pos_product_search(
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    query = db.query(InventoryItem).filter(InventoryItem.is_deleted == False)  # noqa: E712
+    query = scope_query(db.query(InventoryItem), InventoryItem, request, branch_scoped=True)
+    query = query.filter(InventoryItem.is_deleted.is_(False))
     term = str(q or "").strip()
     if term:
-        like = f"%{term}%"
         query = query.filter(
-            (InventoryItem.name.ilike(like))
-            | (InventoryItem.sku.ilike(like))
-            | (InventoryItem.barcode.ilike(like))
-            | (InventoryItem.brand.ilike(like))
-            | (InventoryItem.model.ilike(like))
+            (InventoryItem.name.icontains(term, autoescape=True))
+            | (InventoryItem.sku.icontains(term, autoescape=True))
+            | (InventoryItem.barcode.icontains(term, autoescape=True))
+            | (InventoryItem.brand.icontains(term, autoescape=True))
+            | (InventoryItem.model.icontains(term, autoescape=True))
         )
+        token = term.lower()
+        relevance = case(
+            ((func.lower(InventoryItem.sku) == token) | (func.lower(InventoryItem.barcode) == token), 0),
+            (InventoryItem.name.istartswith(term, autoescape=True) | InventoryItem.sku.istartswith(term, autoescape=True), 1),
+            (InventoryItem.name.icontains(term, autoescape=True) | InventoryItem.sku.icontains(term, autoescape=True), 2),
+            (InventoryItem.barcode.icontains(term, autoescape=True), 3),
+            else_=4,
+        )
+        query = query.order_by(relevance)
     if category and str(category).strip().lower() != "all":
-        query = query.filter(InventoryItem.category.ilike(str(category).strip()))
+        query = query.filter(func.lower(InventoryItem.category) == str(category).strip().lower())
     rows = (
         query.order_by(InventoryItem.name.asc(), InventoryItem.id.asc())
         .offset(int(offset))
         .limit(int(limit))
         .all()
     )
-    return [_inventory_card_payload(db, row) for row in rows]
+    reserved = get_reserved_quantities(db, [row.id for row in rows])
+    return [_inventory_card_payload(row, reserved.get(row.id, 0)) for row in rows]
 
 
 @router.get('/barcode/{barcode}', dependencies=[Depends(require_permission("pos.view"))])
@@ -564,7 +759,7 @@ def pos_barcode_lookup(
         )
     if not row:
         raise HTTPException(status_code=404, detail="Product not found for barcode/SKU")
-    card = _inventory_card_payload(db, row)
+    card = _inventory_card_payload(row, get_reserved_qty_for_item(db, row.id))
     if is_scale_barcode and scale_weight is not None:
         card["detected_weight"] = scale_weight
         card["detected_qty"] = scale_weight
@@ -758,7 +953,61 @@ def delete_suspended_cart(
 
 @router.post('/checkout', dependencies=[Depends(require_permission("pos.checkout"))])
 def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    ensure_warranty_defaults(db)
+    return _submit_checkout(payload, request, background_tasks, db, current_user)
+
+
+def _find_submitted_checkout(db, request, user, reference):
+    if not reference:
+        return None
+    sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(
+        Sale.checkout_reference == reference,
+        Sale.created_by == user.id,
+    ).first()
+    if not sale:
+        return None
+    return {
+        "id": sale.id,
+        "sale_id": sale.id,
+        "invoice_no": _invoice_label(sale),
+        "total": sale.total,
+        "amount_paid": sale.amount_paid,
+        "balance_due": sale.balance_due,
+        "payment_method": sale.payment_method,
+        "created_at": format_iso_utc(sale.created_at),
+        "recovered_checkout": True,
+    }
+
+
+@router.get("/checkout/status/{reference}", dependencies=[Depends(require_permission("pos.view"))])
+def checkout_status(reference: str, request: Request, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    return {"sale": _find_submitted_checkout(db, request, current_user, reference)}
+
+
+def _submit_checkout(payload, request, background_tasks, db, current_user, *, offline_invoice_no=None):
+    if payload.repair_ticket_id and not has_permission(db, current_user, "pos.repair_billing"):
+        raise HTTPException(status_code=403, detail="Repair billing permission is required")
+    if payload.reservation_id and not has_permission(db, current_user, "pos.reservation_billing"):
+        raise HTTPException(status_code=403, detail="Reservation billing permission is required")
+
+    existing = _find_submitted_checkout(db, request, current_user, payload.checkout_reference)
+    if existing:
+        return existing
+    try:
+        return _checkout(payload, request, background_tasks, db, current_user, offline_invoice_no=offline_invoice_no)
+    except IntegrityError:
+        db.rollback()
+        existing = _find_submitted_checkout(db, request, current_user, payload.checkout_reference)
+        if existing:
+            return existing
+        raise
+
+
+def _checkout(
+    payload, request, background_tasks, db, current_user, *, offline_invoice_no=None, warranty_defaults_ready=False
+):
+    # ensure_warranty_defaults commits, so a caller with unsaved work must run it first.
+    if not warranty_defaults_ready:
+        ensure_warranty_defaults(db)
     assert_accounting_period_open(db, when=utcnow(), action="create sale")
     sales_rules = _business_ops_sales_rules(db)
     org_id = current_user.organization_id if current_user else None
@@ -767,13 +1016,17 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
     if payload.repair_ticket_id:
         if not has_capability(db, org_id, "repairs_management"):
             raise HTTPException(status_code=403, detail="Repairs capability is not licensed for this organization")
-        linked_repair = db.query(RepairTicket).filter(RepairTicket.id == int(payload.repair_ticket_id)).first()
+        linked_repair = scope_query(db.query(RepairTicket), RepairTicket, request, branch_scoped=True).filter(
+            RepairTicket.id == payload.repair_ticket_id,
+        ).first()
         if not linked_repair:
             raise HTTPException(status_code=404, detail="Repair ticket not found")
 
     linked_reservation = None
     if payload.reservation_id:
-        linked_reservation = db.query(ProductReservation).filter(ProductReservation.id == int(payload.reservation_id)).first()
+        linked_reservation = scope_query(db.query(ProductReservation), ProductReservation, request, branch_scoped=True).filter(
+            ProductReservation.id == payload.reservation_id,
+        ).first()
         if not linked_reservation:
             raise HTTPException(status_code=404, detail="Product reservation not found")
         if payload.customer_id and int(linked_reservation.customer_id or 0) != int(payload.customer_id):
@@ -786,6 +1039,8 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
 
     normalized_lines = []
     subtotal = 0.0
+    item_discount_total = 0.0
+    max_allowed_discount_total = 0.0
     for line in payload.lines:
         qty = float(line.quantity or 0)
         if qty <= 0:
@@ -797,7 +1052,9 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
             if not (has_capability(db, org_id, "imei_tracking") or has_capability(db, org_id, "serial_tracking")):
                 raise HTTPException(status_code=403, detail="Serial / IMEI tracking is not licensed for this organization")
         line_type = _normalize_line_type(getattr(line, "line_type", None), line.item_id)
-        price = float(line.price or 0)
+        unit_discount = as_money(line.unit_discount)
+        price = float(line.price or 0) + unit_discount
+        item = None
         if line_type in SALE_INVENTORY_LINE_TYPES:
             item = (
                 scope_query(db.query(InventoryItem), InventoryItem, request, branch_scoped=True)
@@ -812,58 +1069,38 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
                     status_code=400,
                     detail=f"Price for {item.name} is below the allowed floor of LKR {price_floor:.2f}",
                 )
-        line_total = float(qty) * price
-        if line_type == "discount":
-            subtotal -= abs(line_total)
-        else:
-            subtotal += line_total
-        normalized_lines.append(
-            {
-                "line": line,
-                "line_type": line_type,
-                "quantity": qty,
-                "price": price,
-            }
-        )
+        gross = as_money(qty * price)
+        line_discount = as_money(qty * unit_discount)
+        allowed = 0.0
+        if gross > 0 and line_type != "discount":
+            per_amount = float(item.max_discount_amount or 0) if item else 0
+            per_pct = float(item.max_discount_percent or 0) if item else 0
+            minimum = float(item.min_allowed_price or 0) if item else 0
+            allowed = min(per_amount, gross) if per_amount > 0 else (
+                gross * per_pct / 100 if per_pct > 0 else
+                max(0, gross - minimum * qty) if minimum > 0 else gross * 0.35
+            )
+            if item:
+                allowed = max(0, min(allowed, gross - price_floor * qty))
+        if unit_discount > 0:
+            if not item:
+                raise HTTPException(status_code=400, detail="Item discounts require an inventory product.")
+            if line_discount > allowed + 0.001 or price - unit_discount + 0.001 < price_floor:
+                raise HTTPException(status_code=400, detail=f"Item discount exceeds the allowed limit for {item.name}.")
+        item_discount_total += line_discount
+        max_allowed_discount_total += allowed
+        net_price = float(line.price or 0)
+        subtotal += -abs(qty * net_price) if line_type == "discount" else as_money(qty * net_price)
+        normalized_lines.append({
+            "line": line, "line_type": line_type, "quantity": qty,
+            "price": net_price, "original_price": price, "line_discount": line_discount,
+        })
 
     subtotal = round(float(subtotal or 0), 2)
-    total = round(max(0.0, subtotal - float(payload.discount_amount or 0) + float(payload.tax_amount or 0)), 2)
-    # Server-side: compute per-line maximum allowed discount (LKR) and enforce
-    # Logic mirrors frontend: prefer per-item `max_discount_amount`, then `max_discount_percent`,
-    # then `min_allowed_price` floor guard, else fallback to 35% of line total.
-    max_allowed_discount_total = 0.0
-    for line in payload.lines:
-        try:
-            qty = int(line.quantity or 0)
-        except Exception:
-            qty = 0
-        if qty <= 0:
-            continue
-        try:
-            price = float(line.price or 0)
-        except Exception:
-            price = 0.0
-        line_total = float(qty) * price
-        if line_total <= 0:
-            continue
-        item = None
-        if getattr(line, "item_id", None):
-            item = db.query(InventoryItem).filter(InventoryItem.id == int(line.item_id), InventoryItem.is_deleted == False).first()  # noqa: E712
-        if item:
-            per_amount = float(item.max_discount_amount or 0)
-            per_pct = float(item.max_discount_percent or 0)
-            min_allowed_price = float(item.min_allowed_price or 0)
-            if per_amount > 0:
-                allowed = min(per_amount, line_total)
-            elif per_pct > 0:
-                allowed = (per_pct / 100.0) * line_total
-            elif min_allowed_price > 0:
-                allowed = max(0.0, line_total - (min_allowed_price * qty))
-            else:
-                allowed = 0.35 * line_total
-        else:
-            allowed = 0.35 * line_total
-        max_allowed_discount_total += allowed
+    order_discount = float(payload.discount_amount or 0)
+    if order_discount < 0 or order_discount > subtotal + 0.001:
+        raise HTTPException(status_code=400, detail="Order discount must be between zero and the subtotal.")
+    total = round(max(0.0, subtotal - order_discount + float(payload.tax_amount or 0)), 2)
     allow_freebie = bool(((sales_rules or {}).get("allow_freebie_invoice", False)))
     if total <= 0 and not allow_freebie:
         raise HTTPException(status_code=400, detail="Zero/negative total invoice is not allowed by policy")
@@ -873,14 +1110,14 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
         user=current_user,
         customer_id=payload.customer_id,
         paid=bool(payload.paid),
-        discount_amount=float(payload.discount_amount or 0),
-        subtotal=float(subtotal or 0),
+        discount_amount=order_discount + item_discount_total,
+        subtotal=subtotal + item_discount_total,
         total=float(total or 0),
         lines=payload.lines,
     )
 
     # Final enforcement: reject if requested discount exceeds aggregated per-item allowances
-    requested_discount = float(payload.discount_amount or 0)
+    requested_discount = order_discount + item_discount_total
     # Allow tiny floating rounding tolerance
     if requested_discount > max_allowed_discount_total + 0.001:
         raise HTTPException(status_code=400, detail=f"Requested discount exceeds allowed maximum LKR {round(max_allowed_discount_total,2)}")
@@ -939,6 +1176,7 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
     amount_due_after_advances = as_money(max(0.0, total - applied_advance_total))
     cash_amount = as_money(payload.cash_amount)
     card_amount = as_money(payload.card_amount)
+    bank_transfer_amount = as_money(getattr(payload, "bank_transfer_amount", 0) or 0)
     method_key = str(payload.payment_method or "").strip().lower().replace(" ", "_")
     if method_key == "storecredit":
         method_key = "store_credit"
@@ -1008,15 +1246,65 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
     if method_key == "cash" and bool(payload.paid):
         cash_amount = amount_due_after_store_credits
         card_amount = 0.0
+        bank_transfer_amount = 0.0
     if method_key == "card" and bool(payload.paid):
         card_amount = amount_due_after_store_credits
         cash_amount = 0.0
+        bank_transfer_amount = 0.0
+    if method_key == "bank_transfer" and bool(payload.paid):
+        bank_transfer_amount = amount_due_after_store_credits
+        cash_amount = 0.0
+        card_amount = 0.0
+    card_reference = (payload.card_reference or "").strip()
+    transfer_reference = (payload.transfer_reference or "").strip()
+    transfer_account = (payload.transfer_account or "").strip()
+    if payload.transfer_account_id:
+        selected_account = next((account for account in receiving_accounts(request, db)
+                                 if account["id"] == payload.transfer_account_id), None)
+        if selected_account is None:
+            raise HTTPException(status_code=400, detail="Select an available receiving business account.")
+        transfer_account = f'{selected_account["name"]} · ••••{selected_account["last_four"]}'
+    card_note = "POS checkout card payment"
+    if payload.card_terminal:
+        card_note += f" · Terminal: {payload.card_terminal.strip()}"
+    if payload.card_brand:
+        card_note += f" · Brand: {payload.card_brand}"
+    if payload.card_last_four:
+        card_note += f" · Card: ••••{payload.card_last_four}"
+    transfer_note = f"Verified transfer · Receiving account: {transfer_account}" if transfer_account else "POS checkout bank transfer"
+    if payload.transfer_account_id:
+        transfer_note += f" · Account ID: {payload.transfer_account_id}"
+    if payload.transfer_sender:
+        transfer_note += f" · Sender: {payload.transfer_sender.strip()}"
+    if payload.transfer_sender_last_four:
+        transfer_note += f" · Sender account: ••••{payload.transfer_sender_last_four}"
+    if card_amount > 0:
+        if payload.card_approved is False:
+            raise HTTPException(status_code=400, detail="Confirm that the card terminal approved the payment.")
+        if not card_reference and get_card_payment_settings(request, db).require_reference:
+            raise HTTPException(status_code=400, detail="Enter the receipt reference or approval code from the card terminal.")
+    transfer_pending = False
+    pending_transfer_amount = 0.0
+    if payload.transfer_verified is not None and method_key in {"bank_transfer", "mixed"}:
+        transfer_amount = amount_due_after_store_credits if method_key == "bank_transfer" else (
+            bank_transfer_amount if payload.transfer_verified else as_money(payload.pending_transfer_amount or bank_transfer_amount)
+        )
+        if transfer_amount > 0:
+            if not transfer_reference or not transfer_account:
+                raise HTTPException(status_code=400, detail="Enter the transfer reference and receiving business account.")
+            transfer_pending = not payload.transfer_verified
+            if transfer_pending:
+                pending_transfer_amount = transfer_amount
+                bank_transfer_amount = 0.0
+                if method_key == "mixed" and as_money(cash_amount + card_amount + pending_transfer_amount) != amount_due_after_store_credits:
+                    raise HTTPException(status_code=400, detail="Confirmed amounts and the pending transfer must add up to the amount due.")
+    paid_checkout = bool(payload.paid) and not transfer_pending
     if method_key == "mixed":
-        tendered = max(0.0, cash_amount) + max(0.0, card_amount)
+        tendered = max(0.0, cash_amount) + max(0.0, card_amount) + max(0.0, bank_transfer_amount)
     elif method_key == "card":
         tendered = max(0.0, card_amount)
     elif method_key == "bank_transfer":
-        tendered = amount_due_after_store_credits if bool(payload.paid) else 0.0
+        tendered = max(0.0, bank_transfer_amount) if paid_checkout else 0.0
     elif method_key == "store_credit":
         tendered = 0.0
     else:
@@ -1024,11 +1312,17 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
     if method_key == "store_credit":
         direct_paid_now = 0.0
     else:
-        direct_paid_now = amount_due_after_store_credits if bool(payload.paid) else min(amount_due_after_store_credits, tendered)
+        direct_paid_now = amount_due_after_store_credits if paid_checkout else min(amount_due_after_store_credits, tendered)
     amount_paid = as_money(applied_advance_total + applied_store_credit_total + direct_paid_now)
     balance_due = as_money(max(0.0, total - amount_paid))
-    if bool(payload.paid) and amount_due_after_store_credits > 0 and direct_paid_now < amount_due_after_store_credits and method_key != "credit":
+    if paid_checkout and amount_due_after_store_credits > 0 and direct_paid_now < amount_due_after_store_credits and method_key != "credit":
         raise HTTPException(status_code=400, detail="Paid checkout requires full settlement of due amount")
+    if not transfer_pending:
+        # A transfer waiting to be confirmed is not credit.
+        enforce_credit_limit(
+            db, user=current_user, new_balance=balance_due,
+            already_owed=customer_owes(scope_query(db.query(Sale), Sale, request), payload.customer_id),
+        )
 
     invoice_prefix = "INV"
     invoice_type = "product_sale"
@@ -1039,7 +1333,9 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
         invoice_type = "reservation_invoice"
 
     sale = Sale(
-        invoice_no=next_number(db, invoice_prefix),
+        checkout_reference=payload.checkout_reference,
+        checkout_terminal_id=payload.checkout_terminal_id,
+        invoice_no=offline_invoice_no or next_number(db, invoice_prefix),
         invoice_type=invoice_type,
         customer_id=payload.customer_id,
         repair_ticket_id=payload.repair_ticket_id,
@@ -1063,6 +1359,15 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
     stamp_tenant(sale, request)
     db.add(sale)
     db.flush()
+    if transfer_pending:
+        record_domain_audit(
+            db, module="pos", action="transfer_awaiting_verification", target_type="sale",
+            target_id=sale.id, user=current_user,
+            new_value={"reference": transfer_reference, "account": transfer_account, "amount": pending_transfer_amount,
+                       "account_id": payload.transfer_account_id, "sender": payload.transfer_sender,
+                       "sender_last_four": payload.transfer_sender_last_four},
+            reason="Transfer awaiting verification", permission="pos.checkout",
+        )
     customer = None
     if payload.customer_id:
         customer = db.query(Customer).filter(Customer.id == payload.customer_id).first()
@@ -1139,7 +1444,7 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
                 description=line.description or item.name,
                 quantity=quantity,
                 price=price,
-                discount_amount=0,
+                discount_amount=normalized["line_discount"],
                 line_total=round(quantity * price, 2),
                 cost_price=item.cost_price,
                 warranty_days=resolved_warranty_days,
@@ -1176,7 +1481,9 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
                     "description": line.description or item.name,
                     "qty": quantity,
                     "unit_price": price,
-                    "line_total": quantity * price,
+                    "original_unit_price": normalized["original_price"],
+                    "discount_amount": normalized["line_discount"],
+                    "line_total": round(quantity * price, 2),
                     "warranty_days": resolved_warranty_days,
                     "serial_number": serial_text or None,
                 }
@@ -1246,13 +1553,14 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
             user_id=current_user.id if current_user else None,
         )
 
+    checkout_payments = []
     direct_payment_type = "balance_payment" if (applied_advance_total > 0 or applied_store_credit_total > 0) else "normal"
     applied_store_credit_rows = []
     for credit, amount_to_apply in applied_store_credits:
         old_remaining = as_money(credit.remaining_amount)
         credit.remaining_amount = as_money(max(0.0, old_remaining - amount_to_apply))
         credit.status = "used" if credit.remaining_amount <= 0 else "active"
-        db.add(
+        checkout_payments.append(
             InvoicePayment(
                 payment_number=next_number(db, "PAY"),
                 invoice_id=sale.id,
@@ -1277,7 +1585,7 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
     if direct_paid_now > 0:
         if method_key == "mixed":
             if cash_amount > 0:
-                db.add(
+                checkout_payments.append(
                     InvoicePayment(
                         payment_number=next_number(db, "PAY"),
                         invoice_id=sale.id,
@@ -1290,7 +1598,7 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
                     )
                 )
             if card_amount > 0:
-                db.add(
+                checkout_payments.append(
                     InvoicePayment(
                         payment_number=next_number(db, "PAY"),
                         invoice_id=sale.id,
@@ -1298,13 +1606,27 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
                         amount=as_money(min(card_amount, max(0.0, direct_paid_now - cash_amount))),
                         payment_method="card",
                         payment_type=direct_payment_type,
-                        reference_number=str(payload.payment_reference or "").strip() or None,
+                        reference_number=card_reference or (payload.payment_reference or "").strip() or None,
                         received_by=current_user.id if current_user else None,
-                        notes="POS checkout direct card payment",
+                        notes=card_note,
+                    )
+                )
+            if bank_transfer_amount > 0:
+                checkout_payments.append(
+                    InvoicePayment(
+                        payment_number=next_number(db, "PAY"),
+                        invoice_id=sale.id,
+                        customer_id=sale.customer_id,
+                        amount=as_money(min(bank_transfer_amount, max(0.0, direct_paid_now - cash_amount - card_amount))),
+                        payment_method="bank_transfer",
+                        payment_type=direct_payment_type,
+                        reference_number=transfer_reference or (payload.payment_reference or "").strip() or None,
+                        received_by=current_user.id if current_user else None,
+                        notes=transfer_note,
                     )
                 )
         else:
-            db.add(
+            checkout_payments.append(
                 InvoicePayment(
                     payment_number=next_number(db, "PAY"),
                     invoice_id=sale.id,
@@ -1312,15 +1634,18 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
                     amount=as_money(direct_paid_now),
                     payment_method=_normalize_payment_method_for_ledger(payload.payment_method),
                     payment_type=direct_payment_type,
-                    reference_number=str(payload.payment_reference or "").strip() or None,
+                    reference_number=({"card": card_reference, "bank_transfer": transfer_reference}.get(method_key)
+                                      or (payload.payment_reference or "").strip() or None),
                     received_by=current_user.id if current_user else None,
-                    notes="POS checkout direct payment",
+                    notes={"card": card_note, "bank_transfer": transfer_note}.get(method_key, "POS checkout direct payment"),
                 )
             )
 
+    db.add_all(checkout_payments)
+
     applied_advance_rows = []
     for advance, amount_to_apply in applied_advances:
-        apply_advance_to_invoice(
+        payment = apply_advance_to_invoice(
             db=db,
             advance=advance,
             invoice_id=sale.id,
@@ -1328,6 +1653,7 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
             user_id=current_user.id if current_user else None,
             note=f"Applied in POS checkout ({sale.invoice_no})",
         )
+        checkout_payments.append(payment)
         applied_advance_rows.append(
             {
                 "advance_id": advance.id,
@@ -1337,6 +1663,8 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
         )
         sync_repair_advance_totals(db, advance.repair_ticket_id)
         sync_reservation_advance_totals(db, advance.reservation_id)
+
+    record_checkout_payment_balances(checkout_payments, sale.balance_due)
 
     if linked_reservation:
         linked_reservation.linked_invoice_id = sale.id
@@ -1423,6 +1751,9 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
         entry_date=sale.created_at,
     )
 
+    from app.routers.invoices_router import archive_issued_invoice
+
+    archive_issued_invoice(db, sale)
     db.commit()
 
     logger.info(json.dumps({
@@ -1463,7 +1794,7 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
         _cust_rules = ((_settings.get("business_ops") or {}).get("customer_rules") or _settings.get("customer_rules") or {})
         _enable_loyalty = bool(_cust_rules.get("enable_loyalty_program", True))
         _loyalty_rate = int(_cust_rules.get("loyalty_rate_lkr_per_point", 1000) or 1000)
-        _shop_name = _biz.get("shop_name") or _biz.get("store_name") or "I-Store"
+        _shop_name = _biz.get("shop_name") or _biz.get("store_name") or "E Store"
         _shop_addr = _biz.get("address") or _biz.get("shop_address") or ""
         _shop_phone = _biz.get("phone") or _biz.get("contact_number") or ""
         _shop_whatsapp = _biz.get("whatsapp_number") or _biz.get("whatsapp") or _shop_phone
@@ -1525,25 +1856,8 @@ def checkout(payload: SaleIn, request: Request, background_tasks: BackgroundTask
         _pay_method = str(sale.payment_method or "Cash").capitalize()
 
         import urllib.parse
-        from app.services.supabase_pos_sync import generate_invoice_token
-        _tok = generate_invoice_token(_inv_label)
-        _first_item_row = receipt_lines[0] if receipt_lines else {}
-        _first_item = _first_item_row.get("item_name") or _first_item_row.get("description") or "Device / Product"
-        _first_warranty_days = int(_first_item_row.get("warranty_days") or 0)
-        _first_warranty_months = round(_first_warranty_days / 30) if _first_warranty_days else 0
-        _portal_url = (
-            f"https://i-store-customer-portal-one.vercel.app/invoice/{_inv_label}"
-            f"?token={_tok}"
-            f"&name={urllib.parse.quote(_c_name)}"
-            f"&total={float(total):.2f}"
-            f"&subtotal={float(subtotal):.2f}"
-            f"&disc={float(payload.discount_amount or 0):.2f}"
-            f"&phone={urllib.parse.quote(_phone_val)}"
-            f"&method={urllib.parse.quote(_pay_method)}"
-            f"&item={urllib.parse.quote(str(_first_item))}"
-            f"&warranty={_first_warranty_months}"
-            f"&warranty_days={_first_warranty_days}"
-        )
+        from app.services.portal_links import invoice_link
+        _portal_url = invoice_link(_inv_label)
 
         from app.services.cloudflare_portal_sync import enabled as cloudflare_portal_enabled
         if cloudflare_portal_enabled():
@@ -1661,15 +1975,138 @@ def checkout_reservation(
     return checkout(payload, request, background_tasks, db, current_user)
 
 
-@router.post('/return', dependencies=[Depends(require_permission("pos.refund"))])
-def return_sale(payload: SaleReturnIn, request: Request, db: Session = Depends(get_db), _=Depends(get_current_user)):
-    original = db.query(Sale).filter(Sale.id == payload.sale_id).first()
+RETURN_CONDITION_LABELS = {
+    "sellable": "Reusable",
+    "opened": "Opened",
+    "damaged": "Damaged",
+    "defective": "Defective",
+    "missing_parts": "Missing_parts",
+}
+
+
+def _refund_method_for(original: Sale, requested: str | None, *, rules: dict, user) -> str:
+    """Resolve how money goes back, following the return settings."""
+    paid_with = original.payment_method if original.payment_method in {"Cash", "Card", "Bank Transfer"} else "Cash"
+    method = requested or paid_with
+    if method == "Store Credit":
+        if not bool(rules.get("allow_store_credit", True)):
+            raise HTTPException(status_code=400, detail="Store credit is disabled by policy")
+        if not original.customer_id:
+            raise HTTPException(status_code=400, detail="Store credit needs a customer on the original sale")
+        return method
+    if (
+        method != paid_with
+        and not bool(rules.get("allow_refund_to_different_payment_method", False))
+        and not is_manager_or_higher(user)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"This sale was paid by {paid_with}. Refund it the same way, or ask a manager.",
+        )
+    return method
+
+
+def _create_sale_return(
+    db: Session,
+    *,
+    payload: SaleReturnIn,
+    request: Request,
+    user,
+    return_type: str,
+    settlement_method: str | None = None,
+) -> dict:
+    """
+    Record a counter return without committing it.
+
+    Shared by refunds and exchanges, so both use the price that was paid, the return
+    period, the refund limit and the signed-in store.
+    """
+    original = (
+        scope_query(db.query(Sale), Sale, request, branch_scoped=True)
+        .filter(Sale.id == payload.sale_id, Sale.is_deleted.is_(False))
+        .first()
+    )
     if not original:
         raise HTTPException(status_code=404, detail="Original sale not found")
-    assert_accounting_period_open(db, when=original.created_at or utcnow(), action="refund sale")
-    subtotal = sum(l.quantity * l.price for l in payload.lines)
-    refund_amount = abs(float(subtotal or 0))
-    if not is_manager_or_higher(_) and void_refund_approval_required(db, action="refund", amount=refund_amount):
+    if original.is_voided:
+        raise HTTPException(status_code=400, detail="This sale was cancelled, so it cannot be returned")
+    if original.is_return:
+        raise HTTPException(status_code=400, detail="A refund cannot be returned")
+    for when in (original.created_at, utcnow()):
+        assert_accounting_period_open(db, when=when or utcnow(), action="refund sale")
+
+    rules = get_return_rules(db)
+    allowed_reasons = {str(row).strip().lower(): str(row).strip() for row in get_return_reasons(db)}
+    refund_method = settlement_method or _refund_method_for(original, payload.refund_method, rules=rules, user=user)
+
+    # Work out every line before changing anything.
+    planned: list[dict] = []
+    used_in_request: dict[int, int] = {}
+    for line in payload.lines:
+        reason_text = str(line.reason or payload.reason or "").strip()
+        if reason_text.lower() not in allowed_reasons:
+            raise HTTPException(status_code=400, detail="Choose a return reason for every item")
+        candidates = db.query(SaleItem).filter(
+            SaleItem.sale_id == original.id, SaleItem.item_id.isnot(None), SaleItem.quantity > 0
+        )
+        if line.sale_item_id is not None:
+            candidates = candidates.filter(SaleItem.id == line.sale_item_id)
+        elif line.item_id is not None:
+            candidates = candidates.filter(SaleItem.item_id == line.item_id)
+        else:
+            raise HTTPException(status_code=400, detail="Each returned line needs a sold item")
+        candidates = candidates.order_by(SaleItem.id.asc()).all()
+        if not candidates:
+            raise HTTPException(status_code=404, detail="That item is not on this sale")
+
+        for sale_item in candidates:
+            returned = get_all_returned_qty(db, sale_item.id) + used_in_request.get(sale_item.id, 0)
+            if int(sale_item.quantity or 0) - returned >= line.quantity:
+                break
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only items that were sold and not yet returned can be refunded ({candidates[0].description or 'item'})",
+            )
+        used_in_request[sale_item.id] = used_in_request.get(sale_item.id, 0) + line.quantity
+        planned.append({
+            "sale_item": sale_item,
+            "quantity": line.quantity,
+            "reason": allowed_reasons[reason_text.lower()],
+            "condition": line.condition,
+            "amount": get_sale_item_max_refund_amount(
+                sale_item, line.quantity, db=db, already_returned=returned
+            ),
+        })
+
+    refund_amount = round(sum(row["amount"] for row in planned), 2)
+    earlier_refunds = refunded_amount_for_sale(db, original.id)
+    paid_value = float(original.total or 0) if original.paid else float(original.amount_paid or 0)
+    refundable = round(max(0.0, paid_value - earlier_refunds), 2)
+    if refund_amount > refundable + 0.01:
+        if not original.paid:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Only LKR {refundable:,.2f} has been paid on this invoice. "
+                    "Settle the balance before refunding these items."
+                ),
+            )
+        # Cents left over from rounding across several lines.
+        if refund_amount > refundable + 0.01 * len(planned):
+            raise HTTPException(status_code=400, detail=f"Refund is more than the LKR {refundable:,.2f} left on this sale")
+        planned[-1]["amount"] = round(planned[-1]["amount"] - (refund_amount - refundable), 2)
+        refund_amount = refundable
+
+    late_message = return_period_error(original, int(rules.get("return_period_days") or 0))
+    damaged = any(row["condition"] in {"damaged", "defective", "missing_parts"} for row in planned)
+    needs_approval = (
+        void_refund_approval_required(db, action="refund", amount=refund_amount)
+        or refund_amount > float(rules.get("refund_approval_threshold") or 100000)
+        or bool(late_message)
+        or (damaged and bool(rules.get("require_manager_approval_for_damaged_returns", True)))
+    )
+    if needs_approval and not is_manager_or_higher(user):
         consume_approval_request(
             db,
             request_code=payload.approval_request_code,
@@ -1677,156 +2114,129 @@ def return_sale(payload: SaleReturnIn, request: Request, db: Session = Depends(g
             action="refund",
             target_type="Sale",
             target_id=original.id,
-            user=_,
+            user=user,
             permission="pos.refund",
-            expected_payload={"amount": round(refund_amount, 2)},
-            reason=payload.note or "POS quick refund",
+            expected_payload={"amount": refund_amount},
+            reason=payload.note or "POS refund",
         )
-    else:
-        enforce_void_refund_policy(
-            db,
-            user=_,
-            action="refund",
-            amount=refund_amount,
-        )
+    elif late_message and not payload.allow_late_return:
+        raise HTTPException(status_code=409, detail=f"{late_message} Allow a late return to continue.")
+
     return_sale_row = Sale(
         invoice_no=next_number(db, "INV"),
         invoice_type="product_sale",
+        organization_id=original.organization_id,
+        branch_id=original.branch_id,
         customer_id=original.customer_id,
         repair_ticket_id=original.repair_ticket_id,
         reservation_id=original.reservation_id,
-        payment_method=original.payment_method,
+        payment_method=refund_method,
         paid=True,
-        subtotal=-subtotal,
+        subtotal=-refund_amount,
         discount_amount=0,
         tax_amount=0,
-        total=-subtotal,
+        total=-refund_amount,
         advance_applied_total=0,
-        amount_paid=-subtotal,
+        amount_paid=-refund_amount,
         balance_due=0,
         payment_status="paid",
         invoice_status="refunded",
         is_return=True,
         original_sale_id=original.id,
-        created_by=_.id if _ else None,
+        created_by=user.id if user else None,
         finalized_at=utcnow(),
     )
+    stamp_tenant(return_sale_row, request)
     db.add(return_sale_row)
     db.flush()
+
     processed_returns = []
-    for line in payload.lines:
-        item = db.query(InventoryItem).filter(InventoryItem.id == line.item_id).first()
-        if not item:
-            raise HTTPException(status_code=404, detail=f"Item {line.item_id} not found")
-
-        original_sale_items = (
-            db.query(SaleItem)
-            .filter(
-                SaleItem.sale_id == original.id,
-                SaleItem.item_id == line.item_id,
-                SaleItem.quantity > 0,
-            )
-            .order_by(SaleItem.id.asc())
-            .all()
-        )
-        selected_sale_item = None
-        needed_qty = int(line.quantity or 0)
-        for sale_item in original_sale_items:
-            sold_qty = max(0, int(sale_item.quantity or 0))
-            already_returned_qty = get_returned_qty_for_sale_item(db, sale_item.id)
-            remaining_qty = sold_qty - already_returned_qty
-            if remaining_qty >= needed_qty:
-                selected_sale_item = sale_item
-                break
-        if not selected_sale_item:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Duplicate return prevented. Returnable quantity exceeded for item {line.item_id}",
-            )
-
+    for row in planned:
+        sale_item = row["sale_item"]
         record = create_return_record_entry(
             db=db,
             original_sale_id=original.id,
-            original_sale_item_id=selected_sale_item.id,
-            quantity=needed_qty,
-            return_type="Refund",
-            return_reason="Customer changed mind",
-            item_condition="Reusable",
-            inspection_note=payload.note or "POS quick refund flow",
-            staff_user_id=_.id if _ else None,
+            original_sale_item_id=sale_item.id,
+            quantity=row["quantity"],
+            return_type=return_type,
+            return_reason=row["reason"],
+            item_condition=RETURN_CONDITION_LABELS[row["condition"]],
+            inspection_note=payload.note or None,
+            staff_user_id=user.id if user else None,
         )
+        stamp_tenant(record, request)
         process_return_record_entry(
             db=db,
             record=record,
             decision_status=RETURN_STATUS_REFUNDED,
-            actor_user_id=_.id if _ else None,
-            refund_amount=round(abs(float(line.price or 0)) * needed_qty, 2),
-            refund_method=original.payment_method if original.payment_method in {"Cash", "Card", "Bank Transfer"} else "Cash",
-            process_note=payload.note or f"Quick POS refund for {_invoice_label(original)}",
+            actor_user_id=user.id if user else None,
+            refund_amount=row["amount"],
+            refund_method=refund_method,
+            process_note=payload.note or f"POS {return_type.lower()} for {_invoice_label(original)}",
         )
+        if sale_item.serial_id:
+            serial = db.query(InventorySerial).filter(InventorySerial.id == sale_item.serial_id).first()
+            if serial:
+                serial.status = "returned" if row["condition"] in {"sellable", "opened"} else "damaged"
         processed_returns.append({
             "return_id": record.return_code,
             "product_name": record.product_name,
             "quantity": record.quantity,
+            "reason": record.return_reason,
+            "condition": record.item_condition,
             "refund_amount": record.refund_amount,
             "refund_method": record.refund_method,
             "status": record.decision_status,
         })
-        db.add(
-            StockMovement(
-                item_id=line.item_id,
-                user_id=_.id if _ else None,
-                movement_type="RETURN_RESTOCK",
-                quantity=int(line.quantity or 0),
-                reference_type="sale_return",
-                reference_id=return_sale_row.id,
-                note=payload.note or f"POS quick refund for {_invoice_label(original)}",
-            )
+        returned_item = SaleItem(
+            sale_id=return_sale_row.id,
+            item_id=sale_item.item_id,
+            line_type="product",
+            description=f"Return: {record.product_name} ({_invoice_label(original)})",
+            quantity=-row["quantity"],
+            price=round(row["amount"] / row["quantity"], 2),
+            discount_amount=0,
+            line_total=-row["amount"],
+            cost_price=float(sale_item.cost_price or 0),
+            warranty_days=0,
+            serial_number=sale_item.serial_number,
         )
-        db.add(
-            SaleItem(
-                sale_id=return_sale_row.id,
-                item_id=line.item_id,
-                line_type="product",
-                description=f"Return for {_invoice_label(original)}",
-                quantity=-line.quantity,
-                price=line.price,
-                discount_amount=0,
-                line_total=round(-abs(float(line.quantity or 0) * float(line.price or 0)), 2),
-                cost_price=float(item.cost_price or 0),
-                warranty_days=0,
-            )
-        )
+        stamp_tenant(returned_item, request)
+        db.add(returned_item)
 
-    refunded_total = (
-        db.query(ReturnRecord)
-        .filter(
-            ReturnRecord.original_sale_id == original.id,
-            ReturnRecord.decision_status == RETURN_STATUS_REFUNDED,
+    store_credit = None
+    if refund_method == "Store Credit" and refund_amount > 0:
+        store_credit = StoreCredit(
+            credit_number=next_number(db, "CRD"),
+            customer_id=original.customer_id,
+            amount=refund_amount,
+            remaining_amount=refund_amount,
+            status="active",
+            created_by=user.id if user else None,
         )
-        .all()
-    )
-    refund_amount_total = round(sum(float(row.refund_amount or 0) for row in refunded_total), 2)
-    if refund_amount_total <= 0:
-        pass
-    elif refund_amount_total + 0.01 >= float(original.total or 0):
-        original.invoice_status = "refunded"
-    else:
-        original.invoice_status = "partially_refunded"
+        stamp_tenant(store_credit, request)
+        db.add(store_credit)
+        db.flush()
+
+    refunded_total = round(earlier_refunds + refund_amount, 2)
+    previous_status = original.invoice_status
+    if refunded_total > 0:
+        fully_refunded = refunded_total + 0.01 >= float(original.total or 0)
+        original.invoice_status = "refunded" if fully_refunded else "partially_refunded"
 
     _log_invoice_event(
         db,
         sale=original,
         event_type="refund_issued",
-        event_message=f"Refund issued via {_invoice_label(return_sale_row)} total={abs(float(subtotal or 0)):.2f}",
-        user_id=_.id if _ else None,
+        event_message=f"{return_type} issued via {_invoice_label(return_sale_row)} total={refund_amount:.2f}",
+        user_id=user.id if user else None,
     )
     _log_invoice_event(
         db,
         sale=return_sale_row,
         event_type="invoice_created",
         event_message=f"Return invoice {_invoice_label(return_sale_row)} created",
-        user_id=_.id if _ else None,
+        user_id=user.id if user else None,
     )
     record_domain_audit(
         db,
@@ -1834,14 +2244,17 @@ def return_sale(payload: SaleReturnIn, request: Request, db: Session = Depends(g
         action="refund_issued",
         target_type="Sale",
         target_id=original.id,
-        user=_,
-        old_value={"invoice_status": "finalized"},
+        user=user,
+        old_value={"invoice_status": previous_status},
         new_value={
             "invoice_status": original.invoice_status,
-            "refund_amount": refund_amount_total,
+            "refund_amount": refund_amount,
+            "refunded_total": refunded_total,
+            "refund_method": refund_method,
+            "late_return": bool(late_message),
             "return_sale_id": return_sale_row.id,
         },
-        reason=payload.note or "POS quick refund",
+        reason=payload.note or late_message or "POS refund",
         permission="pos.refund",
     )
     record_ledger_entry(
@@ -1849,7 +2262,7 @@ def return_sale(payload: SaleReturnIn, request: Request, db: Session = Depends(g
         module="pos",
         entry_type="refund",
         direction="credit",
-        amount=abs(float(subtotal or 0)),
+        amount=refund_amount,
         account_code="sales_refunds",
         reference_type="invoice",
         reference_id=return_sale_row.id,
@@ -1860,38 +2273,164 @@ def return_sale(payload: SaleReturnIn, request: Request, db: Session = Depends(g
         counterparty_id=original.customer_id,
         description=f"Refund against {_invoice_label(original)} via {_invoice_label(return_sale_row)}",
         metadata={"original_sale_id": original.id, "processed_returns": processed_returns},
-        user=_,
+        user=user,
         entry_date=return_sale_row.created_at,
     )
+    return {
+        "original": original,
+        "return_sale": return_sale_row,
+        "refund_amount": refund_amount,
+        "refund_method": refund_method,
+        "store_credit": store_credit,
+        "records": processed_returns,
+    }
+
+
+def _return_response(result: dict) -> dict:
+    credit = result["store_credit"]
+    return {
+        "ok": True,
+        "return_sale_id": result["return_sale"].id,
+        "invoice_no": _invoice_label(result["return_sale"]),
+        "refund_amount": result["refund_amount"],
+        "refund_method": result["refund_method"],
+        "store_credit": {"credit_number": credit.credit_number, "amount": credit.amount} if credit else None,
+        "return_records": result["records"],
+    }
+
+
+@router.post('/return', dependencies=[Depends(require_permission("pos.refund"))])
+def return_sale(
+    payload: SaleReturnIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    result = _create_sale_return(db, payload=payload, request=request, user=current_user, return_type="Refund")
+    response = _return_response(result)
     db.commit()
     logger.info(json.dumps({
         "event": "sale_return",
         "request_id": getattr(request.state, "request_id", None),
-        "original_sale_id": original.id,
-        "return_sale_id": return_sale_row.id,
+        "original_sale_id": payload.sale_id,
+        "return_sale_id": response["return_sale_id"],
         "line_count": len(payload.lines),
     }))
+    return response
+
+
+@router.post(
+    '/exchange',
+    dependencies=[Depends(require_permission("pos.refund")), Depends(require_permission("pos.checkout"))],
+)
+def exchange_sale(
+    payload: SaleExchangeIn,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """
+    Take items back and sell the replacements together.
+
+    The return is only flushed. The checkout commits both, so a problem with the new
+    items (no stock, price too low) leaves the original sale untouched. Both invoices use
+    the same payment method, which makes the drawer change by exactly the difference.
+    """
+    if not bool(get_return_rules(db).get("allow_exchanges", True)):
+        raise HTTPException(status_code=400, detail="Exchanges are disabled by policy")
+    if payload.refund_method == "Store Credit":
+        raise HTTPException(status_code=400, detail="Choose Cash, Card or Bank Transfer to settle the difference")
+
+    ensure_warranty_defaults(db)
+    try:
+        method = payload.refund_method or "Cash"
+        result = _create_sale_return(
+            db,
+            payload=payload,
+            request=request,
+            user=current_user,
+            return_type="Product Exchange",
+            settlement_method=method,
+        )
+        response = _return_response(result)
+        original = result["original"]
+        new_total = round(sum(float(line.quantity) * float(line.price) for line in payload.new_lines), 2)
+        difference = round(new_total - response["refund_amount"], 2)
+        if difference < 0:
+            # Money goes back to the customer, so the refund-method rule applies.
+            _refund_method_for(original, method, rules=get_return_rules(db), user=current_user)
+        new_items = []
+        for line in payload.new_lines:
+            product = db.get(InventoryItem, line.item_id) if line.item_id else None
+            new_items.append({"name": product.name if product else line.description or "Item", "quantity": line.quantity})
+        _log_invoice_event(
+            db,
+            sale=result["return_sale"],
+            event_type=EXCHANGE_EVENT,
+            event_message=exchange_event_message(
+                records=result["records"], new_items=new_items, new_total=new_total, returned=response["refund_amount"]
+            ),
+            user_id=current_user.id if current_user else None,
+        )
+        if difference > 0 and method != "Cash" and not str(payload.payment_reference or "").strip():
+            raise HTTPException(status_code=400, detail=f"Enter the {method.lower()} reference for the difference")
+        reference = str(payload.payment_reference or "").strip() or response["invoice_no"]
+        new_sale = _checkout(
+            SaleIn(
+                customer_id=original.customer_id,
+                payment_method=method,
+                cash_amount=new_total if method == "Cash" else 0,
+                card_amount=new_total if method == "Card" else 0,
+                bank_transfer_amount=new_total if method == "Bank Transfer" else 0,
+                transfer_reference=reference if method == "Bank Transfer" else None,
+                card_reference=reference if method == "Card" else None,
+                card_approved=True if method == "Card" else None,
+                paid=True,
+                note=f"Exchange for {_invoice_label(original)}, return {response['invoice_no']}",
+                lines=payload.new_lines,
+            ),
+            request,
+            background_tasks,
+            db,
+            current_user,
+            warranty_defaults_ready=True,
+        )
+    except Exception:
+        db.rollback()
+        raise
+
     return {
-        "ok": True,
-        "return_sale_id": return_sale_row.id,
-        "invoice_no": _invoice_label(return_sale_row),
-        "return_records": processed_returns,
+        **response,
+        "new_sale": new_sale,
+        "new_total": new_total,
+        "balance_to_pay": max(0.0, difference),
+        "balance_to_refund": max(0.0, -difference),
     }
+
 
 @router.post('/sales/{sale_id}/void', dependencies=[Depends(require_permission("pos.void_invoice"))])
 def void_sale(
     sale_id: int,
+    request: Request,
     reason: str | None = Query(default=None),
     payload: SaleVoidIn | None = Body(default=None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     from app.services.activity_service import log_activity
-    sale = db.query(Sale).filter(Sale.id == sale_id).first()
+    sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(
+        Sale.id == sale_id, Sale.is_deleted.is_(False),
+    ).first()
     if not sale:
         raise HTTPException(status_code=404, detail="Sale not found")
     if sale.is_voided:
         raise HTTPException(status_code=400, detail="Sale is already voided")
+    if sale.is_return:
+        raise HTTPException(status_code=400, detail="A refund cannot be voided")
+    # Voiding puts every sold item back in stock, so returned items would be counted twice.
+    if refunded_amount_for_sale(db, sale.id) > 0:
+        raise HTTPException(status_code=400, detail="This sale already has a refund, so it cannot be voided")
     assert_accounting_period_open(db, when=sale.created_at or utcnow(), action="void sale")
     resolved_reason = str((payload.reason if payload else reason) or "").strip()
     if len(resolved_reason) < 5:
@@ -1971,7 +2510,7 @@ def void_sale(
     return {"ok": True}
 
 @router.post('/quick-add-item', dependencies=[Depends(require_permission('inventory.manage'))])
-def quick_add_item(payload: QuickAddItemIn, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def quick_add_item(request: Request, payload: QuickAddItemIn, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     if payload.action_type not in ('inventory', 'draft'):
         raise HTTPException(status_code=400, detail='Invalid action_type for saving.')
     
@@ -1979,7 +2518,7 @@ def quick_add_item(payload: QuickAddItemIn, db: Session = Depends(get_db), curre
     
     sku = payload.sku
     if not sku:
-        sku = f'MANUAL-{int(datetime.utcnow().timestamp())}'
+        sku = f'MANUAL-{uuid.uuid4().hex[:16]}'
     
     item = InventoryItem(
         name=payload.name,
@@ -1988,14 +2527,20 @@ def quick_add_item(payload: QuickAddItemIn, db: Session = Depends(get_db), curre
         quantity=payload.quantity,
         category=payload.category,
         sku=sku,
-        description=payload.description,
         is_manual_creation=True,
         is_draft=is_draft,
     )
+    stamp_tenant(item, request)
     db.add(item)
+    db.flush()
+    if item.quantity:
+        db.add(StockMovement(
+            item_id=item.id, movement_type="OPENING_STOCK", quantity=int(item.quantity),
+            reference_type="product", reference_id=item.id, note="Opening stock",
+        ))
     db.commit()
     db.refresh(item)
-    return _inventory_card_payload(db, item)
+    return _inventory_card_payload(item, get_reserved_qty_for_item(db, item.id))
 
 
 class OfflineSaleBatchItem(BaseModel):
@@ -2003,13 +2548,17 @@ class OfflineSaleBatchItem(BaseModel):
     checkout_payload: SaleIn
     offline_created_at: Optional[str] = None
     terminal_id: Optional[str] = None
+    organization_id: Optional[int] = None
+    branch_id: Optional[int] = None
+    cashier_id: Optional[int] = None
+    prefer_online_invoice: bool = False
 
 
 class OfflineBatchSyncRequest(BaseModel):
     sales: list[OfflineSaleBatchItem] = Field(min_length=1, max_length=100)
 
 
-@router.post('/checkout/batch-sync', dependencies=[Depends(require_permission("pos.checkout"))])
+@router.post('/checkout/batch-sync', dependencies=[Depends(require_permission(["pos.checkout", "pos.repair_billing", "pos.reservation_billing"]))])
 def batch_sync_offline_sales(
     payload: OfflineBatchSyncRequest,
     request: Request,
@@ -2027,6 +2576,15 @@ def batch_sync_offline_sales(
 
     for item in payload.sales:
         inv_no = item.offline_invoice_no.strip().upper()
+        org_id, branch_id = get_tenant_context(request)
+        if not (item.checkout_payload.repair_ticket_id or item.checkout_payload.reservation_id) and not has_permission(db, current_user, "pos.checkout"):
+            results.append({"offline_invoice_no": inv_no, "status": "error", "error": "Checkout permission is required"})
+            continue
+        if item.checkout_payload.checkout_reference and (
+            item.organization_id != org_id or item.branch_id != branch_id or item.cashier_id != current_user.id
+        ):
+            results.append({"offline_invoice_no": inv_no, "status": "error", "error": "Sign in to the original branch and cashier account to sync this sale"})
+            continue
         if not re.fullmatch(r"INV-OFF-[A-Z0-9-]{8,64}", inv_no):
             results.append({
                 "offline_invoice_no": inv_no,
@@ -2035,7 +2593,9 @@ def batch_sync_offline_sales(
             })
             continue
         # Check if already synced for this tenant
-        existing = scope_query(db.query(Sale), Sale, request).filter(Sale.invoice_no == inv_no).first()
+        existing = None
+        if not item.checkout_payload.checkout_reference:
+            existing = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(Sale.invoice_no == inv_no).first()
         if existing:
             skipped_count += 1
             results.append({
@@ -2047,32 +2607,37 @@ def batch_sync_offline_sales(
             continue
 
         try:
-            res = checkout(
-                payload=item.checkout_payload,
-                request=request,
-                background_tasks=background_tasks,
-                db=db,
-                current_user=current_user
+            res = _submit_checkout(
+                item.checkout_payload, request, background_tasks, db, current_user,
+                offline_invoice_no=None if item.prefer_online_invoice else inv_no,
             )
             sale_id = res.get("id")
-            if sale_id:
-                created_sale = db.query(Sale).filter(Sale.id == sale_id).first()
-                if created_sale:
-                    created_sale.invoice_no = inv_no
-                    db.commit()
-            
-            synced_count += 1
+            if res.get("recovered_checkout"):
+                skipped_count += 1
+            else:
+                synced_count += 1
             results.append({
                 "offline_invoice_no": inv_no,
-                "status": "synced",
+                "status": "already_synced" if res.get("recovered_checkout") else "synced",
                 "sale_id": sale_id,
-                "invoice_no": inv_no
+                "invoice_no": res["invoice_no"],
             })
-        except Exception as e:
+        except Exception as error:
+            db.rollback()
+            existing = None
+            if not item.checkout_payload.checkout_reference:
+                existing = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(Sale.invoice_no == inv_no).first()
+            if existing:
+                skipped_count += 1
+                results.append({
+                    "offline_invoice_no": inv_no, "status": "already_synced",
+                    "sale_id": existing.id, "invoice_no": existing.invoice_no,
+                })
+                continue
             results.append({
                 "offline_invoice_no": inv_no,
                 "status": "error",
-                "error": str(e)
+                "error": str(error.detail) if isinstance(error, HTTPException) else "Checkout could not be saved"
             })
 
     return {

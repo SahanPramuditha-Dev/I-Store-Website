@@ -1,0 +1,44 @@
+.inventory-module table {
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+
+.inventory-module tbody tr:hover {
+  background-color: var(--surface-ground);
+}
+
+.inventory-module tbody tr:has(input:checked) {
+  background-color: var(--brand-subtle);
+}
+
+.inventory-module .MuiCard-root {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.inventory-module .MuiCardContent-root > div:first-child:has(> h3) {
+  flex-wrap: wrap;
+}
+
+.inventory-module .MuiCardContent-root > div > h3 {
+  color: var(--text-primary);
+}
+
+.inventory-module .MuiTableContainer-root {
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+}
+
+.inventory-module .MuiTableCell-head {
+  background: var(--surface-ground);
+  color: var(--text-secondary);
+}
+
+.inventory-module .MuiTableCell-body {
+  color: var(--text-primary);
+}
+
+.inventory-module .MuiTableCell-root {
+  border-color: var(--border-subtle);
+}

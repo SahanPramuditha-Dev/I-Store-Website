@@ -1,9 +1,9 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useMemo, useState } from "react";
-import { CalendarRange, FileDown, Search } from "lucide-react";
+import { Outlet, useLocation } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
 import { useFetch } from "../../hooks/useFetch";
-import { REPORT_SECTIONS } from "./reportsConfig";
-import { PageHeader } from "../../components/UI";
+import { REPORT_SECTION_MAP } from "./reportsConfig";
+import { PageHeader, SegmentedControl } from "../../components/UI";
 
 import { useCapabilities } from "../../context/CapabilityContext";
 import { toLocalIsoDate, parseUtcIso, parseLocalDate } from "../../lib/dateParser";
@@ -36,6 +36,16 @@ export default function ReportsModuleLayout() {
   const [dateTo, setDateTo] = useState(defaultRange.to);
   const [query, setQuery] = useState("");
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const from = params.get("from");
+    const to = params.get("to");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from || "") || !/^\d{4}-\d{2}-\d{2}$/.test(to || "") || from > to) return;
+    setDateFrom(from);
+    setDateTo(to);
+    setDatePreset("custom");
+  }, [location.search]);
+
   const hasRange = Boolean(dateFrom) && Boolean(dateTo);
   const queryRange = hasRange ? `?date_from=${encodeURIComponent(dateFrom)}&date_to=${encodeURIComponent(dateTo)}` : "";
   const activeSlug = location.pathname.split("/").filter(Boolean).at(-1) || "overview";
@@ -46,6 +56,13 @@ export default function ReportsModuleLayout() {
   const { data: salesRaw, loading: salesLoading } = useFetch(shouldFetch("overview", "sales", "profit-loss", "outstanding-payments", "product-performance", "customer-reports", "tax-financial", "refunds-returns") ? `/reports/sales${queryRange}` : null);
   const { data: repairsRaw, loading: repairsLoading } = useFetch(hasRepairs && shouldFetch("overview", "repairs", "customer-reports", "refunds-returns") ? `/reports/repairs${queryRange}` : null);
   const { data: summaryRaw, loading: summaryLoading } = useFetch(shouldFetch("overview", "sales", "profit-loss", "tax-financial") ? `/reports/summary${queryRange}` : null);
+  // Two years of days, so trends and last-year comparisons do not depend on the chosen dates.
+  const historyStart = (() => {
+    const end = parseLocalDate(dateTo) || new Date();
+    const first = toLocalIsoDate(new Date(end.getFullYear(), end.getMonth() - 23, 1));
+    return dateFrom && dateFrom < first ? dateFrom : first;
+  })();
+  const { data: profitRaw, loading: profitLoading } = useFetch(shouldFetch("overview", "profit-loss", "tax-financial", "expenses") ? `/reports/profit?date_from=${historyStart}&date_to=${dateTo || toLocalIsoDate(new Date())}` : null);
   const { data: inventoryRaw, loading: inventoryLoading } = useFetch(shouldFetch("overview", "inventory", "profit-loss", "product-performance", "supplier-reports") ? "/reports/inventory" : null);
   const { data: repairTicketsRaw, loading: repairTicketsLoading } = useFetch(hasRepairs && shouldFetch("repairs", "outstanding-payments", "technician-performance", "customer-reports") ? "/repairs" : null);
   const { data: customersRaw, loading: customersLoading } = useFetch(shouldFetch("sales", "outstanding-payments", "customer-reports") ? "/customers" : null);
@@ -132,6 +149,7 @@ export default function ReportsModuleLayout() {
     salesLoading ||
     repairsLoading ||
     summaryLoading ||
+    profitLoading ||
     inventoryLoading ||
     repairTicketsLoading ||
     customersLoading ||
@@ -185,6 +203,8 @@ export default function ReportsModuleLayout() {
         discountsRows,
         backupRows,
         employeesRows,
+        profitDays: safeArray(profitRaw?.days),
+        countedExpenses: safeArray(profitRaw?.expenses),
         summary: summaryRaw || {},
         dashboard: dashboardRaw || {},
       },
@@ -212,93 +232,60 @@ export default function ReportsModuleLayout() {
       backupRows,
       employeesRows,
       summaryRaw,
+      profitRaw,
       dashboardRaw,
     ],
   );
 
   return (
     <div className="app-page-shell gap-3">
-      <PageHeader
-        eyebrow="Analytics & Business Intelligence"
-        title="Reports & Analytics"
-        subtitle="Complete reporting workspace with dedicated subpages and exports."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 text-[11px] text-slate-300 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5">
-              <CalendarRange size={14} />
-              {dateFrom} to {dateTo}
-            </div>
-            <NavLink
-              to="/reports/export-center"
-              className="btn btn-secondary btn-sm"
-            >
-              <FileDown size={13} />
-              Export Center
-            </NavLink>
-          </div>
-        }
-      />
+      <PageHeader title={REPORT_SECTION_MAP[activeSlug]?.title || "Reports"} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
-          <div className="lg:col-span-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2">
-            {["today", "week", "month", "custom"].map((preset) => (
-              <button
-                key={preset}
-                className={`btn btn-sm ${datePreset === preset ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => applyPreset(preset)}
-              >
-                {preset === "week" ? "This Week" : preset === "month" ? "This Month" : preset[0].toUpperCase() + preset.slice(1)}
-              </button>
-            ))}
-          </div>
-          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            ariaLabel="Report date range"
+            value={datePreset}
+            onChange={applyPreset}
+            options={[
+              { value: "today", label: "Today" },
+              { value: "week", label: "This Week" },
+              { value: "month", label: "This Month" },
+              { value: "custom", label: "Custom" },
+            ]}
+          />
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
+              aria-label="Start date"
               value={dateFrom}
               onChange={(event) => {
                 setDatePreset("custom");
                 setDateFrom(event.target.value);
               }}
-              className="field !py-2 !px-3 !text-xs"
+              className="field !h-9 !w-[144px] !py-1.5 !px-2.5 !text-xs"
             />
             <input
               type="date"
+              aria-label="End date"
               value={dateTo}
               onChange={(event) => {
                 setDatePreset("custom");
                 setDateTo(event.target.value);
               }}
-              className="field !py-2 !px-3 !text-xs"
+              className="field !h-9 !w-[144px] !py-1.5 !px-2.5 !text-xs"
             />
           </div>
-          <div className="lg:col-span-3 relative min-w-0">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <div className="relative min-w-[200px] flex-1">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
             <input
               value={query}
+              aria-label="Search reports"
               onChange={(event) => setQuery(event.target.value)}
-              className="field !py-2 !pl-9 !pr-3 !text-xs"
-              placeholder="Search..."
+              className="field !h-9 !py-1.5 !pl-9 !pr-3 !text-xs w-full"
+              placeholder="Search reports…"
             />
           </div>
         </div>
-
-      <div className="app-tab-strip rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/60 p-2 shadow-sm dark:shadow-none">
-        {REPORT_SECTIONS.filter((section) => !section.requiredCapability || hasCapability(section.requiredCapability)).map((section) => (
-          <NavLink
-            key={section.slug}
-            to={`/reports/${section.slug}`}
-            className={({ isActive }) =>
-              `rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                isActive
-                  ? "bg-indigo-50 border border-indigo-300 text-indigo-700 dark:bg-indigo-500/25 dark:border-indigo-500/40 dark:text-indigo-100 shadow-sm"
-                  : "bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white"
-              }`
-            }
-          >
-            {section.shortTitle}
-          </NavLink>
-        ))}
-      </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Outlet context={outletContext} />

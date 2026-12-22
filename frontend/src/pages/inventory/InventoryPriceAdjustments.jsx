@@ -1,3 +1,4 @@
+import InventoryExport from "./InventoryExport";
 import { useMemo, useState } from "react";
 import api from "../../lib/api";
 import { useFetch } from "../../hooks/useFetch";
@@ -5,7 +6,7 @@ import { downloadCsv, downloadPdf, paginateRows } from "../../lib/tableUtils";
 import { AppCard, StickyTable } from "../../components/MuiPrimitives";
 import { Select } from "../../components/UI";
 
-const money = (value) => `Rs. ${Number(value || 0).toLocaleString()}`;
+const money = (value) => `LKR ${Number(value || 0).toLocaleString()}`;
 
 function toNumber(value, fallback = 0) {
   const numeric = Number(value);
@@ -159,12 +160,16 @@ export default function InventoryPriceAdjustments() {
     }));
   };
 
+  const marginDrops = projectedSingle?.nextMarginPct != null
+    && projectedSingle?.currentMarginPct != null
+    && projectedSingle.nextMarginPct < projectedSingle.currentMarginPct;
+
   return (
     <div className="space-y-3">
       <AppCard title="Price Adjustment Tools">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-3 xl:grid-cols-6">
           <Select
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+            className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
             value={form.scope}
             onChange={(e) => setForm({ ...form, scope: e.target.value })}
           >
@@ -174,7 +179,7 @@ export default function InventoryPriceAdjustments() {
 
           {form.scope === "single" ? (
             <Select
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
               value={form.item_id}
               onChange={(e) => setForm({ ...form, item_id: e.target.value })}
             >
@@ -187,7 +192,7 @@ export default function InventoryPriceAdjustments() {
             </Select>
           ) : (
             <input
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
               placeholder="Bulk search by name / SKU"
               value={form.bulk_query}
               onChange={(e) => setForm({ ...form, bulk_query: e.target.value })}
@@ -195,7 +200,7 @@ export default function InventoryPriceAdjustments() {
           )}
 
           <Select
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+            className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
             value={form.mode}
             onChange={(e) => setForm({ ...form, mode: e.target.value })}
           >
@@ -204,7 +209,7 @@ export default function InventoryPriceAdjustments() {
           </Select>
 
           <Select
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+            className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
             value={form.target}
             onChange={(e) => setForm({ ...form, target: e.target.value })}
           >
@@ -214,7 +219,7 @@ export default function InventoryPriceAdjustments() {
           </Select>
 
           <Select
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100 disabled:opacity-50"
+            className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary disabled:opacity-50"
             value={form.category}
             onChange={(e) => setForm({ ...form, category: e.target.value })}
             disabled={form.scope !== "bulk"}
@@ -228,7 +233,7 @@ export default function InventoryPriceAdjustments() {
           </Select>
 
           <Select
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100 disabled:opacity-50"
+            className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary disabled:opacity-50"
             value={form.brand}
             onChange={(e) => setForm({ ...form, brand: e.target.value })}
             disabled={form.scope !== "bulk"}
@@ -246,7 +251,7 @@ export default function InventoryPriceAdjustments() {
           {form.mode === "percentage" && (
             <input
               type="number"
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
               placeholder="Change % (ex: 7.5 / -3)"
               value={form.percent_change}
               onChange={(e) => setForm({ ...form, percent_change: e.target.value })}
@@ -256,7 +261,7 @@ export default function InventoryPriceAdjustments() {
             <input
               type="number"
               min="0"
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
               placeholder="New cost price"
               value={form.new_cost_price}
               onChange={(e) => setForm({ ...form, new_cost_price: e.target.value })}
@@ -266,54 +271,56 @@ export default function InventoryPriceAdjustments() {
             <input
               type="number"
               min="0"
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
               placeholder="New selling price"
               value={form.new_sale_price}
               onChange={(e) => setForm({ ...form, new_sale_price: e.target.value })}
             />
           )}
           <input
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+            className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
             placeholder="Reason"
             value={form.reason}
             onChange={(e) => setForm({ ...form, reason: e.target.value })}
           />
-          <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+          <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
             {form.scope === "single"
               ? `Selected: ${selectedItem ? selectedItem.name : "No product selected"}`
               : `Bulk target items: ${bulkItems.length}`}
           </div>
-          <button onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white">
-            Apply Adjustment
-          </button>
         </div>
 
         {selectedItem && projectedSingle && (
           <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
               <p className="text-slate-500">Current</p>
-              <p>Cost: <span className="text-slate-100">{money(projectedSingle.currentCost)}</span></p>
-              <p>Sale: <span className="text-slate-100">{money(projectedSingle.currentSale)}</span></p>
+              <p>Cost: <span className="text-token-text-primary">{money(projectedSingle.currentCost)}</span></p>
+              <p>Sale: <span className="text-token-text-primary">{money(projectedSingle.currentSale)}</span></p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
               <p className="text-slate-500">Projected</p>
-              <p>Cost: <span className="text-amber-300">{money(projectedSingle.nextCost)}</span></p>
-              <p>Sale: <span className="text-emerald-300">{money(projectedSingle.nextSale)}</span></p>
+              <p>Cost: <span className="text-amber-700 dark:text-amber-300">{money(projectedSingle.nextCost)}</span></p>
+              <p>Sale: <span className="text-emerald-700 dark:text-emerald-300">{money(projectedSingle.nextSale)}</span></p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
               <p className="text-slate-500">Current Margin</p>
-              <p className="text-slate-100">
+              <p className="text-token-text-primary">
                 {projectedSingle.currentMarginPct === null ? "-" : `${projectedSingle.currentMarginPct.toFixed(2)}%`}
               </p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
               <p className="text-slate-500">Projected Margin</p>
-              <p className="text-indigo-300">
-                {projectedSingle.nextMarginPct === null ? "-" : `${projectedSingle.nextMarginPct.toFixed(2)}%`}
+              <p className={marginDrops ? "text-amber-800 font-bold dark:text-amber-300" : "text-token-text-primary"}>
+                {projectedSingle.nextMarginPct === null ? "-" : `${projectedSingle.nextMarginPct.toFixed(2)}%${marginDrops ? " · Margin decreases" : ""}`}
               </p>
             </div>
           </div>
         )}
+        <div className="mt-3 flex justify-end">
+          <button onClick={submit} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white">
+            Apply Adjustment
+          </button>
+        </div>
       </AppCard>
 
       <AppCard
@@ -327,10 +334,9 @@ export default function InventoryPriceAdjustments() {
                 setPage(1);
               }}
               placeholder="Search product/reason..."
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-1.5 text-xs text-token-text-primary"
             />
-            <button
-              onClick={() =>
+            <InventoryExport onCsv={() =>
                 downloadCsv(
                   "inventory-price-adjustments.csv",
                   [
@@ -357,14 +363,7 @@ export default function InventoryPriceAdjustments() {
                     { label: "Created At", value: "created_at" },
                   ],
                   filtered,
-                )
-              }
-              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200"
-            >
-              Export CSV
-            </button>
-            <button
-              onClick={async () =>
+                )} onPdf={async () =>
                 downloadPdf(
                   "inventory-price-adjustments",
                   "Inventory Price Adjustments Report",
@@ -392,12 +391,7 @@ export default function InventoryPriceAdjustments() {
                     { label: "Created At", value: "created_at" },
                   ],
                   filtered,
-                )
-              }
-              className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200"
-            >
-              Export PDF
-            </button>
+                )} />
           </div>
         )}
       >
@@ -405,28 +399,28 @@ export default function InventoryPriceAdjustments() {
           maxHeight={520}
           rows={pageRows}
           columns={[
-            { key: "item_name", label: "Product", render: (row) => <span className="text-slate-200">{row.item_name}</span> },
-            { key: "old_cost_price", label: "Old Cost", render: (row) => <span className="text-slate-400">{money(row.old_cost_price)}</span> },
-            { key: "old_sale_price", label: "Old Sale", render: (row) => <span className="text-slate-400">{money(row.old_sale_price)}</span> },
+            { key: "item_name", label: "Product", render: (row) => <span className="text-token-text-primary">{row.item_name}</span> },
+            { key: "old_cost_price", label: "Old Cost", render: (row) => <span className="text-token-text-secondary">{money(row.old_cost_price)}</span> },
+            { key: "old_sale_price", label: "Old Sale", render: (row) => <span className="text-token-text-secondary">{money(row.old_sale_price)}</span> },
             {
               key: "old_margin_pct",
               label: "Old Margin",
               render: (row) => {
                 const value = row.old_margin_pct ?? marginPercent(row.old_sale_price, row.old_cost_price);
-                return <span className="text-slate-400">{value === null ? "-" : `${Number(value).toFixed(2)}%`}</span>;
+                return <span className="text-token-text-secondary">{value === null ? "-" : `${Number(value).toFixed(2)}%`}</span>;
               },
             },
-            { key: "new_cost_price", label: "New Cost", render: (row) => <span className="text-amber-300">{money(row.new_cost_price)}</span> },
-            { key: "new_sale_price", label: "New Sale", render: (row) => <span className="text-emerald-300">{money(row.new_sale_price)}</span> },
+            { key: "new_cost_price", label: "New Cost", render: (row) => <span className="text-amber-700 dark:text-amber-300">{money(row.new_cost_price)}</span> },
+            { key: "new_sale_price", label: "New Sale", render: (row) => <span className="text-emerald-700 dark:text-emerald-300">{money(row.new_sale_price)}</span> },
             {
               key: "new_margin_pct",
               label: "New Margin",
               render: (row) => {
                 const value = row.new_margin_pct ?? marginPercent(row.new_sale_price, row.new_cost_price);
-                return <span className="text-indigo-300">{value === null ? "-" : `${Number(value).toFixed(2)}%`}</span>;
+                return <span className="text-indigo-700 dark:text-indigo-300">{value === null ? "-" : `${Number(value).toFixed(2)}%`}</span>;
               },
             },
-            { key: "reason", label: "Reason", render: (row) => <span className="text-slate-300">{row.reason || "-"}</span> },
+            { key: "reason", label: "Reason", render: (row) => <span className="text-token-text-secondary">{row.reason || "-"}</span> },
             {
               key: "created_at",
               label: "Date",
@@ -436,7 +430,7 @@ export default function InventoryPriceAdjustments() {
             },
           ]}
         />
-        <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+        <div className="mt-2 flex items-center justify-between text-xs text-token-text-secondary">
           <span>{filtered.length} adjustments</span>
           <div className="inline-flex items-center gap-1">
             <button

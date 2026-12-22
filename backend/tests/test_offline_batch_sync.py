@@ -11,6 +11,8 @@ from app.schemas import SaleIn, SaleLine
 from app.routers.pos_router import (
     SuspendedCartIn,
     batch_sync_offline_sales,
+    checkout,
+    checkout_status,
     create_suspended_cart,
     delete_suspended_cart,
     list_suspended_carts,
@@ -44,6 +46,37 @@ class MockUser:
         self.branch_id = branch_id
         self.role = role
         self.username = f"user_{id}"
+
+
+def test_interrupted_online_response_recovers_existing_sale(monkeypatch):
+    monkeypatch.setattr("app.routers.pos_router.has_permission", lambda db, user, permission: permission == "pos.checkout")
+    with TestingSessionLocal() as db:
+        request = _create_mock_request(101, 1011)
+        user = db.get(User, 1)
+        payload = SaleIn(
+            checkout_reference="a" * 32,
+            cash_amount=450,
+            lines=[SaleLine(item_id=501, quantity=1, price=450)],
+        )
+        first = checkout(payload, request, BackgroundTasks(), db, user)
+        assert checkout_status(payload.checkout_reference, request, db, user)["sale"]["id"] == first["id"]
+        assert checkout_status(payload.checkout_reference, _create_mock_request(101, 1012), db, user)["sale"] is None
+        queued = OfflineSaleBatchItem(
+            offline_invoice_no="INV-OFF-1011-POS01-LX1A-001",
+            checkout_payload=payload,
+            organization_id=101,
+            branch_id=1011,
+            cashier_id=user.id,
+            prefer_online_invoice=True,
+        )
+        batch = OfflineBatchSyncRequest(sales=[queued])
+        wrong_branch = batch_sync_offline_sales(batch, _create_mock_request(101, 1012), BackgroundTasks(), db, user)
+        assert wrong_branch["results"][0]["status"] == "error"
+        replayed = batch_sync_offline_sales(batch, request, BackgroundTasks(), db, user)
+        assert replayed["results"][0]["status"] == "already_synced"
+        assert replayed["results"][0]["sale_id"] == first["id"]
+        assert db.query(Sale).count() == 1
+        assert db.get(InventoryItem, 501).quantity == 99
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +123,8 @@ def setup_database():
     Base.metadata.drop_all(bind=engine)
 
 
-def test_offline_batch_sync_success_and_idempotency():
+def test_offline_batch_sync_success_and_idempotency(monkeypatch):
+    monkeypatch.setattr("app.routers.pos_router.has_permission", lambda db, user, permission: permission == "pos.checkout")
     db = TestingSessionLocal()
     req = _create_mock_request(101, 1011)
     user = MockUser(id=1, organization_id=101, branch_id=1011)

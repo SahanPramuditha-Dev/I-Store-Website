@@ -1,4 +1,4 @@
-# iStore Windows POS – Production Readiness Audit Report
+# E Store Windows POS – Production Readiness Audit Report
 
 **Audit Date:** August 2, 2026  
 **Version:** 1.1.15  
@@ -738,7 +738,7 @@ OVERALL SCORE:           68/100
 
 ### Release Day
 - [ ] Tag release: `git tag v1.0.0`
-- [ ] Build and sign installer: `npm run release`
+- [ ] Build and sign the installer with the tagged desktop release workflow
 - [ ] Verify blockmap generated
 - [ ] Create GitHub Release with:
   - Release notes (2-3 highlights)

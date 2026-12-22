@@ -1,16 +1,38 @@
-import { Children, forwardRef, isValidElement, useState, useMemo, useRef } from "react";
-import { FormControl, MenuItem, Select as MuiSelect } from "@mui/material";
-import { Boxes, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { SearchableSelect } from "./Dropdown";
+import { Boxes, AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { isOwnerOrAdmin } from "../lib/rbac";
 
 export function PageTitle({ title, subtitle, action, className = "" }) {
   return <div className={cx("flex min-w-0 items-start justify-between gap-3", className)}>
     <div className="min-w-0">
-      <h1 className="truncate text-2xl font-black tracking-tight text-slate-900 dark:text-white xl:text-3xl">{title}</h1>
+      <h1 className="truncate text-xl font-bold tracking-tight text-slate-900 dark:text-white xl:text-2xl">{title}</h1>
       {subtitle && <p className="mt-1 max-w-3xl text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
     </div>
     {action ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{action}</div> : null}
   </div>;
+}
+
+export const WorkspaceHeadingContext = createContext(null);
+// DOM node in the workspace top bar where page-level actions are portaled on wide screens.
+export const WorkspaceActionsContext = createContext(null);
+
+const TOPBAR_ACTIONS_QUERY = "(min-width: 1024px)";
+
+function useMediaQuery(query) {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query).matches : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener?.("change", onChange);
+    return () => mql.removeEventListener?.("change", onChange);
+  }, [query]);
+  return matches;
 }
 
 export function PageHeader({
@@ -25,6 +47,38 @@ export function PageHeader({
   sticky = false,
 }) {
   const headerAction = actions || action;
+  const setWorkspaceHeading = useContext(WorkspaceHeadingContext);
+  const topbarActionsEl = useContext(WorkspaceActionsContext);
+  const wideScreen = useMediaQuery(TOPBAR_ACTIONS_QUERY);
+  useLayoutEffect(() => {
+    if (!setWorkspaceHeading || typeof title !== "string" || !title.trim()) return;
+    setWorkspaceHeading(title);
+    return () => setWorkspaceHeading("");
+  }, [setWorkspaceHeading, title]);
+
+  if (setWorkspaceHeading && typeof title === "string" && title.trim()) {
+    if (!headerAction && !meta) return null;
+    const portalActions = Boolean(headerAction && topbarActionsEl && wideScreen);
+    const portaled = portalActions
+      ? createPortal(<div className="workspace-topbar-actions flex items-center gap-2">{headerAction}</div>, topbarActionsEl)
+      : null;
+    if (portalActions && !meta) return portaled;
+    return (
+      <>
+        {portaled}
+        <div
+          className={cx(
+            "flex min-w-0 shrink-0 flex-wrap items-center gap-2 py-0.5",
+            meta ? "justify-between" : "justify-end",
+          )}
+        >
+          {meta && <div className="flex min-w-0 flex-wrap items-center gap-2">{meta}</div>}
+          {headerAction && !portalActions && <div className="flex flex-wrap items-center justify-end gap-2">{headerAction}</div>}
+        </div>
+      </>
+    );
+  }
+
   return (
     <header
       className={cx(
@@ -66,7 +120,15 @@ export function PageContainer({
   );
 }
 
-export function FilterToolbar({
+function FilterToolbarGroup({ children, className = "" }) {
+  return <div className={cx("flex min-w-[200px] flex-1 flex-wrap items-center gap-2", className)}>{children}</div>;
+}
+
+function FilterToolbarActions({ children, className = "" }) {
+  return <div className={cx("flex shrink-0 flex-wrap items-center justify-end gap-2", className)}>{children}</div>;
+}
+
+function FilterToolbarRoot({
   children,
   right,
   className = "",
@@ -77,9 +139,9 @@ export function FilterToolbar({
   return (
     <div
       className={cx(
-        "app-filter-toolbar rounded-2xl border border-slate-300/90 bg-white/95 dark:border-white/10 dark:bg-slate-900/50 backdrop-blur-md shadow-sm",
+        "app-filter-toolbar rounded-xl border border-slate-200 bg-white dark:border-white/[0.08] dark:bg-surface-card",
         compact ? "p-2" : "p-2.5",
-        sticky ? "sticky top-0 z-20 backdrop-blur-xl" : "",
+        sticky ? "sticky top-0 z-20 backdrop-blur-md" : "",
         className,
       )}
       role="search"
@@ -91,19 +153,26 @@ export function FilterToolbar({
   );
 }
 
-export function StatCard({ title, value, tone = "white", children }) {
-  const toneClass =
-    tone === "success" || tone === "green" ? "text-semantic-success"
-    : tone === "warning" || tone === "amber" ? "text-semantic-warning"
-    : tone === "danger" || tone === "red" ? "text-semantic-danger"
-    : tone === "info" || tone === "sky" ? "text-semantic-info"
-    : tone === "ai" || tone === "purple" ? "text-semantic-ai"
-    : "text-slate-900 dark:text-white";
+export const FilterToolbar = Object.assign(FilterToolbarRoot, {
+  Group: FilterToolbarGroup,
+  Actions: FilterToolbarActions,
+});
 
+const cardTones = new Map([
+  ["success", "green"], ["green", "green"], ["emerald", "green"],
+  ["warning", "amber"], ["amber", "amber"],
+  ["danger", "red"], ["red", "red"], ["rose", "red"],
+  ["brand", "indigo"], ["indigo", "indigo"],
+  ["ai", "violet"], ["violet", "violet"], ["purple", "violet"],
+  ["info", "sky"], ["sky", "sky"], ["blue", "sky"],
+  ["neutral", "neutral"], ["slate", "neutral"], ["white", "neutral"],
+]);
+
+export function StatCard({ title, value, tone = "neutral", children }) {
   return (
-    <div className="panel p-5">
-      <p className="text-slate-500 dark:text-slate-400 text-xs uppercase tracking-widest">{title}</p>
-      {children ?? <p className={`text-4xl font-bold mt-3 ${toneClass}`}>{value}</p>}
+    <div className={`panel app-stat-card p-4 kpi-${cardTones.get(tone) || "neutral"}`}>
+      <p className="text-slate-500 dark:text-slate-400 text-xs font-medium">{title}</p>
+      {children ?? <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">{value}</p>}
     </div>
   );
 }
@@ -113,32 +182,24 @@ export function KpiCard({
   value,
   hint,
   icon,
-  tone = "info", // info | success | warning | danger | brand | ai
+  tone = "info",
   className = "",
 }) {
-  const toneClass =
-    tone === "success" || tone === "green" ? "kpi kpi-green"
-    : tone === "warning" || tone === "amber" ? "kpi kpi-amber"
-    : tone === "danger" || tone === "red" ? "kpi kpi-red"
-    : tone === "brand" || tone === "indigo" ? "kpi kpi-indigo"
-    : tone === "ai" || tone === "violet" || tone === "purple" ? "kpi kpi-violet"
-    : "kpi kpi-sky";
-
   return (
-    <div className={`app-kpi-card ${toneClass} ${className}`}>
+    <div className={`app-kpi-card kpi kpi-${cardTones.get(tone) || "sky"} ${className}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] text-slate-500 dark:text-slate-300/75 uppercase tracking-[.18em]">{title}</p>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{title}</p>
           <p
-            className="mt-2 min-w-0 break-words text-xl font-extrabold leading-tight text-slate-900 dark:text-white xl:text-2xl"
+            className="mt-1.5 min-w-0 break-words text-xl font-bold tracking-tight tabular-nums leading-tight text-slate-900 dark:text-white xl:text-2xl"
             title={typeof value === "string" || typeof value === "number" ? String(value) : undefined}
           >
             {value}
           </p>
-          {hint && <p className="mt-2 text-xs text-slate-500 dark:text-slate-300/70">{hint}</p>}
+          {hint && <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
         </div>
         {icon && (
-          <div className="kpi-icon">
+          <div className="kpi-icon shrink-0" aria-hidden="true">
             {icon}
           </div>
         )}
@@ -159,9 +220,10 @@ export function SectionCard({
   compact = false,
   noPadding = false,
   role,
+  "aria-label": ariaLabel,
 }) {
   const paddingClass = noPadding ? "" : compact ? "p-3" : "p-4 xl:p-5";
-  return <section className={cx("app-section-card panel min-w-0 overflow-hidden", paddingClass, className)} role={role}>
+  return <section className={cx("app-section-card panel min-w-0 overflow-hidden", paddingClass, className)} role={role} aria-label={ariaLabel}>
     {(title || right) && <div className={cx("mb-3 flex min-w-0 items-start justify-between gap-3", headerClassName)}>
       {title ? (
         <div className="min-w-0">
@@ -213,592 +275,8 @@ export const Input = forwardRef(function Input({ className = "", ...props }, ref
   return <input ref={ref} className={cx("field", className)} {...props} />;
 });
 
-function textFromNode(node) {
-  if (node === null || node === undefined || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(textFromNode).join("");
-  if (isValidElement(node)) return textFromNode(node.props.children);
-  return "";
-}
-
-function optionsFromChildren(children) {
-  const parsed = [];
-  const parseOptionNode = (node, groupLabel = "") => {
-    const labelText = textFromNode(node?.props?.children).trim();
-    const value = node?.props?.value ?? labelText;
-    const resolvedLabel = labelText || String(value);
-    const label = groupLabel ? `${groupLabel}: ${resolvedLabel}` : resolvedLabel;
-    parsed.push({ value, label, disabled: Boolean(node?.props?.disabled) });
-  };
-
-  Children.forEach(children, (child) => {
-    if (!isValidElement(child)) return;
-    if (child.type === "option") {
-      parseOptionNode(child);
-      return;
-    }
-    if (child.type === "optgroup") {
-      const groupLabel = textFromNode(child.props.label).trim();
-      Children.forEach(child.props.children, (opt) => {
-        if (!isValidElement(opt) || opt.type !== "option") return;
-        parseOptionNode(opt, groupLabel);
-      });
-    }
-  });
-  return parsed;
-}
-
-const APP_SELECT_SIZE_MAP = {
-  sm: {
-    formControlSize: "small",
-    minHeight: 36,
-    fontSize: "0.75rem",
-    itemFontSize: "0.75rem",
-    itemMinHeight: 30,
-    selectPaddingY: "7px",
-    selectPaddingX: "10px",
-  },
-  md: {
-    formControlSize: "small",
-    minHeight: 40,
-    fontSize: "0.75rem",
-    itemFontSize: "0.75rem",
-    itemMinHeight: 32,
-    selectPaddingY: "9px",
-    selectPaddingX: "11px",
-  },
-  lg: {
-    formControlSize: "medium",
-    minHeight: 44,
-    fontSize: "0.8125rem",
-    itemFontSize: "0.8125rem",
-    itemMinHeight: 34,
-    selectPaddingY: "10px",
-    selectPaddingX: "12px",
-  },
-};
-
-function resolveSelectSize(size) {
-  if (size === "small") return APP_SELECT_SIZE_MAP.sm;
-  if (size === "medium") return APP_SELECT_SIZE_MAP.md;
-  return APP_SELECT_SIZE_MAP[size] || APP_SELECT_SIZE_MAP.md;
-}
-
-function inferSizeFromClassName(className = "") {
-  const cls = String(className);
-  if (cls.includes("h-9") || cls.includes("!py-1") || cls.includes("!text-xs")) return "sm";
-  if (cls.includes("h-11") || cls.includes("text-sm")) return "lg";
-  return "md";
-}
-
-export function Select({
-  className = "",
-  children,
-  options,
-  placeholder,
-  size,
-  minWidth,
-  maxWidth,
-  fullWidth = true,
-  disabled = false,
-  sx = {},
-  menuPaperSx = {},
-  menuProps = {},
-  PaperProps,
-  paperProps,
-  MenuProps,
-  value,
-  onChange,
-  ...restProps
-}) {
-  const resolvedOptions = options ?? optionsFromChildren(children);
-  const resolvedSize = size || inferSizeFromClassName(className);
-  const normalizedClassName = className
-    .split(" ")
-    .filter((token) => token && token !== "field")
-    .join(" ");
-
-  const resolvedPaperProps = PaperProps || paperProps || MenuProps?.PaperProps || menuProps?.PaperProps;
-  const combinedMenuProps = {
-    ...(MenuProps || {}),
-    ...(menuProps || {}),
-    ...(resolvedPaperProps ? { PaperProps: resolvedPaperProps } : {}),
-  };
-
-  // Strip any prop that must not reach the DOM
-  const {
-    PaperProps: _rp1,
-    paperProps: _rp2,
-    MenuProps: _rp3,
-    menuProps: _rp4,
-    ...safeRestProps
-  } = restProps;
-
-  return (
-    <AppSelect
-      className={normalizedClassName}
-      value={value}
-      onChange={onChange}
-      options={resolvedOptions}
-      placeholder={placeholder ?? null}
-      size={resolvedSize}
-      minWidth={minWidth}
-      maxWidth={maxWidth}
-      fullWidth={fullWidth}
-      disabled={disabled}
-      sx={sx}
-      menuPaperSx={menuPaperSx}
-      menuProps={combinedMenuProps}
-      {...safeRestProps}
-    />
-  );
-}
-
-const APP_SELECT_INPUT_SX = {
-  borderRadius: "12px",
-  background: "var(--ds-surface-field, rgba(15, 23, 42, 0.92))",
-  color: "var(--ds-text, #e2e8f0)",
-  fontWeight: 600,
-  letterSpacing: "0.01em",
-  "& fieldset": {
-    borderColor: "var(--ds-border, rgba(148, 163, 184, 0.2))",
-  },
-  "&:hover fieldset": {
-    borderColor: "rgba(129, 140, 248, 0.55)",
-  },
-  "&.Mui-focused fieldset": {
-    borderColor: "var(--ds-primary, #6366f1)",
-    boxShadow: "var(--ds-focus-ring, 0 0 0 3px rgba(79, 70, 229, 0.16))",
-  },
-};
-
-const APP_SELECT_MENU_PAPER_SX = {
-  mt: 1,
-  background: "var(--ds-surface-elevated, rgba(15, 23, 42, 0.98))",
-  color: "var(--ds-text, #e2e8f0)",
-  border: "1px solid var(--ds-border, rgba(129, 140, 248, 0.25))",
-  borderRadius: "12px",
-  boxShadow: "var(--ds-shadow-modal, 0 18px 36px rgba(2, 6, 23, 0.55))",
-  backdropFilter: "blur(12px)",
-  maxHeight: 340,
-  "& .MuiMenuItem-root": {
-    fontWeight: 600,
-    color: "var(--ds-text, #e2e8f0)",
-    fontSize: "13px",
-  },
-  "& .MuiMenuItem-root:hover": {
-    backgroundColor: "rgba(99, 102, 241, 0.12)",
-  },
-  "& .MuiMenuItem-root.Mui-selected": {
-    backgroundColor: "rgba(99, 102, 241, 0.2)",
-    color: "var(--ds-primary, #6366f1)",
-    fontWeight: 700,
-  },
-  "& .MuiMenuItem-root.Mui-selected:hover": {
-    backgroundColor: "rgba(99, 102, 241, 0.28)",
-  },
-};
-
-export function AppSelect({
-  value,
-  onChange,
-  options = [],
-  placeholder = null,
-  className = "",
-  size = "md",
-  minWidth = 160,
-  maxWidth,
-  fullWidth = false,
-  disabled = false,
-  sx = {},
-  menuPaperSx = {},
-  menuProps = {},
-  selectSx = {},
-  ...selectProps
-}) {
-  const sizeConfig = resolveSelectSize(size);
-  const labelByValue = new Map(
-    options.map((opt) =>
-      typeof opt === "string" || typeof opt === "number"
-        ? [String(opt), String(opt)]
-        : [String(opt?.value ?? ""), String(opt?.label ?? opt?.value ?? "")]
-    )
-  );
-
-  // Prevent accidental passing of MenuProps/PaperProps as DOM attributes by
-  // stripping them from the rest props and building a safe MenuProps object.
-  const {
-    MenuProps: incomingMenuProps,
-    PaperProps: incomingPaperProps,
-    menuProps: incomingMenuPropsLower,
-    paperProps: incomingPaperPropsLower,
-    ...selectPropsRest
-  } = selectProps || {};
-  delete selectPropsRest.PaperProps;
-  delete selectPropsRest.MenuProps;
-  delete selectPropsRest.paperProps;
-  delete selectPropsRest.menuProps;
-
-  const mergedPaperProps = {
-    ...(incomingPaperProps || {}),
-    ...(incomingMenuProps?.PaperProps || {}),
-    ...(menuProps?.PaperProps || {}),
-  };
-  mergedPaperProps.sx = {
-    ...APP_SELECT_MENU_PAPER_SX,
-    ...(mergedPaperProps.sx || {}),
-    ...(incomingMenuProps?.PaperProps?.sx || {}),
-    ...(incomingPaperProps?.sx || {}),
-    ...(menuProps?.PaperProps?.sx || {}),
-    ...menuPaperSx,
-  };
-
-  const {
-    PaperProps: _mp1,
-    paperProps: _mp2,
-    slotProps: incomingMenuSlotProps,
-    ...cleanMenuProps
-  } = menuProps || {};
-  const {
-    PaperProps: _imp1,
-    paperProps: _imp2,
-    slotProps: incomingDirectSlotProps,
-    ...cleanIncomingMenuProps
-  } = incomingMenuProps || {};
-
-  const finalMenuProps = {
-    ...cleanIncomingMenuProps,
-    ...cleanMenuProps,
-    slotProps: {
-      paper: mergedPaperProps,
-      ...(incomingMenuSlotProps || {}),
-      ...(incomingDirectSlotProps || {}),
-    },
-  };
-
-  return (
-    <FormControl
-      size={sizeConfig.formControlSize}
-      fullWidth={fullWidth}
-      disabled={disabled}
-      className={className}
-      sx={{ minWidth, maxWidth, ...sx }}
-    >
-      <MuiSelect
-        value={value ?? ""}
-        onChange={onChange}
-        displayEmpty
-        {...selectPropsRest}
-        renderValue={(selected) => {
-          const normalized = String(selected ?? "");
-          if (!normalized && placeholder !== null) {
-            return <span style={{ color: "var(--ds-text-muted, #94a3b8)" }}>{placeholder}</span>;
-          }
-          return labelByValue.get(normalized) ?? normalized;
-        }}
-        sx={{
-          ...APP_SELECT_INPUT_SX,
-          minHeight: sizeConfig.minHeight,
-          fontSize: sizeConfig.fontSize,
-          "& .MuiSelect-select": {
-            py: sizeConfig.selectPaddingY,
-            pr: "34px",
-            pl: sizeConfig.selectPaddingX,
-            display: "flex",
-            alignItems: "center",
-          },
-          "& .MuiSvgIcon-root": { color: "var(--ds-text-muted, #94a3b8)" },
-          ...selectSx,
-        }}
-        MenuProps={finalMenuProps}
-      >
-        {placeholder !== null && (
-          <MenuItem value="">
-            {placeholder}
-          </MenuItem>
-        )}
-        {options.map((opt) => {
-          if (typeof opt === "string" || typeof opt === "number") {
-            return (
-              <MenuItem key={String(opt)} value={opt}>
-                {String(opt)}
-              </MenuItem>
-            );
-          }
-          const optionValue = opt?.value ?? "";
-          const optionLabel = opt?.label ?? String(optionValue);
-          const optionDisabled = Boolean(opt?.disabled);
-          return (
-            <MenuItem key={String(optionValue)} value={optionValue} disabled={optionDisabled}>
-              {optionLabel}
-            </MenuItem>
-          );
-        })}
-      </MuiSelect>
-    </FormControl>
-  );
-}
-
-export function SearchableSelect({
-  value,
-  onChange,
-  options = [],
-  placeholder = "-- Select --",
-  className = "",
-  disabled = false,
-  size = "md",
-  fullWidth = true,
-  searchPlaceholder = "Search options...",
-}) {
-  const [search, setSearch] = useState("");
-  const [menuWidth, setMenuWidth] = useState(null);
-  const containerRef = useRef(null);
-  const searchInputRef = useRef(null);
-  const sizeConfig = resolveSelectSize(size);
-
-  const handleOpen = () => {
-    if (containerRef.current) {
-      setMenuWidth(containerRef.current.clientWidth);
-    }
-  };
-
-  const filteredOptions = useMemo(() => {
-    if (!search.trim()) return options;
-    const term = search.toLowerCase();
-    return options.filter((opt) => {
-      const label = typeof opt === "object" ? opt?.label || opt?.value : String(opt);
-      const sub = typeof opt === "object" && opt?.subText ? String(opt.subText) : "";
-      return String(label).toLowerCase().includes(term) || sub.toLowerCase().includes(term);
-    });
-  }, [options, search]);
-
-  const selectedOption = useMemo(() => {
-    const normValue = String(value ?? "");
-    return options.find((opt) => String(typeof opt === "object" ? opt?.value : opt) === normValue);
-  }, [options, value]);
-
-  const selectedLabel = useMemo(() => {
-    if (!selectedOption) return placeholder;
-    return typeof selectedOption === "object" ? selectedOption.label || selectedOption.value : String(selectedOption);
-  }, [selectedOption, placeholder]);
-
-  const handleSelectChange = (e) => {
-    onChange?.(e);
-    setSearch("");
-  };
-
-  const handleSearchKeyDown = (e) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      e.stopPropagation();
-      const popover = e.currentTarget.closest(".MuiPaper-root");
-      if (popover) {
-        const firstOption = popover.querySelector('[role="option"]:not([aria-disabled="true"])');
-        if (firstOption) {
-          firstOption.focus();
-        }
-      }
-    }
-  };
-
-  const matchedOptionValue = selectedOption ? (typeof selectedOption === "object" ? selectedOption.value : selectedOption) : "";
-
-  return (
-    <FormControl
-      ref={containerRef}
-      size={sizeConfig.formControlSize}
-      fullWidth={fullWidth}
-      disabled={disabled}
-      className={className}
-      style={{ boxSizing: "border-box", width: fullWidth ? "100%" : "auto" }}
-    >
-      <MuiSelect
-        value={matchedOptionValue}
-        onChange={handleSelectChange}
-        displayEmpty
-        onOpen={handleOpen}
-        onClose={() => setSearch("")}
-        renderValue={() => (
-          <span style={{ color: (value !== "" && value !== null && value !== undefined) ? "var(--ds-text, #0f172a)" : "var(--ds-text-muted, #64748b)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {selectedLabel}
-          </span>
-        )}
-        sx={{
-          ...APP_SELECT_INPUT_SX,
-          minHeight: sizeConfig.minHeight,
-          fontSize: sizeConfig.fontSize,
-          width: "100%",
-          boxSizing: "border-box",
-          "& .MuiSelect-select": {
-            py: sizeConfig.selectPaddingY,
-            pr: "34px",
-            pl: sizeConfig.selectPaddingX,
-            display: "flex",
-            alignItems: "center",
-            boxSizing: "border-box",
-            width: "100%",
-          },
-          "& .MuiSvgIcon-root": { color: "var(--ds-text-muted, #64748b)" },
-        }}
-        MenuProps={{
-          autoFocus: false,
-          slotProps: {
-            paper: {
-              style: {
-                width: menuWidth ? `${menuWidth}px` : "100%",
-                minWidth: menuWidth ? `${menuWidth}px` : "100%",
-                boxSizing: "border-box",
-              },
-              sx: {
-                ...APP_SELECT_MENU_PAPER_SX,
-                maxHeight: 380,
-                overflowX: "hidden",
-                overflowY: "auto",
-                zIndex: 1000,
-                boxSizing: "border-box",
-                "& .MuiList-root": {
-                  paddingTop: 0,
-                  paddingBottom: 0,
-                  boxSizing: "border-box",
-                  width: "100%",
-                },
-                "& .MuiMenuItem-root": {
-                  fontWeight: 600,
-                  color: "var(--ds-text, #1e293b)",
-                  fontSize: "13px",
-                  py: "9px",
-                  px: "14px",
-                  borderBottom: "1px solid var(--ds-border-muted, rgba(148, 163, 184, 0.08))",
-                  "&:hover": {
-                    backgroundColor: "rgba(99, 102, 241, 0.12)",
-                    color: "var(--ds-primary, #6366f1)",
-                  },
-                  "&.Mui-selected": {
-                    backgroundColor: "rgba(99, 102, 241, 0.2)",
-                    color: "var(--ds-primary, #6366f1)",
-                    fontWeight: 700,
-                  },
-                },
-              },
-            },
-          },
-        }}
-      >
-        {/* Search Header Bar */}
-        <div
-          style={{
-            padding: "8px 10px",
-            position: "sticky",
-            top: 0,
-            zIndex: 20,
-            backgroundColor: "var(--ds-surface-elevated, #ffffff)",
-            borderBottom: "1px solid var(--ds-border, #e2e8f0)",
-            boxShadow: "0 2px 8px rgba(0, 0, 0, 0.05)",
-            boxSizing: "border-box",
-            width: "100%",
-          }}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <div style={{ position: "relative", display: "flex", alignItems: "center", width: "100%", minWidth: 0, boxSizing: "border-box" }}>
-            <svg
-              style={{
-                position: "absolute",
-                left: "10px",
-                width: "15px",
-                height: "15px",
-                color: "var(--ds-primary, #4f46e5)",
-                pointerEvents: "none",
-                flexShrink: 0,
-              }}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder={searchPlaceholder}
-              autoFocus
-              style={{
-                width: "100%",
-                minWidth: 0,
-                boxSizing: "border-box",
-                paddingLeft: "34px",
-                paddingRight: search ? "30px" : "12px",
-                paddingTop: "7px",
-                paddingBottom: "7px",
-                fontSize: "12px",
-                fontWeight: 600,
-                borderRadius: "8px",
-                backgroundColor: "var(--ds-surface-field, #f8fafc)",
-                border: "1.5px solid var(--ds-primary, #6366f1)",
-                color: "var(--ds-text, #0f172a)",
-                outline: "none",
-                boxShadow: "0 0 0 3px rgba(99, 102, 241, 0.15)",
-                textOverflow: "ellipsis",
-              }}
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                style={{
-                  position: "absolute",
-                  right: "8px",
-                  background: "var(--ds-border-muted, #e2e8f0)",
-                  border: "none",
-                  borderRadius: "50%",
-                  width: "18px",
-                  height: "18px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "var(--ds-text-secondary, #475569)",
-                  cursor: "pointer",
-                  fontSize: "11px",
-                  fontWeight: "bold",
-                  flexShrink: 0,
-                }}
-              >
-                <X size={11} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {placeholder && !filteredOptions.some((opt) => (typeof opt === "object" ? opt?.value : opt) === "") && (
-          <MenuItem value="" style={{ color: "var(--ds-text-muted, #64748b)", fontStyle: "italic", fontSize: "12px" }}>
-            {placeholder}
-          </MenuItem>
-        )}
-
-        {filteredOptions.length === 0 ? (
-          <MenuItem disabled style={{ fontSize: "12px", color: "var(--ds-text-muted, #94a3b8)", justifyContent: "center", py: "16px" }}>
-            No matching options found
-          </MenuItem>
-        ) : (
-          filteredOptions.map((opt) => {
-            const optVal = typeof opt === "object" ? opt?.value : opt;
-            const optLabel = typeof opt === "object" ? opt?.label || opt?.value : String(opt);
-            const optDisabled = Boolean(opt?.disabled);
-            const customRender = typeof opt === "object" ? opt?.customRender : null;
-            return (
-              <MenuItem key={String(optVal)} value={optVal} disabled={optDisabled}>
-                {customRender ? customRender : optLabel}
-              </MenuItem>
-            );
-          })
-        )}
-      </MuiSelect>
-    </FormControl>
-  );
-}
+export { ActionDropdown, AppSelect, DropdownPanel, Select, SearchableSelect, SuggestionDropdown } from "./Dropdown";
+export { ActionMenu, SegmentedControl } from "./ui/CompoundControls";
 
 export function ProductSelect({
   value,
@@ -1173,16 +651,16 @@ export function AppTableEmptyRow({ colSpan, title = "No records found", text = "
   );
 }
 
-export function Loading({ text = "Loading...", className = "", compact = false }) {
+export function Loading({ text = "Loading…", className = "", compact = false }) {
   return (
     <div
-      className={cx("grid place-items-center rounded-2xl border border-slate-300/80 bg-white/90 text-sm text-slate-700 dark:border-white/10 dark:bg-slate-900/40 dark:text-slate-300 shadow-sm", compact ? "min-h-[96px]" : "min-h-[180px]", className)}
+      className={cx("grid place-items-center rounded-xl border border-slate-200 bg-white text-sm text-slate-600 dark:border-white/[0.08] dark:bg-surface-card dark:text-slate-300", compact ? "min-h-[96px]" : "min-h-[180px]", className)}
       role="status"
       aria-busy="true"
     >
       <div className="text-center">
-        <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
-        <p>{text}</p>
+        <div className="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
+        <p className="text-xs font-medium">{text}</p>
       </div>
     </div>
   );
@@ -1197,11 +675,11 @@ export function EmptyState({
   icon = null,
 }) {
   return (
-    <div className={cx("app-empty-state rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 dark:border-white/10 dark:bg-slate-950/20 px-6 text-center transition-all", compact ? "py-5" : "py-8", className)}>
-      <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-slate-300 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 shadow-sm">
-        {icon || <Boxes size={22} className="text-slate-500 dark:text-slate-400" />}
+    <div className={cx("app-empty-state rounded-xl border border-dashed border-slate-200 bg-slate-50/70 dark:border-white/[0.08] dark:bg-white/[0.02] px-6 text-center transition-colors", compact ? "py-5" : "py-8", className)}>
+      <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-surface-elevated text-slate-500 dark:text-slate-400">
+        {icon || <Boxes size={20} className="text-slate-500 dark:text-slate-400" aria-hidden="true" />}
       </div>
-      <p className="text-sm font-bold text-slate-800 dark:text-slate-200">{title}</p>
+      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</p>
       {text ? <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">{text}</p> : null}
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>

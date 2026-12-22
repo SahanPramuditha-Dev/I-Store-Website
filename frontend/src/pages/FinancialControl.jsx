@@ -13,25 +13,17 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
 import { useFeedback } from "../components/FeedbackProvider";
 import { downloadCsv, downloadPdf, formatLabel } from "../lib/tableUtils";
 import { toLocalIsoDate } from "../lib/dateParser";
 import AppDrawer from "../components/layout/AppDrawer";
+import { Badge, Button, Input, KpiCard, PageHeader, SectionCard, Select, Table } from "../components/UI";
 
 const TABS = [
-  { key: "overview", label: "1. Audit Overview" },
-  { key: "cash", label: "2. Cash Reconciliation" },
-  { key: "closing", label: "3. Daily Closing" },
-  { key: "transactions", label: "4. Transaction Verification" },
-  { key: "discounts", label: "5. Discount & Override" },
-  { key: "voids", label: "6. Void & Deletion" },
-  { key: "payments", label: "7. Payment Integrity" },
-  { key: "outstanding", label: "8. Outstanding Reconciliation" },
-  { key: "expenses", label: "9. Expense Audit" },
-  { key: "stock", label: "10. Stock vs Sales" },
-  { key: "technician", label: "11. Technician Billing" },
-  { key: "flags", label: "12. Flags & Alerts" },
+  "overview", "cash", "closing", "transactions", "discounts", "voids",
+  "payments", "outstanding", "expenses", "stock", "technician", "flags",
 ];
 
 const TAB_MODULE = {
@@ -225,7 +217,7 @@ function MiniBars({ title, data = [], labelKey = "label", valueKey = "value", li
           const width = Math.max(2, Math.round((value / maxValue) * 100));
           return (
             <div key={`${title}-${idx}`} className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] text-slate-300">
+              <div className="flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300">
                 <span className="truncate max-w-[70%]">{String(row[labelKey] ?? "-")}</span>
                 <span className="font-bold">{value.toLocaleString()}</span>
               </div>
@@ -251,7 +243,7 @@ function CompactTable({
 }) {
   const pageRows = rows.slice(0, limit);
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
       <Table className="text-xs">
         <thead>
           <tr>
@@ -271,7 +263,7 @@ function CompactTable({
           )}
           {pageRows.map((row, idx) => {
             const status = row.status_badge || row.status || "Pending Review";
-            const canResolve = resolveEnabled && status !== "Resolved" && status !== "Verified";
+            const canResolve = resolveEnabled && !["Resolved", "Verified", "Not checked"].includes(status);
             return (
               <tr key={row.id || row.flag_id || row.transaction_id || idx}>
                 {columns.map((col) => {
@@ -289,7 +281,7 @@ function CompactTable({
                   <div className="flex gap-1">
                     {onReview && (
                       <button
-                        className="px-2 py-1 rounded bg-sky-500/20 text-sky-200 hover:bg-sky-500/30"
+                        className="px-2 py-1 rounded bg-sky-500/20 text-sky-800 dark:text-sky-200 hover:bg-sky-500/30"
                         onClick={() => onReview(row)}
                       >
                         Verify
@@ -297,7 +289,7 @@ function CompactTable({
                     )}
                     {canResolve && (
                       <button
-                        className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                        className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/30"
                         onClick={() => onResolve(row)}
                       >
                         Resolve
@@ -305,7 +297,7 @@ function CompactTable({
                     )}
                     {canResolve && onEscalate && (
                       <button
-                        className="px-2 py-1 rounded bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
+                        className="px-2 py-1 rounded bg-amber-500/20 text-amber-800 dark:text-amber-100 hover:bg-amber-500/30"
                         onClick={() => onEscalate(row)}
                       >
                         Escalate
@@ -324,19 +316,19 @@ function CompactTable({
 
 function ResolveDrawer({ open, title, row, notes, setNotes, onClose, onSubmit, busy }) {
   return (
-    <AppDrawer open={open} onClose={onClose} panelClassName="max-w-md bg-slate-950">
+    <AppDrawer open={open} onClose={onClose} panelClassName="max-w-md">
       <div className="flex min-h-full flex-col p-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-black text-white uppercase tracking-widest">{title}</h3>
-          <button className="text-slate-400 hover:text-white" onClick={onClose}>Close</button>
+          <h3 className="text-sm font-black text-token-text-primary uppercase tracking-widest">{title}</h3>
+          <button className="text-token-text-muted hover:text-token-text-primary" onClick={onClose}>Close</button>
         </div>
-        <div className="mt-4 rounded-xl border border-white/10 bg-black/30 p-4 text-xs text-slate-200 space-y-2">
-          <div><span className="text-slate-400">Record:</span> {row?.flag_id || row?.recon_id || row?.transaction_id || row?.job_id || row?.invoice_no || "-"}</div>
-          <div><span className="text-slate-400">Module:</span> {row?.module || "-"}</div>
-          <div><span className="text-slate-400">Status:</span> {row?.status_badge || row?.status || "-"}</div>
-          {row?.description && <div><span className="text-slate-400">Description:</span> {row.description}</div>}
+        <div className="mt-4 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/30 p-4 text-xs text-token-text-secondary dark:text-slate-200 space-y-2">
+          <div><span className="text-token-text-muted">Record:</span> {row?.flag_id || row?.recon_id || row?.transaction_id || row?.job_id || row?.invoice_no || "-"}</div>
+          <div><span className="text-token-text-muted">Module:</span> {row?.module || "-"}</div>
+          <div><span className="text-token-text-muted">Status:</span> {row?.status_badge || row?.status || "-"}</div>
+          {row?.description && <div><span className="text-token-text-muted">Description:</span> {row.description}</div>}
         </div>
-        <label className="text-xs font-bold text-slate-300 mt-4 mb-2 uppercase tracking-widest">Resolution Notes</label>
+        <label className="text-xs font-bold text-token-text-muted mt-4 mb-2 uppercase tracking-widest">Resolution Notes</label>
         <textarea
           className="field min-h-[140px] resize-none"
           value={notes}
@@ -423,7 +415,7 @@ function buildExportData(activeTab, stateData) {
 
 export default function FinancialControl() {
   const { toast } = useFeedback();
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab] = usePageTab(TABS);
   const [stateData, setStateData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -638,7 +630,7 @@ export default function FinancialControl() {
   };
 
   if (loading && !stateData) {
-    return <div className="h-full min-h-0 grid place-items-center text-slate-400">Loading Financial Audit module...</div>;
+    return <div className="h-full min-h-0 grid place-items-center text-slate-500 dark:text-slate-400">Loading Financial Audit module...</div>;
   }
 
   const overview = stateData?.overview || {};
@@ -655,7 +647,7 @@ export default function FinancialControl() {
   const flags = stateData?.flags_alerts || {};
 
   return (
-    <div className="flex flex-col h-full gap-4 pb-4">
+    <div className="flex flex-col h-full gap-4">
       <PageHeader
         eyebrow="Financial Integrity & Risk Controls"
         title="Financial Audit"
@@ -668,18 +660,18 @@ export default function FinancialControl() {
         }
       />
 
-      <div className="sticky top-0 z-20 rounded-2xl border border-white/10 bg-slate-950/90 backdrop-blur p-3">
+      <div className="sticky top-0 z-20 rounded-2xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-950/90 backdrop-blur p-3">
         <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
           <div>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Date From</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Date From</label>
             <Input type="date" value={filters.date_from} onChange={(event) => setFilters((prev) => ({ ...prev, date_from: event.target.value }))} />
           </div>
           <div>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Date To</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Date To</label>
             <Input type="date" value={filters.date_to} onChange={(event) => setFilters((prev) => ({ ...prev, date_to: event.target.value }))} />
           </div>
           <div>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Staff</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Staff</label>
             <Select value={filters.staff_id} onChange={(event) => setFilters((prev) => ({ ...prev, staff_id: event.target.value }))}>
               <option value="all">All Staff</option>
               {(stateData?.filters?.staff || []).map((row) => (
@@ -688,7 +680,7 @@ export default function FinancialControl() {
             </Select>
           </div>
           <div>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Module</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Module</label>
             <Select value={filters.module} onChange={(event) => setFilters((prev) => ({ ...prev, module: event.target.value }))}>
               <option value="all">All Modules</option>
               {(stateData?.filters?.modules || []).map((row) => (
@@ -697,7 +689,7 @@ export default function FinancialControl() {
             </Select>
           </div>
           <div>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Flag Status</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Flag Status</label>
             <Select value={filters.flag_status} onChange={(event) => setFilters((prev) => ({ ...prev, flag_status: event.target.value }))}>
               {(stateData?.filters?.flag_statuses || ["all", "Open", "Resolved"]).map((row) => (
                 <option key={row} value={row}>{formatLabel(row)}</option>
@@ -705,29 +697,13 @@ export default function FinancialControl() {
             </Select>
           </div>
           <div>
-            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Search Rows</label>
+            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Search Rows</label>
             <div className="relative">
-              <Search size={14} className="absolute left-3 top-3 text-slate-500" />
-              <Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-8" placeholder="Search record..." />
+              <Search size={14} className="absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-500" />
+              <Input value={search} onChange={(event) => setSearch(event.target.value)} className="!pl-9" placeholder="Search records" />
             </div>
           </div>
         </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`px-3 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider border transition ${
-              activeTab === tab.key
-                ? "bg-rose-500/20 border-rose-400/40 text-rose-200"
-                : "bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-4 custom-scrollbar">

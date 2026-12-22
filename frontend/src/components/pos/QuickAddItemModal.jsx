@@ -119,8 +119,8 @@ export default function QuickAddItemModal({ isOpen, onClose, onAddTemporary, onA
 
   return (
     <AppModal open={isOpen} onClose={() => { onClose(); resetForm(); }} title="Quick Add Manual Item" maxWidth="lg">
-      <div className="p-4 space-y-4 text-slate-200">
-        <p className="text-sm text-slate-400">
+      <div className="p-4 space-y-4 text-slate-700 dark:text-slate-200">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
           Create an item to sell that doesn't exist in your inventory. You can add it temporarily for this transaction only, or save it permanently.
         </p>
 
@@ -165,7 +165,7 @@ export default function QuickAddItemModal({ isOpen, onClose, onAddTemporary, onA
           <button 
             type="button" 
             onClick={() => setShowOptional(!showOptional)} 
-            className="flex items-center gap-2 text-sm text-indigo-400 hover:text-indigo-300 font-bold transition-colors"
+            className="flex items-center gap-2 text-sm text-indigo-700 dark:text-indigo-400 hover:text-indigo-300 font-bold transition-colors"
           >
             {showOptional ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             {showOptional ? "Hide Optional Fields" : "Show Optional Fields"}
@@ -207,14 +207,14 @@ export default function QuickAddItemModal({ isOpen, onClose, onAddTemporary, onA
             type="button"
             onClick={() => handleAction('temporary')} 
             disabled={loading}
-            className="flex-1 relative overflow-hidden group border border-slate-700 hover:border-slate-500 bg-gradient-to-b from-slate-800/90 to-slate-900 hover:from-slate-800 hover:to-slate-850 p-3 rounded-xl text-left transition-all shadow-md flex items-center gap-3 disabled:opacity-60"
+            className="flex-1 relative overflow-hidden group border border-slate-300 dark:border-slate-700 hover:border-slate-500 bg-surface-ground dark:bg-gradient-to-b dark:from-slate-800/90 dark:to-slate-900 dark:hover:from-slate-800 dark:hover:to-slate-850 p-3 rounded-xl text-left transition-all shadow-md flex items-center gap-3 disabled:opacity-60"
           >
-            <div className="p-2 rounded-lg bg-slate-700/60 text-slate-300 group-hover:text-white transition-colors shrink-0">
+            <div className="p-2 rounded-lg bg-slate-200 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 dark:group-hover:text-white transition-colors shrink-0">
               <Clock size={18} />
             </div>
             <div>
-              <div className="text-sm font-bold text-white group-hover:text-indigo-200 transition-colors">Temporary Item</div>
-              <div className="text-[11px] text-slate-400">This transaction only</div>
+              <div className="text-sm font-bold text-slate-900 dark:text-white dark:group-hover:text-indigo-200 transition-colors">Temporary Item</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">This transaction only</div>
             </div>
           </button>
 
@@ -222,14 +222,14 @@ export default function QuickAddItemModal({ isOpen, onClose, onAddTemporary, onA
             type="button"
             onClick={() => handleAction('draft')} 
             disabled={loading}
-            className="flex-1 relative overflow-hidden group border border-amber-500/40 hover:border-amber-400/80 bg-gradient-to-b from-amber-950/40 via-slate-900/90 to-slate-950 p-3 rounded-xl text-left transition-all shadow-md flex items-center gap-3 disabled:opacity-60"
+            className="flex-1 relative overflow-hidden group border border-amber-500/40 hover:border-amber-400/80 bg-surface-ground dark:bg-gradient-to-b dark:from-amber-950/40 dark:via-slate-900/90 dark:to-slate-950 p-3 rounded-xl text-left transition-all shadow-md flex items-center gap-3 disabled:opacity-60"
           >
-            <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400 group-hover:bg-amber-500/30 transition-colors shrink-0">
+            <div className="p-2 rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-400 group-hover:bg-amber-500/30 transition-colors shrink-0">
               <FileText size={18} />
             </div>
             <div>
-              <div className="text-sm font-bold text-amber-300 group-hover:text-amber-200 transition-colors">Save as Draft</div>
-              <div className="text-[11px] text-amber-400/70">Finish details later</div>
+              <div className="text-sm font-bold text-amber-700 dark:text-amber-300 dark:group-hover:text-amber-200 transition-colors">Save as Draft</div>
+              <div className="text-[11px] text-amber-800 dark:text-amber-400">Finish details later</div>
             </div>
           </button>
 
@@ -239,11 +239,11 @@ export default function QuickAddItemModal({ isOpen, onClose, onAddTemporary, onA
             disabled={loading}
             className="flex-1 relative overflow-hidden group border border-indigo-400/40 hover:border-indigo-300 bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 p-3 rounded-xl text-left transition-all shadow-lg shadow-indigo-600/25 flex items-center gap-3 disabled:opacity-60"
           >
-            <div className="p-2 rounded-lg bg-white/20 text-white shadow-sm shrink-0">
+            <div className="p-2 rounded-lg bg-surface-ground dark:bg-white/20 text-token-text-primary shadow-sm shrink-0">
               <PackagePlus size={18} />
             </div>
             <div>
-              <div className="text-sm font-bold text-white">Save to Inventory</div>
+              <div className="text-sm font-bold text-slate-900 dark:text-white">Save to Inventory</div>
               <div className="text-[11px] text-indigo-100/80">Permanent product</div>
             </div>
           </button>

@@ -68,7 +68,7 @@ export function PrintLabel({ product: propProduct, settings, storeProfile }) {
             {product.sku}
           </div>
           <div className="text-[11px] font-bold">
-            Rs.{product.price}
+            LKR {product.price}
           </div>
         </div>
       </div>

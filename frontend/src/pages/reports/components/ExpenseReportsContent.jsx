@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { groupDays, monthOf, sumDays } from "../../../lib/profit";
 import {
   AlertTriangle,
   CalendarClock,
@@ -31,10 +32,10 @@ const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-
 const CALENDAR_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const CATEGORY_KEYS = ["Rent", "Salary", "Utilities", "Misc"];
 const CATEGORY_COLORS = {
-  Rent: "#38bdf8",
-  Salary: "#6366f1",
+  Rent: "var(--chart-1)",
+  Salary: "var(--chart-2)",
   Utilities: "#14b8a6",
-  Misc: "#f59e0b",
+  Misc: "var(--chart-4)",
 };
 const SUB_REPORT_TABS = [
   { key: "category", label: "By Category" },
@@ -170,14 +171,9 @@ function inferRecurring(row, category) {
   return category === "Rent" || category === "Salary" || category === "Utilities";
 }
 
-function isCompletedRepair(status) {
-  const value = String(status || "").toLowerCase();
-  return value === "completed" || value === "delivered";
-}
-
 function toneForApproval(status) {
-  if (status === "Approved") return "green";
-  if (status === "Auto") return "sky";
+  if (status === "Approved" || status === "Paid") return "green";
+  if (status === "Rejected") return "red";
   return "amber";
 }
 
@@ -189,7 +185,7 @@ function pct(part, total) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -201,7 +197,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -223,8 +219,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
 
 export default function ExpenseReportsContent({
   expenseRows,
-  salesRows,
-  repairRows,
+  profitDays,
   suppliersRows,
   dateFrom,
   dateTo,
@@ -288,11 +283,7 @@ export default function ExpenseReportsContent({
       const description = row.note || "No description";
       const referenceNo = row.reference_no || row.po_number || `PO-${row.id}`;
       const approvalStatus =
-        amount < Number(approvalThreshold || 0)
-          ? "Auto"
-          : approvedBy
-            ? "Approved"
-            : "Pending";
+        row.status === "Pending Approval" ? "Pending" : row.status || "Pending";
       return {
         ...row,
         amount,
@@ -313,7 +304,7 @@ export default function ExpenseReportsContent({
         monthLabel: createdDate ? MONTH_LABEL.format(createdDate) : "-",
       };
     });
-  }, [approvalThreshold, expenseRows, suppliersById]);
+  }, [expenseRows, suppliersById]);
 
   const filterOptions = useMemo(() => {
     const addedBySet = new Set();
@@ -355,7 +346,12 @@ export default function ExpenseReportsContent({
   }, [categoryFilter, addedByFilter, recurringFilter, query, dateFrom, dateTo]);
 
   const analytics = useMemo(() => {
-    const categoryTotals = filteredRows.reduce(
+    // Only approved and paid expenses count, as in every other report.
+    const countedRows = filteredRows.filter((row) => row.status === "Approved" || row.status === "Paid");
+    const pendingTotal = filteredRows
+      .filter((row) => row.status === "Pending Approval")
+      .reduce((total, row) => total + row.amount, 0);
+    const categoryTotals = countedRows.reduce(
       (acc, row) => {
         const bucket = CATEGORY_KEYS.includes(row.category) ? row.category : "Misc";
         acc[bucket] += Number(row.amount || 0);
@@ -370,13 +366,8 @@ export default function ExpenseReportsContent({
     "Rent");
     const largestCategoryValue = Number(categoryTotals[largestCategory] || 0);
 
-    const totalRevenue =
-      (salesRows || [])
-        .filter((sale) => !sale.is_voided && !sale.is_return)
-        .reduce((acc, sale) => acc + Number(sale.total || 0), 0) +
-      (repairRows || [])
-        .filter((repair) => isCompletedRepair(repair.status))
-        .reduce((acc, repair) => acc + Number(repair.invoice_amount ?? repair.estimated_cost ?? 0), 0);
+    const chosenDays = (profitDays || []).filter((day) => day.date >= (dateFrom || "") && day.date <= (dateTo || "9999"));
+    const totalRevenue = sumDays(chosenDays).income;
 
     const expenseVsRevenuePct = totalRevenue > 0 ? (totalExpenses / totalRevenue) * 100 : 0;
 
@@ -400,7 +391,7 @@ export default function ExpenseReportsContent({
       }),
     );
 
-    filteredRows.forEach((row) => {
+    countedRows.forEach((row) => {
       if (!monthMap[row.monthKey]) {
         const parsed = toDate(`${row.monthKey}-01T00:00:00`);
         monthMap[row.monthKey] = {
@@ -419,49 +410,21 @@ export default function ExpenseReportsContent({
       monthMap[row.monthKey][bucket] += Number(row.amount || 0);
     });
 
-    (salesRows || [])
-      .filter((sale) => !sale.is_voided && !sale.is_return && withinRange(sale.created_at, parseDateInput(dateFrom), parseDateInput(dateTo, true)))
-      .forEach((sale) => {
-        const key = toMonthKey(sale.created_at);
-        if (!monthMap[key]) {
-          const parsed = toDate(`${key}-01T00:00:00`);
-          monthMap[key] = {
-            monthKey: key,
-            month: parsed ? MONTH_LABEL.format(parsed) : key,
-            expenses: 0,
-            revenue: 0,
-            Rent: 0,
-            Salary: 0,
-            Utilities: 0,
-            Misc: 0,
-          };
-        }
-        monthMap[key].revenue += Number(sale.total || 0);
-      });
-
-    (repairRows || [])
-      .filter(
-        (repair) =>
-          isCompletedRepair(repair.status) &&
-          withinRange(repair.delivered_at || repair.created_at, parseDateInput(dateFrom), parseDateInput(dateTo, true)),
-      )
-      .forEach((repair) => {
-        const key = toMonthKey(repair.delivered_at || repair.created_at);
-        if (!monthMap[key]) {
-          const parsed = toDate(`${key}-01T00:00:00`);
-          monthMap[key] = {
-            monthKey: key,
-            month: parsed ? MONTH_LABEL.format(parsed) : key,
-            expenses: 0,
-            revenue: 0,
-            Rent: 0,
-            Salary: 0,
-            Utilities: 0,
-            Misc: 0,
-          };
-        }
-        monthMap[key].revenue += Number(repair.invoice_amount ?? repair.estimated_cost ?? 0);
-      });
+    Object.entries(groupDays(chosenDays, monthOf)).forEach(([key, totals]) => {
+      if (!monthMap[key]) {
+        monthMap[key] = {
+          monthKey: key,
+          month: MONTH_LABEL.format(toDate(`${key}-01T00:00:00`)),
+          expenses: 0,
+          revenue: 0,
+          Rent: 0,
+          Salary: 0,
+          Utilities: 0,
+          Misc: 0,
+        };
+      }
+      monthMap[key].revenue = totals.income;
+    });
 
     const monthlyRows = Object.values(monthMap).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
     const dailyMap = {};
@@ -469,7 +432,7 @@ export default function ExpenseReportsContent({
       const key = toDayKey(date);
       dailyMap[key] = { dayKey: key, day: DAY_LABEL.format(date), count: 0, total: 0 };
     });
-    filteredRows.forEach((row) => {
+    countedRows.forEach((row) => {
       if (!dailyMap[row.dayKey]) {
         dailyMap[row.dayKey] = { dayKey: row.dayKey, day: row.dayLabel, count: 0, total: 0 };
       }
@@ -479,7 +442,7 @@ export default function ExpenseReportsContent({
 
     const dailyRows = Object.values(dailyMap).sort((a, b) => a.dayKey.localeCompare(b.dayKey));
     const byCategoryRows = CATEGORY_KEYS.map((category) => {
-      const rows = filteredRows.filter((row) => (CATEGORY_KEYS.includes(row.category) ? row.category : "Misc") === category);
+      const rows = countedRows.filter((row) => (CATEGORY_KEYS.includes(row.category) ? row.category : "Misc") === category);
       const total = rows.reduce((acc, row) => acc + Number(row.amount || 0), 0);
       return {
         category,
@@ -607,6 +570,7 @@ export default function ExpenseReportsContent({
 
     return {
       totalExpenses,
+      pendingTotal,
       categoryTotals,
       largestCategory,
       largestCategoryValue,
@@ -632,8 +596,7 @@ export default function ExpenseReportsContent({
     dateTo,
     filteredRows,
     pettyCashLimit,
-    repairRows,
-    salesRows,
+    profitDays,
   ]);
 
   const sortedTableRows = useMemo(
@@ -703,7 +666,7 @@ export default function ExpenseReportsContent({
             <option value="one-time">One-Time Only</option>
           </Select>
 
-          <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-300">
+          <div className="inline-flex items-center gap-2 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
             <CalendarClock size={14} />
             {sortedTableRows.length.toLocaleString()} records
           </div>
@@ -711,7 +674,7 @@ export default function ExpenseReportsContent({
       </SectionCard>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-        <KpiCard title="Total Expenses (Period)" value={money(analytics.totalExpenses)} icon={<Wallet size={18} />} tone="amber" />
+        <KpiCard title="Total Expenses (Period)" value={money(analytics.totalExpenses)} hint={analytics.pendingTotal > 0 ? `${money(analytics.pendingTotal)} more waiting for approval` : "Approved and paid"} icon={<Wallet size={18} />} tone="amber" />
         <KpiCard title="Rent Total" value={money(analytics.categoryTotals.Rent)} icon={<ReceiptText size={18} />} tone="sky" />
         <KpiCard title="Salary Total" value={money(analytics.categoryTotals.Salary)} icon={<UserCheck size={18} />} tone="indigo" />
         <KpiCard title="Utilities Total" value={money(analytics.categoryTotals.Utilities)} icon={<HandCoins size={18} />} tone="green" />
@@ -758,11 +721,11 @@ export default function ExpenseReportsContent({
           <div className="space-y-1.5">
             {CATEGORY_KEYS.map((key) => (
               <div key={key} className="flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2 text-slate-300">
+                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[key] }} />
                   <span>{key}</span>
                 </div>
-                <span className="font-bold text-white">{money(analytics.categoryTotals[key])}</span>
+                <span className="font-bold text-slate-900 dark:text-white">{money(analytics.categoryTotals[key])}</span>
               </div>
             ))}
           </div>
@@ -782,7 +745,7 @@ export default function ExpenseReportsContent({
                   tickFormatter={(value) => `${Math.round(value / 1000)}k`}
                 />
                 <Tooltip formatter={(value) => money(value)} />
-                <Line type="monotone" dataKey="expenses" stroke="#f59e0b" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="expenses" stroke="var(--chart-4)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -827,8 +790,8 @@ export default function ExpenseReportsContent({
                   tickFormatter={(value) => `${Math.round(value / 1000)}k`}
                 />
                 <Tooltip formatter={(value) => money(value)} />
-                <Line type="monotone" dataKey="expenses" stroke="#f59e0b" strokeWidth={2.5} dot={false} />
-                <Line type="monotone" dataKey="revenue" stroke="#38bdf8" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="expenses" stroke="var(--chart-4)" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="revenue" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -866,7 +829,7 @@ export default function ExpenseReportsContent({
           emptyLabel="No expense records for this filter set."
         />
         <div className="mt-3 flex items-center justify-between">
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Showing {(sortedTableRows.length === 0 ? 0 : (page - 1) * pageSize + 1).toLocaleString()}-
             {Math.min(page * pageSize, sortedTableRows.length).toLocaleString()} of {sortedTableRows.length.toLocaleString()}
           </p>
@@ -983,16 +946,16 @@ export default function ExpenseReportsContent({
         <SectionCard className="xl:col-span-7" title="Expense Budget vs Actual">
           <div className="space-y-3">
             {analytics.budgetRows.map((row) => {
-              const tone = row.variance > 0 ? "text-rose-300" : "text-emerald-300";
+              const tone = row.variance > 0 ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300";
               return (
-                <div key={row.category} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div key={row.category} className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs uppercase tracking-wider text-slate-400">{row.category}</p>
+                      <p className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{row.category}</p>
                       <p className={`text-sm font-bold ${tone}`}>Variance {money(row.variance)}</p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-400">Budget</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Budget</span>
                       <input
                         type="number"
                         min="0"
@@ -1013,7 +976,7 @@ export default function ExpenseReportsContent({
                       style={{ width: `${Math.min(100, Math.max(0, row.usedPct))}%` }}
                     />
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Actual {money(row.actual)} / Budget {money(row.budget)} ({row.usedPct.toFixed(1)}%)
                   </p>
                 </div>
@@ -1024,7 +987,7 @@ export default function ExpenseReportsContent({
 
         <SectionCard className="xl:col-span-5" title="Expense Approval Workflow Tracker">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-xs text-slate-400">Large expense threshold</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Large expense threshold</p>
             <input
               type="number"
               min="0"
@@ -1083,7 +1046,7 @@ export default function ExpenseReportsContent({
 
         <SectionCard className="xl:col-span-4" title="Petty Cash Log">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-xs text-slate-400">Petty-cash limit</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Petty-cash limit</p>
             <input
               type="number"
               min="0"
@@ -1119,7 +1082,7 @@ export default function ExpenseReportsContent({
         />
       </SectionCard>
 
-      <div className="rounded-xl border border-dashed border-white/10 bg-black/10 p-3 text-xs text-slate-400">
+      <div className="rounded-xl border border-dashed border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/10 p-3 text-xs text-token-text-secondary dark:text-slate-400">
         <div className="flex items-start gap-2">
           <Repeat2 size={14} className="mt-0.5 text-slate-500" />
           <p>

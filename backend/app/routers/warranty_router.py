@@ -1544,15 +1544,19 @@ def delete_warranty_condition(
 
 @router.get("/reports", dependencies=[Depends(require_permission("warranty.export"))])
 def warranty_reports(
+    request: Request,
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
     refresh_warranty_statuses(db)
-    rows = _build_record_query(db, date_from=date_from, date_to=date_to).all()
+    rows = scope_query(
+        _build_record_query(db, date_from=date_from, date_to=date_to),
+        WarrantyRecord, request, branch_scoped=True,
+    ).all()
     claims = (
-        db.query(WarrantyClaim)
+        scope_query(db.query(WarrantyClaim), WarrantyClaim, request, branch_scoped=True)
         .options(joinedload(WarrantyClaim.warranty))
         .all()
     )

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { MessageSquare, Copy, Check, Send, Loader2, XCircle } from "lucide-react";
 import { Button } from "./UI";
 import { useFeedback } from "./FeedbackProvider";
@@ -12,6 +12,25 @@ export function ReceiptShareModal({ invoice, isOpen, onClose }) {
   const [sendResult, setSendResult]       = useState(null); // null | 'ok' | 'failed' | 'error'
   const [sendDetail, setSendDetail]       = useState("");
 
+  const [portalLink, setPortalLink] = useState(null);
+  const deliveryRequest = useRef(null);
+  const invoiceId = invoice?.id;
+  const invoiceReference = invoice?.invoice_number || invoice?.invoice_no;
+  useEffect(() => {
+    setPortalLink(null);
+    if (!isOpen || !(invoiceId || invoiceReference)) return;
+    const controller = new AbortController();
+    const url = invoiceId
+      ? `/invoices/${encodeURIComponent(invoiceId)}`
+      : `/invoices/number/${encodeURIComponent(invoiceReference)}`;
+    api.get(url, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setPortalLink(data?.customer_portal_url || null);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isOpen, invoiceId, invoiceReference]);
+
   if (!isOpen || !invoice) return null;
 
   const invoiceNo   = invoice.invoice_number || invoice.invoice_no || `INV-${invoice.id || '0001'}`;
@@ -19,29 +38,12 @@ export function ReceiptShareModal({ invoice, isOpen, onClose }) {
   const totalAmt    = Number(invoice.total_amount || invoice.grand_total || invoice.total || 0);
   const subtotalAmt = Number(invoice.subtotal || totalAmt);
   const discountAmt = Number(invoice.discount_amount || invoice.discount || 0);
-  const paidAmt     = Number(invoice.amount_paid || totalAmt);
+  const paidAmt     = Number(invoice.amount_paid ?? totalAmt);
   const balAmt      = Number(invoice.balance_due || 0);
   const payMethod   = String(invoice.payment_method || "Cash");
   const dateStr     = new Date(invoice.created_at || Date.now()).toLocaleString();
 
-  const s = `${invoiceNo}istore_secure_salt_2026`;
-  let hashVal = 0;
-  for (let i = 0; i < s.length; i++) {
-    hashVal = (hashVal << 5) - hashVal + s.charCodeAt(i);
-    hashVal = (hashVal + 2**31) % 2**32 - 2**31;
-  }
-  const token = `sec_${Math.abs(hashVal).toString(16).padStart(8, '0')}`.slice(0, 12);
-
-  const firstItemObj = (invoice.items || invoice.lines || [])[0] || {};
-  const firstItemName = firstItemObj?.item_name || firstItemObj?.description || "Device / Retail Product";
-  const firstItemWarrantyDays = Number(firstItemObj?.warranty_days ?? firstItemObj?.warrantyDays ?? 0);
-  const firstItemWarrantyMonths = firstItemWarrantyDays > 0 ? Math.round(firstItemWarrantyDays / 30) : 0;
-
-  const portalBase = "https://i-store-customer-portal-one.vercel.app";
-  const billUrl = `${portalBase}/invoice/${invoiceNo}?token=${token}&name=${encodeURIComponent(custName)}&total=${totalAmt.toFixed(2)}&subtotal=${subtotalAmt.toFixed(2)}&disc=${discountAmt.toFixed(2)}&phone=${encodeURIComponent(phoneNumber || '')}&method=${encodeURIComponent(payMethod)}&item=${encodeURIComponent(firstItemName)}&warranty=${firstItemWarrantyMonths}&warranty_days=${firstItemWarrantyDays}`;
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&data=${encodeURIComponent(billUrl)}&format=png&margin=12`;
-
-  const textMessage = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *I-Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invoiceNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing I-Store! Have a wonderful day!_`;
+  const textMessage = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *E Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invoiceNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*${portalLink ? `\n\n📄 *View Digital Bill:*\n${portalLink}` : ""}\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing E Store! Have a wonderful day!_`;
 
   // Normalize phone: 0771234567 → 94771234567
   const normalizePhone = (raw) => {
@@ -71,19 +73,21 @@ export function ReceiptShareModal({ invoice, isOpen, onClose }) {
     setSendDetail("");
 
     try {
-      // Route through Python backend — it holds the service secret and does ACK waiting.
-      // Never fall back to wa.me — that bypasses the internal delivery entirely.
-      const res  = await api.post("/api/whatsapp/send-direct", {
-        phone:   cleanPhone,
-        message: textMessage
+      const signature = JSON.stringify([invoiceId, cleanPhone]);
+      if (deliveryRequest.current?.signature !== signature) {
+        deliveryRequest.current = { signature, key: crypto.randomUUID() };
+      }
+      const res = await api.post(`/api/whatsapp/invoices/${encodeURIComponent(invoiceId)}/send`, {
+        phone: cleanPhone,
+        request_key: deliveryRequest.current.key,
       });
 
       if (res.data?.ok) {
         setSendResult("ok");
-        setSendDetail(`Receipt sent to ${cleanPhone}.`);
+        setSendDetail(`Receipt submitted for ${cleanPhone}.`);
         toast({
-          title: "WhatsApp Receipt Delivered",
-          description: `Official receipt for #${invoiceNo} (${currency} ${totalAmount}) dispatched to customer.`,
+          title: "WhatsApp Receipt Submitted",
+          description: `Official receipt for #${invoiceNo} (LKR ${totalAmt.toLocaleString()}) submitted for delivery.`,
           details: `Recipient: +${cleanPhone} • Message ID: ${res.data?.message_id || "sent"}`,
           tone: "success",
           iconType: "whatsapp",
@@ -92,7 +96,7 @@ export function ReceiptShareModal({ invoice, isOpen, onClose }) {
         setTimeout(onClose, 1800);
       } else {
         setSendResult("failed");
-        setSendDetail(res.data?.detail || res.data?.error || "Send failed.");
+        setSendDetail(res.data?.status === "QUEUED" ? "This request is pending. Check delivery history." : res.data?.detail || res.data?.error || "Send failed.");
       }
     } catch (err) {
       const detail = err.response?.data?.detail || err.message || "Unknown error";
@@ -119,7 +123,7 @@ export function ReceiptShareModal({ invoice, isOpen, onClose }) {
             <MessageSquare className="w-5 h-5" />
             Send Receipt via WhatsApp
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl font-bold">×</button>
+          <button onClick={onClose} className="text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl font-bold">×</button>
         </div>
 
         <div className="space-y-4">

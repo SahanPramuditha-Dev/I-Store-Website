@@ -1,6 +1,6 @@
-# Contributing to iStore ERP
+# Contributing to E Store ERP
 
-Thank you for your interest in contributing to **iStore ERP**! We welcome contributions to enhance features, fix bugs, improve performance, and expand documentation.
+Thank you for your interest in contributing to **E Store ERP**! We welcome contributions to enhance features, fix bugs, improve performance, and expand documentation.
 
 ---
 

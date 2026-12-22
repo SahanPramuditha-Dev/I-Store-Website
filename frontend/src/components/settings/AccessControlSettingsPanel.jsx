@@ -23,6 +23,7 @@ import api from "../../lib/api";
 import { Badge, Button, Input, KpiCard, SectionCard, Select, Table } from "../../components/UI";
 import AppModal from "../layout/AppModal";
 import { clone, deepMergeDefaults, formatDateTime, setPath } from "./utils";
+import { SettingsSaveBar } from "./SettingsSectionShell";
 
 const SUB_TABS = [
   { id: "staff_accounts", label: "Staff Accounts", icon: Users },
@@ -407,7 +408,8 @@ export default function AccessControlSettingsPanel({
   const resetPassword = async (employee) => {
     const ok = await confirm("Reset Password", `Reset password for ${employee.full_name}?`);
     if (!ok) return;
-    const tempPassword = `IST@${Math.random().toString(36).slice(-6)}A1`;
+    const passwordBytes = crypto.getRandomValues(new Uint8Array(12));
+    const tempPassword = `Es!7${Array.from(passwordBytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
     try {
       await api.post(`/auth/users/${employee.id}/reset-password`, { new_password: tempPassword });
       toast(`Temporary password set: ${tempPassword}`, "success");
@@ -510,11 +512,6 @@ export default function AccessControlSettingsPanel({
 
   const terminateSuspicious = async (sessionId) => forceLogoutSession(sessionId);
 
-  const saveAccessControl = async () => {
-    await onSaveSection();
-    if (onReload) await onReload();
-  };
-
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -525,7 +522,7 @@ export default function AccessControlSettingsPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/25 bg-sky-500/10 px-3 py-2.5">
         <div>
-          <p className="text-sm font-bold text-sky-100">Access Control handles staff accounts, sessions, and login rules.</p>
+          <p className="text-sm font-bold text-sky-700 dark:text-sky-100">Access Control handles staff accounts, sessions, and login rules.</p>
           <p className="mt-0.5 text-xs text-sky-100/75">Role matrices, permission overrides, and risky permission changes are managed in the dedicated Permission Management page.</p>
         </div>
         <Link to="/permissions" className="btn btn-secondary btn-sm">
@@ -542,7 +539,7 @@ export default function AccessControlSettingsPanel({
               type="button"
               onClick={() => setSubTab(tab.id)}
               className={`px-3 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider border transition flex items-center gap-2 ${
-                subTab === tab.id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-100" : "bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
+                subTab === tab.id ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-800 dark:text-indigo-100" : "bg-surface-ground dark:bg-white/5 border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-400 hover:text-token-text-primary hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
               <Icon size={13} />
@@ -571,10 +568,14 @@ export default function AccessControlSettingsPanel({
             }
           >
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3">
-              <label className="md:col-span-2 flex items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5">
-                <Search size={14} className="text-slate-400" />
+              <label className="md:col-span-2 flex items-center gap-2 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5">
+                <Search size={14} className="text-slate-500 dark:text-slate-400" />
                 <input
-                  className="w-full bg-transparent text-sm text-slate-100 outline-none placeholder:text-slate-500"
+                  className="w-full bg-transparent text-sm text-slate-700 dark:text-slate-100 outline-none placeholder:text-token-text-muted"
+                  type="search"
+                  name="staff-directory-search"
+                  autoComplete="off"
+                  aria-label="Search staff directory"
                   placeholder="Search by name or username"
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
@@ -595,7 +596,7 @@ export default function AccessControlSettingsPanel({
               </Select>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+            <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
               <Table className="text-xs">
                 <thead>
                   <tr>
@@ -624,12 +625,12 @@ export default function AccessControlSettingsPanel({
                       <tr key={row.id}>
                         <td>
                           <div className="flex items-center gap-2">
-                            <span className="h-7 w-7 rounded-full bg-indigo-500/30 border border-indigo-300/30 grid place-items-center text-[10px] font-black text-indigo-100">
+                            <span className="h-7 w-7 rounded-full bg-indigo-500/30 border border-indigo-300/30 grid place-items-center text-[10px] font-black text-indigo-800 dark:text-indigo-100">
                               {initials(row.full_name)}
                             </span>
                             <div className="min-w-0">
-                              <p className="font-semibold text-slate-100 truncate">{row.full_name}</p>
-                              {ownerProtected && <p className="text-[10px] text-amber-300">Protected account</p>}
+                              <p className="font-semibold text-slate-700 dark:text-slate-100 truncate">{row.full_name}</p>
+                              {ownerProtected && <p className="text-[10px] text-amber-700 dark:text-amber-300">Protected account</p>}
                             </div>
                           </div>
                         </td>
@@ -640,7 +641,7 @@ export default function AccessControlSettingsPanel({
                         <td>
                           <div className="inline-flex items-center gap-2">
                             <span className={`h-2 w-2 rounded-full ${isOnline ? "bg-emerald-400" : "bg-slate-500"}`} />
-                            <span className={isOnline ? "text-emerald-300" : "text-slate-400"}>{isOnline ? "Online" : "Offline"}</span>
+                            <span className={isOnline ? "text-emerald-700 dark:text-emerald-300" : "text-slate-500 dark:text-slate-400"}>{isOnline ? "Online" : "Offline"}</span>
                             {row.account_locked && <Badge tone="red">Locked</Badge>}
                           </div>
                         </td>
@@ -649,7 +650,7 @@ export default function AccessControlSettingsPanel({
                         <td>
                           <label className="inline-flex items-center gap-2">
                             <input type="checkbox" checked={!!row.is_active} disabled={ownerProtected} onChange={() => toggleAccount(row)} />
-                            <span className="text-slate-300">{row.is_active ? "Active" : "Inactive"}</span>
+                            <span className="text-slate-700 dark:text-slate-300">{row.is_active ? "Active" : "Inactive"}</span>
                           </label>
                         </td>
                         <td>
@@ -695,7 +696,7 @@ export default function AccessControlSettingsPanel({
       {subTab === "roles_permissions" && (
         <div className="space-y-4">
           {ownerRoleSelected && (
-            <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+            <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-100">
               Owner role is protected. All permissions are always granted and cannot be disabled.
             </div>
           )}
@@ -717,7 +718,7 @@ export default function AccessControlSettingsPanel({
                   type="button"
                   onClick={() => setSelectedRole(role)}
                   className={`px-3 py-1.5 rounded-full border text-xs font-bold ${
-                    selectedRole === role ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100" : "border-white/10 bg-white/5 text-slate-300"
+                    selectedRole === role ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-800 dark:text-indigo-100" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-token-text-secondary dark:text-slate-300"
                   }`}
                 >
                   {role}
@@ -744,7 +745,7 @@ export default function AccessControlSettingsPanel({
                     disabled={ownerRoleSelected}
                     onClick={() => updatePermission(idx, !enabled)}
                     className={`text-left rounded-xl border px-3 py-2.5 transition ${
-                      enabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300"
+                      enabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-100" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 text-token-text-secondary dark:text-slate-300"
                     } ${ownerRoleSelected ? "opacity-80 cursor-not-allowed" : "hover:border-indigo-400/40"}`}
                   >
                     <div className="flex items-center justify-between">
@@ -777,7 +778,7 @@ export default function AccessControlSettingsPanel({
               </div>
             }
           >
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+            <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
               <Table className="text-xs">
                 <thead>
                   <tr>
@@ -845,7 +846,7 @@ export default function AccessControlSettingsPanel({
           <SectionCard title="Security Rules" subtitle="Authentication, lockout, PIN, and password policy settings.">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Session timeout</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Session timeout</span>
                 <Input
                   type="number"
                   value={Number(data.session_security_rules.session_timeout_minutes || 0)}
@@ -853,7 +854,7 @@ export default function AccessControlSettingsPanel({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Max failed login attempts</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Max failed login attempts</span>
                 <Input
                   type="number"
                   value={Number(data.session_security_rules.max_failed_login_attempts || 0)}
@@ -861,7 +862,7 @@ export default function AccessControlSettingsPanel({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Account lockout duration (minutes)</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Account lockout duration (minutes)</span>
                 <Input
                   type="number"
                   value={Number(data.session_security_rules.account_lockout_duration_minutes || 0)}
@@ -869,7 +870,7 @@ export default function AccessControlSettingsPanel({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">After-hours login mode</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">After-hours login mode</span>
                 <Select
                   value={data.session_security_rules.after_hours_login_mode || "Alert only"}
                   onChange={(e) => updatePath("session_security_rules.after_hours_login_mode", e.target.value)}
@@ -879,16 +880,16 @@ export default function AccessControlSettingsPanel({
                   <option>Block</option>
                 </Select>
               </label>
-              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
-                <span className="font-semibold text-slate-200">Block concurrent logins</span>
+              <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">Block concurrent logins</span>
                 <input
                   type="checkbox"
                   checked={!data.session_security_rules.allow_concurrent_logins}
                   onChange={(e) => updatePath("session_security_rules.allow_concurrent_logins", !e.target.checked)}
                 />
               </label>
-              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
-                <span className="font-semibold text-slate-200">Enable POS PIN login</span>
+              <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">Enable POS PIN login</span>
                 <input
                   type="checkbox"
                   checked={!!data.session_security_rules.pos_pin_login_enabled}
@@ -896,15 +897,15 @@ export default function AccessControlSettingsPanel({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">PIN length</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">PIN length</span>
                 <Select value={Number(data.session_security_rules.pin_length || 4)} onChange={(e) => updatePath("session_security_rules.pin_length", Number(e.target.value || 4))}>
                   <option value={4}>4</option>
                   <option value={5}>5</option>
                   <option value={6}>6</option>
                 </Select>
               </label>
-              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
-                <span className="font-semibold text-slate-200">Require complex password</span>
+              <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">Require complex password</span>
                 <input
                   type="checkbox"
                   checked={!!data.session_security_rules.require_complex_password}
@@ -912,7 +913,7 @@ export default function AccessControlSettingsPanel({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Minimum password length</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Minimum password length</span>
                 <Input
                   type="number"
                   value={Number(data.session_security_rules.minimum_password_length || 0)}
@@ -920,7 +921,7 @@ export default function AccessControlSettingsPanel({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Force password reset interval (days)</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Force password reset interval (days)</span>
                 <Input
                   type="number"
                   value={Number(data.session_security_rules.require_password_change_days || 0)}
@@ -944,7 +945,7 @@ export default function AccessControlSettingsPanel({
               </Button>
             )}
           >
-            <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+            <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
               <Table className="text-xs">
                 <thead>
                   <tr>
@@ -991,36 +992,23 @@ export default function AccessControlSettingsPanel({
         </div>
       )}
 
-      <div className="sticky bottom-0 z-20">
-        <div className="rounded-2xl border border-slate-200 dark:border-indigo-400/30 bg-white dark:bg-slate-950/95 shadow-lg backdrop-blur p-3 flex items-center justify-between gap-3">
-          <div className="text-sm text-slate-700 dark:text-slate-300">Save staff accounts, session controls, and login/security policy changes.</div>
-          <Button onClick={saveAccessControl} disabled={saving}>
-            <Shield size={13} />
-            {saving ? "Saving..." : "Save Access Control"}
-          </Button>
-        </div>
-      </div>
+      <SettingsSaveBar onSave={onSaveSection} saving={saving} />
 
       <AppModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editor.mode === "create" ? "Create Staff Account" : "Edit Staff Account"}
-        panelClassName="max-w-4xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10"
-        headerActions={
-          <button className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white" onClick={() => setModalOpen(false)}>
-            Close
-          </button>
-        }
+        panelClassName="max-w-4xl bg-white dark: border border-slate-200 dark:border-white/10"
       >
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 p-5">
               <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Full Name</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Full Name</span>
                   <Input value={editor.values.full_name} onChange={(e) => setEditor((prev) => ({ ...prev, values: { ...prev.values, full_name: e.target.value } }))} />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Username</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Username</span>
                   <Input
                     value={editor.values.username}
                     disabled={editor.mode === "edit"}
@@ -1028,15 +1016,15 @@ export default function AccessControlSettingsPanel({
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Phone</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Phone</span>
                   <Input value={editor.values.phone_number} onChange={(e) => setEditor((prev) => ({ ...prev, values: { ...prev.values, phone_number: e.target.value } }))} />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Email</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Email</span>
                   <Input value={editor.values.email} onChange={(e) => setEditor((prev) => ({ ...prev, values: { ...prev.values, email: e.target.value } }))} />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Role</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Role</span>
                   <Select value={editor.values.role} onChange={(e) => setEditor((prev) => ({ ...prev, values: { ...prev.values, role: e.target.value } }))}>
                     {roleOptions.map((role) => (
                       <option key={role} value={role}>
@@ -1046,7 +1034,7 @@ export default function AccessControlSettingsPanel({
                   </Select>
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">PIN</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">PIN</span>
                   <div className="flex gap-2">
                     <Input
                       type={showPin ? "text" : "password"}
@@ -1059,12 +1047,13 @@ export default function AccessControlSettingsPanel({
                   </div>
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
                     {editor.mode === "create" ? "Password" : "New Password (optional)"}
                   </span>
                   <div className="flex gap-2">
                     <Input
                       type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
                       value={editor.values.password}
                       onChange={(e) => setEditor((prev) => ({ ...prev, values: { ...prev.values, password: e.target.value } }))}
                     />
@@ -1074,20 +1063,21 @@ export default function AccessControlSettingsPanel({
                   </div>
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Confirm Password</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Confirm Password</span>
                   <Input
                     type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
                     value={editor.values.confirm_password}
                     onChange={(e) => setEditor((prev) => ({ ...prev, values: { ...prev.values, confirm_password: e.target.value } }))}
                   />
                   {editor.values.password || editor.values.confirm_password ? (
-                    <span className={`text-[10px] ${editor.values.password === editor.values.confirm_password ? "text-emerald-300" : "text-rose-300"}`}>
+                    <span className={`text-[10px] ${editor.values.password === editor.values.confirm_password ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`}>
                       {editor.values.password === editor.values.confirm_password ? "Passwords match" : "Passwords do not match"}
                     </span>
                   ) : null}
                 </label>
                 <label className="md:col-span-2 flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Notes</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Notes</span>
                   <textarea
                     className="field min-h-[90px]"
                     value={editor.values.notes}
@@ -1100,17 +1090,17 @@ export default function AccessControlSettingsPanel({
                 <SectionCard title="Role Description">
                   <p className="text-xs text-slate-500 uppercase tracking-wider mb-2">Selected Role</p>
                   <Badge tone={normalizeRoleTone(editor.values.role)}>{editor.values.role || "-"}</Badge>
-                  <p className="text-sm text-slate-200 mt-3">{selectedRoleDescription}</p>
+                  <p className="text-sm text-slate-700 dark:text-slate-200 mt-3">{selectedRoleDescription}</p>
                 </SectionCard>
                 {String(editor.values.role || "").toLowerCase().includes("owner") && (
-                  <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+                  <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-100">
                     Owner accounts are protected and cannot be deleted or deactivated.
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-white/10 bg-white/[0.02] p-5">
+            <div className="flex justify-end gap-2 border-t border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02] p-5">
               <Button variant="secondary" onClick={() => setModalOpen(false)}>
                 Cancel
               </Button>
@@ -1122,12 +1112,7 @@ export default function AccessControlSettingsPanel({
         open={overrideModal.open}
         onClose={() => setOverrideModal({ open: false, user: null })}
         title={`Permission Overrides - ${overrideModal.user?.full_name || "-"}`}
-        panelClassName="max-w-4xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10"
-        headerActions={
-          <button className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white" onClick={() => setOverrideModal({ open: false, user: null })}>
-            Close
-          </button>
-        }
+        panelClassName="max-w-4xl bg-white dark: border border-slate-200 dark:border-white/10"
       >
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-2 p-5">
@@ -1154,7 +1139,7 @@ export default function AccessControlSettingsPanel({
               <Button size="sm" onClick={addOverride}>Save Override</Button>
             </div>
 
-            <div className="mx-5 mb-5 overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+            <div className="mx-5 mb-5 overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
               <Table className="text-xs">
                 <thead>
                   <tr>

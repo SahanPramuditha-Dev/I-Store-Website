@@ -1,18 +1,21 @@
+import hashlib
 import json
-from datetime import datetime
+import secrets
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require_permission
 from app.database import get_db
+from app.core.tenant_guard import scope_query
+from app.utils.time import business_zone, utcnow, format_iso_utc
 from app.models import (
     AppSetting,
     Customer,
     InventoryItem,
-    InventorySerial,
     InvoiceAuditEvent,
     InvoicePayment,
     RepairTicket,
@@ -23,6 +26,7 @@ from app.models import (
     WarrantyRecord,
 )
 from app.services.activity_service import log_activity
+from app.services.print_rendering_service import get_store_profile_print_data, render_invoice_html_from_store
 from app.services.approval_service import consume_approval_request
 from app.services.domain_audit_service import assert_accounting_period_open, record_domain_audit
 from app.services.settings_policy_service import (
@@ -41,8 +45,11 @@ def _tenant_query(query, model, user):
     return query.filter(model.organization_id == organization_id)
 
 
-def _invoice_or_404(db: Session, invoice_id: int, user) -> Sale:
-    row = _tenant_query(db.query(Sale), Sale, user).filter(Sale.id == int(invoice_id)).first()
+def _invoice_or_404(db: Session, invoice_id: int, user, request: Request = None) -> Sale:
+    query = _tenant_query(db.query(Sale), Sale, user)
+    if request is not None:
+        query = scope_query(query, Sale, request, branch_scoped=True)
+    row = query.filter(Sale.id == int(invoice_id), Sale.is_deleted.is_(False)).first()
     if not row:
         raise HTTPException(status_code=404, detail="Invoice not found")
     return row
@@ -120,10 +127,10 @@ def _invoice_detail(db: Session, sale: Sale) -> dict:
     line_payload = []
     for line in lines:
         item = item_map.get(int(line.item_id or 0))
-        qty = int(line.quantity or 0)
+        qty = _safe_float(line.quantity)
         unit = _safe_float(line.price)
         line_total = _safe_float(line.line_total)
-        if not line_total:
+        if line.line_total is None:
             line_total = round(qty * unit - _safe_float(line.discount_amount), 2)
         line_payload.append(
             {
@@ -138,13 +145,13 @@ def _invoice_detail(db: Session, sale: Sale) -> dict:
                 "barcode": item.barcode if item else None,
                 "quantity": qty,
                 "unit_price": unit,
+                "original_unit_price": round((line_total + _safe_float(line.discount_amount)) / qty, 2) if qty else unit,
                 "discount_amount": _safe_float(line.discount_amount),
                 "line_total": line_total,
                 "warranty_days": int(line.warranty_days or 0),
                 "warranty_rule_id": line.warranty_rule_id,
                 "warranty_record_id": line.warranty_record_id,
                 "serial_number": line.serial_number,
-                "imei2": (db.query(InventorySerial.imei2).filter(InventorySerial.serial_number == line.serial_number).scalar()) if line.serial_number else None,
             }
         )
 
@@ -199,6 +206,13 @@ def _invoice_detail(db: Session, sale: Sale) -> dict:
     from app.services.cloudflare_portal_sync import printable_portal_url
     return {
         "customer_portal_url": printable_portal_url(db, sale),
+        "public_link_expires_at": format_iso_utc(sale.public_link_expires_at),
+        "public_link_status": (
+            "revoked" if sale.public_link_expires_at and not sale.public_link_hash
+            else "expired" if sale.public_link_expires_at and sale.public_link_expires_at <= utcnow()
+            else "active" if sale.public_link_hash and sale.public_link_expires_at
+            else "unissued"
+        ),
         "id": sale.id,
         "invoice_number": _invoice_label(sale),
         "invoice_type": sale.invoice_type or ("repair_invoice" if sale.repair_ticket_id else "product_sale"),
@@ -222,6 +236,7 @@ def _invoice_detail(db: Session, sale: Sale) -> dict:
         "balance_due": _safe_float(sale.balance_due),
         "created_by": sale.created_by,
         "created_by_name": creator.full_name if creator else None,
+        "time_zone": str(business_zone(db, sale.organization_id)),
         "created_at": sale.created_at.isoformat() if sale.created_at else None,
         "finalized_at": sale.finalized_at.isoformat() if sale.finalized_at else None,
         "voided_at": sale.voided_at.isoformat() if sale.voided_at else None,
@@ -233,6 +248,25 @@ def _invoice_detail(db: Session, sale: Sale) -> dict:
         "audit_events": audit_payload,
     }
 
+
+
+def archive_issued_invoice(db: Session, sale: Sale) -> None:
+    if sale.issued_print_snapshot or sale.is_return or sale.invoice_status == "draft":
+        return
+    db.flush()
+    invoice = _invoice_detail(db, sale)
+    store = get_store_profile_print_data(db)
+    defaults = (store.get("invoice_receipt_design") or {}).get("default_templates_by_paper") or {}
+    sale.issued_print_snapshot = json.dumps({
+        paper: render_invoice_html_from_store(invoice, store, thermal=paper != "a4", template=defaults.get(paper))
+        for paper in ("a4", "thermal_80", "thermal_58")
+    }, ensure_ascii=False)
+
+
+def archived_invoice_html(sale: Sale, paper: str) -> str | None:
+    if not sale.issued_print_snapshot or sale.is_voided or sale.is_deleted:
+        return None
+    return json.loads(sale.issued_print_snapshot).get(paper)
 
 
 @router.get("/invoices", dependencies=[Depends(require_permission("pos.view"))])
@@ -298,9 +332,10 @@ def list_invoices(
 
 
 @router.get("/invoices/number/{invoice_number}", dependencies=[Depends(require_permission("pos.view"))])
-def get_invoice_by_number(invoice_number: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_invoice_by_number(invoice_number: str, request: Request, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     token = str(invoice_number or "").strip()
-    query = _tenant_query(db.query(Sale), Sale, current_user)
+    query = scope_query(_tenant_query(db.query(Sale), Sale, current_user), Sale, request, branch_scoped=True)
+    query = query.filter(Sale.is_deleted.is_(False))
     row = query.filter(Sale.invoice_no == token).first()
     if not row:
         row = query.filter(Sale.invoice_no.ilike(token)).first()
@@ -310,8 +345,8 @@ def get_invoice_by_number(invoice_number: str, db: Session = Depends(get_db), cu
 
 
 @router.get("/invoices/{id}", dependencies=[Depends(require_permission("pos.view"))])
-def get_invoice(id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    row = _invoice_or_404(db, id, current_user)
+def get_invoice(id: int, request: Request, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    row = _invoice_or_404(db, id, current_user, request)
     return _invoice_detail(db, row)
 
 
@@ -408,13 +443,13 @@ def void_invoice(
 
 
 @router.post("/invoices/{id}/reprint", dependencies=[Depends(require_permission("pos.reprint"))])
-def reprint_invoice(id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    row = _invoice_or_404(db, id, current_user)
+def reprint_invoice(id: int, request: Request, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    row = _invoice_or_404(db, id, current_user, request)
     db.add(
         InvoiceAuditEvent(
             invoice_id=row.id,
             event_type="invoice_reprinted",
-            event_message=f"Invoice {_invoice_label(row)} reprinted",
+            event_message=f"Copy requested for invoice {_invoice_label(row)}",
             user_id=current_user.id if current_user else None,
         )
     )
@@ -424,7 +459,7 @@ def reprint_invoice(id: int, db: Session = Depends(get_db), current_user=Depends
         "Reprint",
         "Invoice",
         row.id,
-        f"Reprinted invoice {_invoice_label(row)}",
+        f"Requested a copy of invoice {_invoice_label(row)}",
     )
     db.commit()
     return {
@@ -441,10 +476,14 @@ def reprint_invoice(id: int, db: Session = Depends(get_db), current_user=Depends
 @router.get("/invoices/{id}/print/a4", dependencies=[Depends(require_permission(["pos.print", "pos.reprint"]))], response_class=HTMLResponse)
 def print_invoice_a4(
     id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    row = _invoice_or_404(db, id, current_user)
+    row = _invoice_or_404(db, id, current_user, request)
+    original = archived_invoice_html(row, "a4")
+    if original:
+        return HTMLResponse(original)
     invoice = _invoice_detail(db, row)
     store = get_store_profile_print_data(db)
     return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=False, preview=False))
@@ -453,13 +492,62 @@ def print_invoice_a4(
 @router.get("/invoices/{id}/print/thermal", dependencies=[Depends(require_permission(["pos.print", "pos.reprint"]))], response_class=HTMLResponse)
 def print_invoice_thermal(
     id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    row = _invoice_or_404(db, id, current_user)
+    row = _invoice_or_404(db, id, current_user, request)
+    original = archived_invoice_html(row, "thermal_80")
+    if original:
+        return HTMLResponse(original)
     invoice = _invoice_detail(db, row)
     store = get_store_profile_print_data(db)
     return HTMLResponse(render_invoice_html_from_store(invoice, store, thermal=True, preview=False))
+
+
+@router.post("/invoices/{id}/public-link", dependencies=[Depends(require_permission("pos.reprint"))])
+def issue_public_invoice_link(id: int, request: Request, db: Session = Depends(get_db)):
+    sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(
+        Sale.id == id, Sale.is_deleted.is_(False), Sale.is_voided.is_(False),
+    ).first()
+    if not sale:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not archived_invoice_html(sale, "a4"):
+        raise HTTPException(status_code=404, detail="This invoice was made before copies were kept, so it cannot have a link. Print it instead.")
+    token = secrets.token_urlsafe(32)
+    sale.public_link_hash = hashlib.sha256(token.encode()).hexdigest()
+    sale.public_link_expires_at = utcnow() + timedelta(days=7)
+    db.commit()
+    return {"path": f"/invoices/shared/{token}", "expires_at": format_iso_utc(sale.public_link_expires_at)}
+
+
+@router.delete("/invoices/{id}/public-link", dependencies=[Depends(require_permission("pos.reprint"))])
+def revoke_public_invoice_link(id: int, request: Request, db: Session = Depends(get_db)):
+    sale = scope_query(db.query(Sale), Sale, request, branch_scoped=True).filter(Sale.id == id).first()
+    if not sale:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    sale.public_link_hash = None
+    sale.public_link_expires_at = utcnow()
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/invoices/shared/{token}", response_class=HTMLResponse)
+def view_shared_invoice(token: str, db: Session = Depends(get_db)):
+    if len(token) != 43:
+        raise HTTPException(status_code=404, detail="Invoice link is invalid or expired")
+    sale = db.query(Sale).filter(
+        Sale.public_link_hash == hashlib.sha256(token.encode()).hexdigest(),
+        Sale.public_link_expires_at > utcnow(),
+    ).first()
+    html = archived_invoice_html(sale, "a4") if sale else None
+    if not html:
+        raise HTTPException(status_code=404, detail="Invoice link is invalid or expired")
+    return HTMLResponse(html, headers={
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+    })
 
 
 @router.get("/invoices/public/{invoice_no}")
@@ -471,15 +559,11 @@ def get_public_invoice(invoice_no: str, token: str = Query(""), db: Session = De
     if not hmac.compare_digest(token, expected_token):
         raise HTTPException(status_code=403, detail="Invalid security token")
 
-    sale = db.query(Sale).filter(Sale.invoice_no == clean_no, Sale.is_deleted == False).first()
-    if not sale and clean_no.startswith("INV-"):
-        try:
-            num = int(clean_no.replace("INV-", "").lstrip("0") or "0")
-            sale = db.query(Sale).filter(Sale.id == num, Sale.is_deleted == False).first()
-        except Exception:
-            pass
+    from app.services.customer_auth_service import find_legacy_invoice_for_link
+
+    sale = find_legacy_invoice_for_link(db, clean_no)
     if not sale:
-        raise HTTPException(status_code=404, detail="Invoice not found")
+        raise HTTPException(status_code=404, detail="Invoice link is invalid or expired")
 
     customer = db.query(Customer).filter(Customer.id == sale.customer_id).first() if sale.customer_id else None
     items = db.query(SaleItem).filter(SaleItem.sale_id == sale.id).all()
@@ -491,17 +575,17 @@ def get_public_invoice(invoice_no: str, token: str = Query(""), db: Session = De
         "customer_name": customer.name if customer else "Walk-in Customer",
         "customer_phone": customer.phone if customer else "",
         "customer_email": customer.email if customer else "",
-        "subtotal": float(sale.subtotal or sale.total_amount or 0),
+        "subtotal": float(sale.subtotal or sale.total or 0),
         "discount": float(sale.discount_amount or 0),
         "tax": float(sale.tax_amount or 0),
-        "total": float(sale.total_amount or 0),
+        "total": float(sale.total or 0),
         "payment_method": str(sale.payment_method or "Cash").capitalize(),
         "status": "Paid" if (sale.paid or (sale.balance_due or 0) <= 0) else "Pending",
         "invoice_items": [
             {
-                "item_name": item.item_name or "Product",
+                "item_name": item.description or "Product",
                 "quantity": item.quantity or 1,
-                "unit_price": float(item.unit_price or 0),
+                "unit_price": float(item.price or 0),
                 "warranty_months": round((item.warranty_days or 0) / 30) if hasattr(item, "warranty_days") else 0,
                 "imei_or_serial": getattr(item, "serial_number", None),
             }

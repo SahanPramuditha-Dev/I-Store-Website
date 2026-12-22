@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import api from "../../lib/api";
 import { useFetch } from "../../hooks/useFetch";
 import { AppCard, StickyTable } from "../../components/MuiPrimitives";
-import { Select, ProductSelect } from "../../components/UI";
+import { Select, ProductSelect, KpiCard } from "../../components/UI";
 import { Smartphone } from "lucide-react";
 
 export default function InventoryStockTakeSessionDetail() {
@@ -85,13 +85,13 @@ export default function InventoryStockTakeSessionDetail() {
     <div className="space-y-3">
       <AppCard title="Stock Take Session Detail">
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={() => navigate("/inventory/stock-take")} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200">
+          <button onClick={() => navigate("/inventory/stock-take")} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-3 py-2 text-xs font-bold text-token-text-secondary dark:text-slate-200">
             Back
           </button>
-          <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-300">
-            Session: <span className="font-bold text-white">{session?.name || `#${sessionId}`}</span> ({session?.status || "..."})
+          <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2 text-xs text-token-text-secondary dark:text-slate-300">
+            Session: <span className="font-bold text-token-text-primary">{session?.name || `#${sessionId}`}</span> ({session?.status || "..."})
           </div>
-          <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-400">
+          <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2 text-xs text-token-text-secondary dark:text-slate-400">
             Created: {session?.created_at ? new Date(session.created_at).toLocaleString() : "-"}
           </div>
           <button
@@ -105,26 +105,26 @@ export default function InventoryStockTakeSessionDetail() {
       </AppCard>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <AppCard title="Counted Lines"><p className="text-2xl font-black text-slate-100">{Number(summary.line_count || 0)}</p></AppCard>
-        <AppCard title="Increase Units"><p className="text-2xl font-black text-emerald-300">{Number(summary.variance_increase_units || 0)}</p></AppCard>
-        <AppCard title="Decrease Units"><p className="text-2xl font-black text-rose-300">{Number(summary.variance_decrease_units || 0)}</p></AppCard>
-        <AppCard title="Net Variance"><p className="text-2xl font-black text-indigo-300">{Number(summary.net_variance_units || 0)}</p></AppCard>
+        <KpiCard title="Counted Lines" tone="brand" value={Number(summary.line_count || 0)} />
+        <KpiCard title="Increase Units" tone="info" value={Number(summary.variance_increase_units || 0)} />
+        <KpiCard title="Decrease Units" tone="warning" value={Number(summary.variance_decrease_units || 0)} />
+        <KpiCard title="Net Variance" tone="neutral" value={Number(summary.net_variance_units || 0)} />
       </div>
 
       <AppCard title="Submit Line Count & IMEI Scanner">
         <div className="space-y-3">
           {/* Direct IMEI Audit Scanner Box */}
           <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-300 shrink-0"><Smartphone size={13} aria-hidden="true" /> Scan Physical IMEI Barcode:</span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 shrink-0"><Smartphone size={13} aria-hidden="true" /> Scan Physical IMEI Barcode:</span>
             <input
               value={scanImei}
               onChange={(e) => setScanImei(e.target.value)}
               onKeyDown={handleImeiScan}
               placeholder="Scan 15-digit IMEI & press Enter to auto-count..."
-              className="flex-1 rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-white font-mono"
+              className="flex-1 rounded-lg border border-token-border-interactive bg-surface-input px-3 py-1.5 text-xs text-token-text-primary font-mono"
               disabled={isClosed || scanning}
             />
-            {scanning && <span className="text-xs text-indigo-400 font-semibold animate-pulse">Reconciling...</span>}
+            {scanning && <span className="text-xs text-indigo-700 dark:text-indigo-400 font-semibold animate-pulse">Reconciling...</span>}
           </div>
 
           <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
@@ -140,14 +140,14 @@ export default function InventoryStockTakeSessionDetail() {
               min="0"
               value={line.physical_qty}
               onChange={(e) => setLine({ ...line, physical_qty: e.target.value })}
-              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100"
+              className="rounded-lg border border-token-border-interactive bg-surface-input px-3 py-2 text-sm text-token-text-primary"
               placeholder="Physical qty"
               disabled={isClosed}
             />
             <button onClick={submitLine} disabled={isClosed} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">
               Submit Count
             </button>
-            <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-400">
+            <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2 text-xs text-token-text-secondary dark:text-slate-400">
               One count per item per session is enforced.
             </div>
           </div>
@@ -155,22 +155,25 @@ export default function InventoryStockTakeSessionDetail() {
       </AppCard>
 
       <AppCard title="Session Lines">
-        {loading && <p className="mb-2 text-sm text-slate-400">Loading...</p>}
+        {!isClosed && <p className="mb-2 text-sm text-token-text-secondary">
+          {rows.filter((row) => Number(row.difference || 0) !== 0).length} counted lines differ from recorded stock.
+        </p>}
+        {loading && <p className="mb-2 text-sm text-token-text-secondary">Loading...</p>}
         <StickyTable
           maxHeight={540}
           rows={rows}
           columns={[
-            { key: "item_name", label: "Product", render: (r) => <span className="text-slate-200">{r.item_name}</span> },
+            { key: "item_name", label: "Product", render: (r) => <span className="text-token-text-primary">{r.item_name}</span> },
             { key: "sku", label: "SKU", render: (r) => <span className="text-slate-500">{r.sku || "-"}</span> },
-            { key: "system_qty", label: "System", align: "right", render: (r) => <span className="text-slate-300">{Number(r.system_qty || 0)}</span> },
-            { key: "physical_qty", label: "Physical", align: "right", render: (r) => <span className="text-slate-100">{Number(r.physical_qty || 0)}</span> },
+            { key: "system_qty", label: "System", align: "right", render: (r) => <span className="text-token-text-secondary">{Number(r.system_qty || 0)}</span> },
+            { key: "physical_qty", label: "Physical", align: "right", render: (r) => <span className="text-token-text-primary">{Number(r.physical_qty || 0)}</span> },
             {
               key: "difference",
               label: "Variance",
               align: "right",
               render: (r) => {
                 const diff = Number(r.difference || 0);
-                const tone = diff > 0 ? "text-emerald-300" : diff < 0 ? "text-rose-300" : "text-slate-400";
+                const tone = diff > 0 ? "text-emerald-700 dark:text-emerald-300" : diff < 0 ? "text-rose-700 dark:text-rose-300" : "text-token-text-secondary";
                 return <span className={tone}>{diff}</span>;
               },
             },

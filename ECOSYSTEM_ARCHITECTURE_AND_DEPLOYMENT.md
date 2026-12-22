@@ -1,14 +1,14 @@
-# E-Store / I-Store Ecosystem Architecture & Production Deployment Runbook
+# E Store Ecosystem Architecture & Production Deployment Runbook
 
 ## 1. System Overview & Platform Topology
 
-The E-Store / I-Store platform is an enterprise-grade, multi-tenant retail and repair ERP ecosystem structured into 3 distinct, decoupled repositories:
+The E Store platform is an enterprise-grade, multi-tenant retail and repair ERP ecosystem structured into 3 distinct, decoupled repositories:
 
 ```mermaid
 graph TD
-    CC[SaaS Control Center & Licensing Platform] -->|Ed25519 Signed Licenses & Capabilities| ERP[I-Store Hybrid ERP Server / POS Terminal]
+    CC[SaaS Control Center & Licensing Platform] -->|Ed25519 Signed Licenses & Capabilities| ERP[E Store Hybrid ERP Server / POS Terminal]
     ERP -->|Transactional Outbox Event Sync| SB[(Supabase Cloud Sync / Edge DB)]
-    SB -->|Live Warranty & Status Stream| Portal[I-Store Customer Portal Web App]
+    SB -->|Live Warranty & Status Stream| Portal[E Store Customer Portal Web App]
     Portal -->|Signed Inbound Webhooks & Claims| ERP
 ```
 

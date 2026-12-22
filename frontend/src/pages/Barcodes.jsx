@@ -13,7 +13,6 @@ import {
   FileJson,
   Filter,
   History,
-  LayoutGrid,
   Package,
   Pause,
   Play,
@@ -25,35 +24,24 @@ import {
   ScanLine,
   Search,
   Settings2,
-  ShieldCheck,
   Tags,
   Trash2,
   Truck,
   Upload,
-  Wand2,
   Wrench,
   XCircle,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 
+import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
 import { printHtmlDocument } from "../lib/printBridge";
 import { useFeedback } from "../components/FeedbackProvider";
 import { Badge, Button, KpiCard, PageHeader, SectionCard, Select, Table } from "../components/UI";
 import { downloadCsv, formatLabel, openPrintView } from "../lib/tableUtils";
 
-const TABS = [
-  { key: "dashboard", label: "Overview", group: "Overview", icon: LayoutGrid },
-  { key: "products", label: "Products", group: "Print", icon: Package },
-  { key: "repairs", label: "Repair Jobs", group: "Print", icon: Wrench },
-  { key: "spares", label: "Spare Parts", group: "Print", icon: Truck },
-  { key: "assets", label: "Assets", group: "Print", icon: ShieldCheck },
-  { key: "designer", label: "Label Designer", group: "Manage", icon: Wand2 },
-  { key: "queue", label: "Print Queue", group: "Manage", icon: ClipboardList },
-  { key: "history", label: "History", group: "Manage", icon: History },
-  { key: "scanner", label: "Scanner", group: "Tools", icon: ScanLine },
-];
+const TABS = ["dashboard", "products", "repairs", "spares", "assets", "designer", "queue", "history", "scanner"];
 
 const LABEL_TYPE_BY_TAB = {
   products: "Product",
@@ -179,7 +167,7 @@ function buildPreviewData(tabKey, row, meta) {
   const prefs = meta?.preferences || {};
   const base = {
     shop_name: prefs.shop_name || "I Point",
-    shop_phone: prefs.shop_phone || "+94 77 123 4567",
+    shop_phone: prefs.shop_phone || "",
     date_printed: new Date().toLocaleDateString(),
     status: row?.status || row?.stock_status || "Active",
   };
@@ -419,10 +407,10 @@ function LabelPreview({
 function TabButton({ active, label, icon: Icon, onClick }) {
   return (
     <button
-      className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-black uppercase tracking-wider transition ${
+      className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
         active
-          ? "bg-sky-500/20 border-sky-400/45 text-sky-100"
-          : "bg-white/5 border-white/10 text-slate-400 hover:bg-white/10 hover:text-white"
+          ? "bg-sky-500/20 border-sky-400/45 text-sky-800 dark:text-sky-100"
+          : "bg-surface-ground dark:bg-white/5 border-token-border-subtle dark:border-white/10 text-token-text-secondary dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-token-text-primary"
       }`}
       onClick={onClick}
     >
@@ -537,7 +525,7 @@ export default function Barcodes() {
   const { toast, confirm } = useFeedback();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [activeTab, setActiveTab] = useState(() => localStorage.getItem("barcodes_active_tab") || "dashboard");
+  const [activeTab, setActiveTab] = usePageTab(TABS);
   const [labelsApiAvailable, setLabelsApiAvailable] = useState(true);
 
   const [meta, setMeta] = useState(null);
@@ -611,7 +599,6 @@ export default function Barcodes() {
     }
     return map;
   }, [templates]);
-  const barcodeTabGroups = useMemo(() => [...new Set(TABS.map((tab) => tab.group))], []);
   const queuedJobs = useMemo(() => queueRows.filter((row) => ["Waiting", "Printing", "Paused"].includes(row.status)).length, [queueRows]);
   const activeSelection = useMemo(() => {
     const selections = {
@@ -622,10 +609,6 @@ export default function Barcodes() {
     };
     return selections[activeTab] || [];
   }, [activeTab, selectedAssets, selectedProducts, selectedRepairs, selectedSpares]);
-
-  useEffect(() => {
-    localStorage.setItem("barcodes_active_tab", activeTab);
-  }, [activeTab]);
 
   const selectedTemplate = useMemo(() => {
     const scope = activeTab === "designer" ? designerDraft?.label_scope : LABEL_TYPE_BY_TAB[previewTabSource.tab || activeTab];
@@ -1499,14 +1482,14 @@ export default function Barcodes() {
   };
 
   if (loading && !meta) {
-    return <div className="h-full min-h-0 grid place-items-center text-slate-400">Loading labels module...</div>;
+    return <div className="h-full min-h-0 grid place-items-center text-slate-500 dark:text-slate-400">Loading labels module...</div>;
   }
 
   if (!labelsApiAvailable) {
     return (
       <div className="h-full min-h-0 p-4">
         <SectionCard title="Labels Module Unavailable">
-          <div className="space-y-2 text-sm text-slate-300">
+          <div className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
             <p>The current backend process does not expose `/labels/*` routes (HTTP 404).</p>
             <p>Restart backend with the latest code and refresh this page.</p>
             <p className="text-xs text-slate-500">Expected endpoints include `/labels/meta`, `/labels/dashboard`, `/labels/templates`, `/labels/queue`, and `/labels/history`.</p>
@@ -1522,7 +1505,7 @@ export default function Barcodes() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 pb-3">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <PageHeader
         eyebrow="Print & Label Automation"
         title="Labels & Barcodes"
@@ -1544,23 +1527,6 @@ export default function Barcodes() {
           </>
         }
       />
-
-      <div className="space-y-2" aria-label="Label module navigation">
-        {barcodeTabGroups.map((group) => (
-          <div key={group} className="flex flex-wrap items-center gap-2">
-            <span className="w-14 text-[10px] font-black uppercase tracking-widest text-slate-500">{group}</span>
-            {TABS.filter((tab) => tab.group === group).map((tab) => (
-              <TabButton
-                key={tab.key}
-                active={activeTab === tab.key}
-                label={tab.label}
-                icon={tab.icon}
-                onClick={() => setActiveTab(tab.key)}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Print operations status">
         <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-white/10 dark:bg-slate-900/50">
@@ -1591,8 +1557,8 @@ export default function Barcodes() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 min-h-0 flex-1">
-        <div className="xl:col-span-8 min-h-0 overflow-auto custom-scrollbar pr-1 space-y-3">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="xl:col-span-8 space-y-3">
           {activeTab === "dashboard" && (
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
@@ -1607,25 +1573,25 @@ export default function Barcodes() {
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                 <SectionCard title="Quick Actions">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button className="rounded-xl border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10" onClick={() => setActiveTab("products")}>
-                      <p className="text-xs font-black uppercase tracking-widest text-sky-300">Print Product Label</p>
-                      <p className="text-sm text-slate-300 mt-1">Single or batch mode with stock-aware quantities.</p>
+                    <button className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3 text-left hover:bg-slate-200 dark:hover:bg-white/10" onClick={() => setActiveTab("products")}>
+                      <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">Print Product Label</p>
+                      <p className="text-sm text-slate-700 dark:text-slate-300 mt-1">Single or batch mode with stock-aware quantities.</p>
                     </button>
-                    <button className="rounded-xl border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10" onClick={() => setActiveTab("repairs")}>
-                      <p className="text-xs font-black uppercase tracking-widest text-indigo-300">Print Repair Labels</p>
-                      <p className="text-sm text-slate-300 mt-1">Job stickers and bag labels for current repair flow.</p>
+                    <button className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3 text-left hover:bg-slate-200 dark:hover:bg-white/10" onClick={() => setActiveTab("repairs")}>
+                      <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Print Repair Labels</p>
+                      <p className="text-sm text-slate-700 dark:text-slate-300 mt-1">Job stickers and bag labels for current repair flow.</p>
                     </button>
-                    <button className="rounded-xl border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10" onClick={() => setActiveTab("queue")}>
-                      <p className="text-xs font-black uppercase tracking-widest text-emerald-300">Batch Queue</p>
-                      <p className="text-sm text-slate-300 mt-1">Queue low stock and new-arrival labels safely.</p>
+                    <button className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3 text-left hover:bg-slate-200 dark:hover:bg-white/10" onClick={() => setActiveTab("queue")}>
+                      <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Batch Queue</p>
+                      <p className="text-sm text-slate-700 dark:text-slate-300 mt-1">Queue low stock and new-arrival labels safely.</p>
                     </button>
-                    <button className="rounded-xl border border-white/10 bg-white/5 p-3 text-left hover:bg-white/10" onClick={() => setActiveTab("scanner")}>
-                      <p className="text-xs font-black uppercase tracking-widest text-amber-300">Scan Barcode</p>
-                      <p className="text-sm text-slate-300 mt-1">Instant lookup and one-click label reprint workflow.</p>
+                    <button className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-3 text-left hover:bg-slate-200 dark:hover:bg-white/10" onClick={() => setActiveTab("scanner")}>
+                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-400">Scan Barcode</p>
+                      <p className="text-sm text-slate-700 dark:text-slate-300 mt-1">Instant lookup and one-click label reprint workflow.</p>
                     </button>
                   </div>
-                  <div className="mt-3 rounded-xl border border-white/10 bg-black/25 p-3 text-xs text-slate-300">
-                    <p className="font-bold text-slate-100">Quick Batch Suggestions</p>
+                  <div className="mt-3 rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25 p-3 text-xs text-token-text-secondary dark:text-slate-300">
+                    <p className="font-semibold text-slate-900 dark:text-white">Quick Batch Suggestions</p>
                     <p className="mt-1">Low stock items: <span className="font-bold">{dashboard?.quick_batches?.low_stock_items || 0}</span></p>
                     <p>New arrivals today: <span className="font-bold">{dashboard?.quick_batches?.new_arrivals_today || 0}</span></p>
                     <p>All unlabelled products: <span className="font-bold">{dashboard?.quick_batches?.all_unlabelled_products || 0}</span></p>
@@ -1635,7 +1601,7 @@ export default function Barcodes() {
                 <SectionCard title="Alerts">
                   <div className="space-y-2">
                     {(dashboard?.alerts || []).length === 0 && (
-                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-100">
                         No label alerts at the moment.
                       </div>
                     )}
@@ -1644,8 +1610,8 @@ export default function Barcodes() {
                         key={`alert-${index}`}
                         className={`rounded-lg border px-3 py-2 text-sm ${
                           row.severity === "warning"
-                            ? "border-amber-400/40 bg-amber-500/15 text-amber-100"
-                            : "border-sky-400/40 bg-sky-500/10 text-sky-100"
+                            ? "border-amber-400/40 bg-amber-500/15 text-amber-800 dark:text-amber-100"
+                            : "border-sky-400/40 bg-sky-500/10 text-sky-800 dark:text-sky-100"
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -1659,7 +1625,7 @@ export default function Barcodes() {
               </div>
 
               <SectionCard title="Recent Print Jobs">
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -1729,7 +1695,7 @@ export default function Barcodes() {
                   </Select>
                 </div>
                 <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                     <input type="checkbox" checked={productFilters.unlabelled_only} onChange={(e) => setProductFilters((p) => ({ ...p, unlabelled_only: e.target.checked }))} />
                     Unlabelled only
                   </label>
@@ -1742,7 +1708,7 @@ export default function Barcodes() {
                   </Select>
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -1810,7 +1776,7 @@ export default function Barcodes() {
                   <option value="Completed">Completed</option>
                   <option value="Delivered">Delivered</option>
                 </Select>
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                   <input type="checkbox" checked={repairFilters.unlabelled_only} onChange={(e) => setRepairFilters((p) => ({ ...p, unlabelled_only: e.target.checked }))} />
                   Unlabelled only
                 </label>
@@ -1821,7 +1787,7 @@ export default function Barcodes() {
                 <Button size="sm" variant="ghost" onClick={() => applySelectAll(repairs, selectedRepairs, setSelectedRepairs)}>Select All Filtered</Button>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+              <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                 <Table>
                   <thead>
                     <tr>
@@ -1879,7 +1845,7 @@ export default function Barcodes() {
                 </Select>
               </div>
               <div className="mb-3 flex gap-2 items-center">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                   <input type="checkbox" checked={spareFilters.unlabelled_only} onChange={(e) => setSpareFilters((p) => ({ ...p, unlabelled_only: e.target.checked }))} />
                   Unlabelled only
                 </label>
@@ -1888,7 +1854,7 @@ export default function Barcodes() {
                 <Button size="sm" variant="ghost" onClick={() => applySelectAll(spares, selectedSpares, setSelectedSpares)}>Select All Filtered</Button>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+              <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                 <Table>
                   <thead>
                     <tr>
@@ -1948,7 +1914,7 @@ export default function Barcodes() {
                     Select All Filtered
                   </Button>
                 </div>
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -2007,7 +1973,7 @@ export default function Barcodes() {
             <>
               <SectionCard title="Template Designer" subtitle="Drag elements directly on the canvas and bind dynamic fields for live barcode labels">
                 {!designerDraft && (
-                  <div className="text-sm text-slate-400">Select a template to begin designing.</div>
+                  <div className="text-sm text-slate-500 dark:text-slate-400">Select a template to begin designing.</div>
                 )}
                 {designerDraft && (
                   <div className="space-y-3">
@@ -2018,7 +1984,7 @@ export default function Barcodes() {
                       </Select>
                       <input className="field !py-2 !px-3 !text-xs" type="number" min={10} value={designerDraft.width_mm || 50} onChange={(e) => setDesignerDraft((d) => ({ ...d, width_mm: Number(e.target.value || 50) }))} placeholder="Width (mm)" />
                       <input className="field !py-2 !px-3 !text-xs" type="number" min={10} value={designerDraft.height_mm || 30} onChange={(e) => setDesignerDraft((d) => ({ ...d, height_mm: Number(e.target.value || 30) }))} placeholder="Height (mm)" />
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                         <input type="checkbox" checked={Boolean(designerDraft.is_default)} onChange={(e) => setDesignerDraft((d) => ({ ...d, is_default: e.target.checked }))} />
                         Default template
                       </label>
@@ -2035,7 +2001,7 @@ export default function Barcodes() {
                       <Button size="sm" variant="danger" onClick={deleteTemplate} disabled={!designerDraft.id || busy}><Trash2 size={13} /> Delete</Button>
                       <div className="ml-auto flex items-center gap-2">
                         <Button size="sm" variant="ghost" onClick={() => setDesignerZoom((v) => Math.max(60, v - 10))}><ZoomOut size={13} /></Button>
-                        <span className="text-xs text-slate-300 min-w-[60px] text-center">{designerZoom}%</span>
+                        <span className="text-xs text-slate-700 dark:text-slate-300 min-w-[60px] text-center">{designerZoom}%</span>
                         <Button size="sm" variant="ghost" onClick={() => setDesignerZoom((v) => Math.min(260, v + 10))}><ZoomIn size={13} /></Button>
                       </div>
                     </div>
@@ -2049,7 +2015,7 @@ export default function Barcodes() {
                     </div>
 
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                      <div className="rounded-xl border border-white/10 bg-black/30 p-3 overflow-auto">
+                      <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/30 p-3 overflow-auto">
                         <div ref={designerPreviewRef} className="inline-block">
                           <LabelPreview
                             template={designerDraft}
@@ -2066,11 +2032,11 @@ export default function Barcodes() {
                         <SectionCard title="Elements">
                           <div className="space-y-2 max-h-[360px] overflow-auto custom-scrollbar pr-1">
                             {(designerDraft.canvas?.elements || []).map((el) => (
-                              <div key={el.id} className={`rounded-xl border p-2 ${designerSelectedElementId === el.id ? "border-sky-400/50 bg-sky-500/10" : "border-white/10 bg-black/25"}`}>
+                              <div key={el.id} className={`rounded-xl border p-2 ${designerSelectedElementId === el.id ? "border-sky-400/50 bg-sky-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25"}`}>
                                 <div className="flex items-center justify-between gap-2">
                                   <button className="text-left flex-1" onClick={() => setDesignerSelectedElementId(el.id)}>
-                                    <p className="text-xs font-bold text-white">{el.type}</p>
-                                    <p className="text-[11px] text-slate-400 font-mono">{el.id}</p>
+                                    <p className="text-xs font-bold text-slate-900 dark:text-white">{el.type}</p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">{el.id}</p>
                                   </button>
                                   <Button size="sm" variant="ghost" onClick={() => removeDesignerElement(el.id)}><Trash2 size={12} /></Button>
                                 </div>
@@ -2082,7 +2048,7 @@ export default function Barcodes() {
                                     <input className="field !py-1 !px-2 !text-xs" type="number" step="0.1" value={el.w ?? 10} onChange={(e) => updateDesignerElement(el.id, "w", Number(e.target.value || 10))} placeholder="W" />
                                     <input className="field !py-1 !px-2 !text-xs" type="number" step="0.1" value={el.h ?? 5} onChange={(e) => updateDesignerElement(el.id, "h", Number(e.target.value || 5))} placeholder="H" />
                                     <input className="field !py-1 !px-2 !text-xs" type="number" value={el.fontSize ?? 9} onChange={(e) => updateDesignerElement(el.id, "fontSize", Number(e.target.value || 9))} placeholder="Font" />
-                                    <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                                    <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                                       <input type="checkbox" checked={Boolean(el.bold)} onChange={(e) => updateDesignerElement(el.id, "bold", e.target.checked)} />
                                       Bold
                                     </label>
@@ -2094,7 +2060,7 @@ export default function Barcodes() {
                         </SectionCard>
 
                         <SectionCard title="Field Bindings">
-                          <div className="grid grid-cols-2 gap-1 text-xs text-slate-300 font-mono">
+                          <div className="grid grid-cols-2 gap-1 text-xs text-slate-700 dark:text-slate-300 font-mono">
                             {[
                               "{{product_name}}", "{{sku}}", "{{barcode}}", "{{price}}", "{{mrp}}", "{{discount}}",
                               "{{brand}}", "{{category}}", "{{warranty}}", "{{job_id}}", "{{customer_name}}",
@@ -2103,7 +2069,7 @@ export default function Barcodes() {
                             ].map((token) => (
                               <button
                                 key={token}
-                                className="rounded border border-white/10 bg-white/5 px-2 py-1 text-left hover:bg-white/10"
+                                className="rounded border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-2 py-1 text-left hover:bg-slate-200 dark:hover:bg-white/10"
                                 onClick={() => {
                                   if (!designerSelectedElementId) return;
                                   const current = (designerDraft.canvas?.elements || []).find((row) => row.id === designerSelectedElementId);
@@ -2144,7 +2110,7 @@ export default function Barcodes() {
                   <Button size="sm" variant="ghost" onClick={retryFailedQueue}><RefreshCw size={13} /> Retry Failed</Button>
                   <Button size="sm" variant="ghost" onClick={clearCompletedQueue}><Trash2 size={13} /> Clear Completed</Button>
                 </div>
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -2199,7 +2165,7 @@ export default function Barcodes() {
               </SectionCard>
 
               <SectionCard title="Printer Management">
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -2217,7 +2183,7 @@ export default function Barcodes() {
                           <td>{printer.model || "-"}</td>
                           <td><ToneBadge value={printer.status} /></td>
                           <td>{printer.paper_type || "-"}</td>
-                          <td>{printer.is_default ? <CheckCircle2 size={14} className="text-emerald-300" /> : "-"}</td>
+                          <td>{printer.is_default ? <CheckCircle2 size={14} className="text-emerald-700 dark:text-emerald-300" /> : "-"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -2249,7 +2215,7 @@ export default function Barcodes() {
                     <option value="manual">Manual Entry</option>
                     <option value="camera">Camera</option>
                   </Select>
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                     <input type="checkbox" checked={multiScanMode} onChange={(e) => setMultiScanMode(e.target.checked)} />
                     Multi-scan mode
                   </label>
@@ -2262,24 +2228,24 @@ export default function Barcodes() {
 
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                   <SectionCard title="Scan Result">
-                    {!scanResult?.data && <div className="text-sm text-slate-400">No scan result yet.</div>}
+                    {!scanResult?.data && <div className="text-sm text-slate-500 dark:text-slate-400">No scan result yet.</div>}
                     {!!scanResult?.data && (
-                      <div className="rounded-xl border border-white/10 bg-black/25 p-3 space-y-2">
+                      <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25 p-3 space-y-2">
                         <div className="flex items-center justify-between">
-                          <p className="text-sm font-bold text-white">{scanResult.data.item_type || "Unknown"}</p>
+                          <p className="text-sm font-bold text-slate-900 dark:text-white">{scanResult.data.item_type || "Unknown"}</p>
                           <ToneBadge value={scanResult.data.item_type || "Unknown"} />
                         </div>
                         {Object.entries(scanResult.data)
                           .filter(([key]) => key !== "quick_actions")
                           .map(([key, value]) => (
-                            <div key={key} className="flex items-center justify-between text-xs text-slate-300">
+                            <div key={key} className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300">
                               <span className="uppercase tracking-widest text-slate-500">{key.replace(/_/g, " ")}</span>
                               <span className="text-right max-w-[60%] truncate">{String(value ?? "-")}</span>
                             </div>
                           ))}
                         <div className="flex flex-wrap gap-2 pt-2">
                           {(scanResult.data.quick_actions || []).map((action) => (
-                            <span key={action} className="rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-1 text-[11px] text-sky-100">
+                            <span key={action} className="rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-1 text-[11px] text-sky-800 dark:text-sky-100">
                               {action}
                             </span>
                           ))}
@@ -2289,7 +2255,7 @@ export default function Barcodes() {
                   </SectionCard>
 
                   <SectionCard title="Multi-Scan List">
-                    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                       <Table>
                         <thead>
                           <tr>
@@ -2317,7 +2283,7 @@ export default function Barcodes() {
               </SectionCard>
 
               <SectionCard title="Scanner History (Last 50)">
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -2370,7 +2336,7 @@ export default function Barcodes() {
                     <option value="all">Status</option>
                     {(meta?.queue_statuses || []).map((row) => <option key={row} value={row}>{formatLabel(row)}</option>)}
                   </Select>
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                     <input type="checkbox" checked={historyFilters.reprint_only} onChange={(e) => setHistoryFilters((p) => ({ ...p, reprint_only: e.target.checked }))} />
                     Reprint only
                   </label>
@@ -2384,7 +2350,7 @@ export default function Barcodes() {
               </SectionCard>
 
               <SectionCard title="Full Print Log">
-                <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+                <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
                   <Table>
                     <thead>
                       <tr>
@@ -2431,13 +2397,13 @@ export default function Barcodes() {
                 <SectionCard title="Reprint Analysis">
                   <div className="space-y-2">
                     {(historyState?.reprint_analysis || []).slice(0, 12).map((row, idx) => (
-                      <div key={`ra-${idx}`} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-xs">
+                      <div key={`ra-${idx}`} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25 px-3 py-2 text-xs">
                         <span className="truncate max-w-[80%]">{row.item}</span>
                         <Badge tone={row.count > 5 ? "red" : row.count > 2 ? "amber" : "green"}>{row.count}</Badge>
                       </div>
                     ))}
                     {(historyState?.reprint_analysis || []).length === 0 && (
-                      <div className="text-sm text-slate-400">No reprint trends yet.</div>
+                      <div className="text-sm text-slate-500 dark:text-slate-400">No reprint trends yet.</div>
                     )}
                   </div>
                 </SectionCard>
@@ -2445,13 +2411,13 @@ export default function Barcodes() {
                 <SectionCard title="Staff Activity">
                   <div className="space-y-2">
                     {(historyState?.staff_reprint_count || []).slice(0, 12).map((row, idx) => (
-                      <div key={`sa-${idx}`} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-xs">
+                      <div key={`sa-${idx}`} className="flex items-center justify-between rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25 px-3 py-2 text-xs">
                         <span className="truncate">{row.staff}</span>
                         <Badge tone={row.count > 20 ? "amber" : "sky"}>{row.count}</Badge>
                       </div>
                     ))}
                     {(historyState?.staff_reprint_count || []).length === 0 && (
-                      <div className="text-sm text-slate-400">No staff activity rows yet.</div>
+                      <div className="text-sm text-slate-500 dark:text-slate-400">No staff activity rows yet.</div>
                     )}
                   </div>
                 </SectionCard>
@@ -2466,7 +2432,7 @@ export default function Barcodes() {
             subtitle="WYSIWYG preview updates instantly with your selected row and template"
             right={<Badge tone={previewTemplate ? "green" : "amber"}>{previewTemplate?.name || "No template"}</Badge>}
           >
-            {!previewTemplate && <div className="text-sm text-slate-400">No active template selected.</div>}
+            {!previewTemplate && <div className="text-sm text-slate-500 dark:text-slate-400">No active template selected.</div>}
             {!!previewTemplate && (
               <div className="space-y-3">
                 <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-slate-950 p-3 overflow-auto">
@@ -2536,8 +2502,8 @@ export default function Barcodes() {
           <SectionCard title="Template Picker">
             <div className="space-y-2">
               {LABEL_SCOPE_LOOP.map((scope) => (
-                <div key={scope} className="rounded-lg border border-white/10 bg-black/25 px-2 py-2">
-                  <p className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">{scope}</p>
+                <div key={scope} className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25 px-2 py-2">
+                  <p className="text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">{scope}</p>
                   <Select
                     className="field !py-1.5 !px-2 !text-xs"
                     value={selectedTemplateByScope[scope] || ""}
@@ -2557,21 +2523,21 @@ export default function Barcodes() {
           </SectionCard>
 
           <SectionCard title="Recent Export Helpers">
-            <div className="space-y-2 text-xs text-slate-300">
+            <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
               <button
-                className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left hover:bg-white/10"
+                className="w-full rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-3 py-2 text-left hover:bg-slate-200 dark:hover:bg-white/10"
                 onClick={() => setActiveTab("history")}
               >
                 Export filtered print logs as CSV
               </button>
               <button
-                className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left hover:bg-white/10"
+                className="w-full rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-3 py-2 text-left hover:bg-slate-200 dark:hover:bg-white/10"
                 onClick={() => setActiveTab("queue")}
               >
                 Monitor queue and retry failed print jobs
               </button>
               <button
-                className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left hover:bg-white/10"
+                className="w-full rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 px-3 py-2 text-left hover:bg-slate-200 dark:hover:bg-white/10"
                 onClick={() => setActiveTab("designer")}
               >
                 Build or edit template with drag-and-drop canvas

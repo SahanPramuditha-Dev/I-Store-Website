@@ -1,7 +1,7 @@
 """
 ai_session_resolver.py
 ======================
-I-Store ERP — WhatsApp Inactivity Auto-Resolution, Handover Expiry & CSAT Dispatcher.
+E Store ERP — WhatsApp Inactivity Auto-Resolution, Handover Expiry & CSAT Dispatcher.
 Monitors stagnant support conversations, auto-resolves tickets after 30-45 minutes of silence,
 resumes AI auto-replies, and dispatches CSAT rating prompts.
 """
@@ -30,7 +30,7 @@ async def process_inactivity_session_resolutions(db: Session) -> Dict[str, Any]:
     """
     cutoff = utcnow() - timedelta(minutes=INACTIVITY_THRESHOLD_MINUTES)
     store_info = resolve_store_variables(db)
-    store_name = store_info.get("store_name", "I-Store")
+    store_name = store_info.get("store_name", "E Store")
 
     stagnant_sessions = db.query(WhatsAppConversationSession).filter(
         WhatsAppConversationSession.state.in_(["HUMAN_REQUESTED", "HUMAN_ACTIVE"]),

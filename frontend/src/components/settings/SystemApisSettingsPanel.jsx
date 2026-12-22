@@ -1,3 +1,4 @@
+import { version as frontendVersion } from "../../../package.json";
 import { useEffect, useMemo, useState } from "react";
 import { Settings2, Server, Printer, ScanLine, MessageSquare, Mail, PlugZap, ShieldCheck, Bug, KeyRound, Send, Bot, Sparkles, Eye, EyeOff, CheckCircle2, AlertCircle, CreditCard, Cloud, Landmark, RefreshCw } from "lucide-react";
 import { Input, Select, SectionCard, Badge, Button, Table } from "../../components/UI";
@@ -9,7 +10,7 @@ import { printHtmlDocument } from "../../lib/printBridge";
 
 const DEFAULTS = {
   system_information: {
-    application_version: "v2.4.1",
+    application_version: `v${frontendVersion}`,
     last_updated: "",
     database_size: "",
     total_records: 0,
@@ -114,9 +115,9 @@ function validate(data) {
 
 function Toggle({ label, checked, onChange, hint }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 text-xs">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2.5 text-xs">
       <div>
-        <p className="font-semibold text-slate-200">{label}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
         {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
       </div>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
@@ -127,7 +128,7 @@ function Toggle({ label, checked, onChange, hint }) {
 function Field({ label, value, onChange, type = "text", hint, disabled = false }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">{label}</span>
       <Input type={type} value={value || ""} disabled={disabled} onChange={(e) => onChange?.(type === "number" ? Number(e.target.value || 0) : e.target.value)} />
       {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
     </label>
@@ -196,7 +197,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
     const hasAiKey = !!d?.ai_configuration?.gemini_api_key;
     return [
       { title: "Server", value: d?.system_information?.server_status || "Unknown", tone: d?.system_information?.server_status === "Online" ? "green" : "red", icon: <Server size={16} /> },
-      { title: "Version", value: d?.system_information?.application_version || "-", tone: "indigo", icon: <Settings2 size={16} /> },
+      { title: "Version", value: `v${frontendVersion}`, tone: "indigo", icon: <Settings2 size={16} /> },
       { title: "Gemini AI", value: hasAiKey ? (d?.ai_configuration?.enabled !== false ? "Active" : "Disabled") : "No Key", tone: hasAiKey ? "green" : "amber", icon: <Sparkles size={16} /> },
       { title: "SMS Provider", value: d?.sms_gateway?.provider || "Not set", tone: "amber", icon: <MessageSquare size={16} /> },
       { title: "License", value: d?.license_subscription?.status || "Unknown", tone: "violet", icon: <ShieldCheck size={16} /> },
@@ -211,13 +212,13 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
       icon: Server,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <Field label="Application version" value={systemHealth?.metrics?.app_version || data.system_information.application_version} disabled />
+          <Field label="Application version" value={`v${frontendVersion}`} disabled />
           <Field label="Last updated" value={data.system_information.last_updated} onChange={(v) => updatePath("system_information.last_updated", v)} />
           <Field label="Database size" value={systemHealth ? `${systemHealth.metrics?.database_size_mb || 0} MB` : data.system_information.database_size} disabled />
           <Field label="Total records" type="number" value={data.system_information.total_records} onChange={(v) => updatePath("system_information.total_records", v)} />
           <Field label="Uptime" value={systemHealth ? `${Math.floor(Number(systemHealth.metrics?.uptime_seconds || 0) / 3600)} hours` : data.system_information.uptime} disabled />
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Server status</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Server status</span>
             <Input value={systemHealth?.success ? "Online" : "Unavailable"} disabled />
           </label>
         </div>
@@ -248,7 +249,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Scanner input mode</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Scanner input mode</span>
             <Select value={data.barcode_scanner.scanner_input_mode || "USB HID (Keyboard)"} onChange={(e) => updatePath("barcode_scanner.scanner_input_mode", e.target.value)}>
               <option>USB HID (Keyboard)</option>
               <option>Bluetooth HID</option>
@@ -271,7 +272,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
         <div className="space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Provider</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Provider</span>
               <Select value={data.sms_gateway.provider || ""} onChange={(e) => updatePath("sms_gateway.provider", e.target.value)}>
                 <option value="">Select provider</option>
                 <option>Dialog</option>
@@ -348,20 +349,20 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
         return (
           <div className="space-y-6">
             {/* Gemini AI Card */}
-            <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-b from-indigo-950/20 to-slate-950/60 p-5 space-y-4 shadow-xl">
+            <div className="rounded-2xl border border-indigo-500/20 bg-surface-ground dark:bg-gradient-to-b dark:from-indigo-950/20 dark:to-slate-950/60 p-5 space-y-4 shadow-xl">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                  <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-800 dark:text-indigo-400">
                     <Sparkles size={20} />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2">
                       Google Gemini AI Integration
                       <Badge tone={aiConfig.gemini_api_key ? "green" : "amber"}>
                         {aiConfig.gemini_api_key ? "Key Configured" : "Key Missing"}
                       </Badge>
                     </h4>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Power the conversational assistant, repair auto-diagnosis, and inventory forecasting.
                     </p>
                   </div>
@@ -375,7 +376,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
                 <div className="flex flex-col gap-1.5 md:col-span-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Gemini API Key</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Gemini API Key</span>
                   <div className="relative flex items-center">
                     <Input
                       type={showKey ? "text" : "password"}
@@ -387,7 +388,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                     <button
                       type="button"
                       onClick={() => setShowKey(!showKey)}
-                      className="absolute right-3 text-slate-400 hover:text-slate-200 transition-colors"
+                      className="absolute right-3 text-slate-500 dark:text-slate-400 hover:text-slate-200 transition-colors"
                     >
                       {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
@@ -398,7 +399,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                 </div>
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Model Selection</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Model Selection</span>
                   <Select
                     value={aiConfig.model || "gemini-2.5-flash"}
                     onChange={(e) => updatePath("ai_configuration.model", e.target.value)}
@@ -434,8 +435,8 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                 <div
                   className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
                     testResult.ok
-                      ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
-                      : "bg-rose-950/30 border-rose-500/30 text-rose-300"
+                      ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                      : "bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300"
                   }`}
                 >
                   {testResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -498,14 +499,14 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
               };
 
               return (
-                <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-b from-emerald-950/20 to-slate-950/60 p-5 space-y-4 shadow-xl">
+                <div className="rounded-2xl border border-emerald-500/20 bg-surface-ground dark:bg-gradient-to-b dark:from-emerald-950/20 dark:to-slate-950/60 p-5 space-y-4 shadow-xl">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-400">
                         <CreditCard size={20} />
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2">
                           Online Payment Gateway
                           <Badge tone={payConfig.enabled ? "green" : "slate"}>
                             {payConfig.enabled ? `${payConfig.provider} Active` : "Disabled"}
@@ -514,7 +515,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                             <Badge tone="amber">Sandbox Mode</Badge>
                           )}
                         </h4>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Generate online checkout payment links for customer WhatsApp invoices and repair estimates.
                         </p>
                       </div>
@@ -530,7 +531,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                     <div className="space-y-3 pt-2">
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <label className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Provider</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Provider</span>
                           <Select
                             value={payConfig.provider || "PayHere"}
                             onChange={(e) => updatePath("external_integrations.payment_gateway.provider", e.target.value)}
@@ -547,7 +548,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                           onChange={(v) => updatePath("external_integrations.payment_gateway.merchant_id", v)}
                         />
                         <div className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Merchant Secret / Key</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Merchant Secret / Key</span>
                           <div className="relative flex items-center">
                             <Input
                               type={showSecret ? "text" : "password"}
@@ -559,7 +560,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                             <button
                               type="button"
                               onClick={() => setShowSecret(!showSecret)}
-                              className="absolute right-3 text-slate-400 hover:text-slate-200 transition-colors"
+                              className="absolute right-3 text-slate-500 dark:text-slate-400 hover:text-slate-200 transition-colors"
                             >
                               {showSecret ? <EyeOff size={16} /> : <Eye size={16} />}
                             </button>
@@ -598,8 +599,8 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                         <div
                           className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
                             paymentResult.ok
-                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
-                              : "bg-rose-950/30 border-rose-500/30 text-rose-300"
+                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                              : "bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300"
                           }`}
                         >
                           {paymentResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -642,20 +643,20 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
               };
 
               return (
-                <div className="rounded-2xl border border-sky-500/20 bg-gradient-to-b from-sky-950/20 to-slate-950/60 p-5 space-y-4 shadow-xl">
+                <div className="rounded-2xl border border-sky-500/20 bg-surface-ground dark:bg-gradient-to-b dark:from-sky-950/20 dark:to-slate-950/60 p-5 space-y-4 shadow-xl">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400">
+                      <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-800 dark:text-sky-400">
                         <Cloud size={20} />
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2">
                           Google Drive Cloud Backup
                           <Badge tone={driveConfig.enabled ? "green" : "slate"}>
                             {driveConfig.enabled ? "Cloud Sync Active" : "Disabled"}
                           </Badge>
                         </h4>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Automatically upload encrypted database snapshots and POS backups to Google Drive.
                         </p>
                       </div>
@@ -683,7 +684,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                           onChange={(v) => updatePath("external_integrations.google_drive.folder_id", v)}
                         />
                         <label className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Upload Schedule</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Upload Schedule</span>
                           <Select
                             value={driveConfig.backup_frequency || "Daily"}
                             onChange={(e) => updatePath("external_integrations.google_drive.backup_frequency", e.target.value)}
@@ -721,8 +722,8 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                         <div
                           className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
                             driveResult.ok
-                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
-                              : "bg-rose-950/30 border-rose-500/30 text-rose-300"
+                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                              : "bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300"
                           }`}
                         >
                           {driveResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -766,20 +767,20 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
               };
 
               return (
-                <div className="rounded-2xl border border-violet-500/20 bg-gradient-to-b from-violet-950/20 to-slate-950/60 p-5 space-y-4 shadow-xl">
+                <div className="rounded-2xl border border-violet-500/20 bg-surface-ground dark:bg-gradient-to-b dark:from-violet-950/20 dark:to-slate-950/60 p-5 space-y-4 shadow-xl">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-400">
+                      <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-800 dark:text-violet-400">
                         <Landmark size={20} />
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2">
                           Accounting & General Ledger Sync
                           <Badge tone={accConfig.enabled ? "green" : "slate"}>
                             {accConfig.enabled ? `${accConfig.provider} Connected` : "Disabled"}
                           </Badge>
                         </h4>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           Automatically post daily sales receipts, repair service income, and supplier expenses to your ledger.
                         </p>
                       </div>
@@ -795,7 +796,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                     <div className="space-y-3 pt-2">
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <label className="flex flex-col gap-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Platform</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Platform</span>
                           <Select
                             value={accConfig.provider || "QuickBooks Online"}
                             onChange={(e) => updatePath("external_integrations.accounting_software.provider", e.target.value)}
@@ -850,8 +851,8 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                         <div
                           className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
                             accountResult.ok
-                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-300"
-                              : "bg-rose-950/30 border-rose-500/30 text-rose-300"
+                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                              : "bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300"
                           }`}
                         >
                           {accountResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
@@ -915,7 +916,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                 license_key: licenseKeyInput.trim(),
                 machine_fingerprint: fingerprint || "BROWSER-CLIENT-" + navigator.userAgent.slice(0, 20),
                 machine_name: "Web POS Terminal",
-                app_version: "1.1.100"
+                app_version: frontendVersion
               });
               if (res.data?.success) {
                 setActivationResult(res.data.token?.payload || res.data);
@@ -932,33 +933,33 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
 
         return (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-teal-500/30 bg-gradient-to-r from-slate-900 via-teal-950/40 to-slate-900 p-6 shadow-xl relative overflow-hidden">
+            <div className="rounded-2xl border border-teal-500/30 bg-surface-card p-6 relative overflow-hidden">
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                 <div>
-                  <div className="inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-300">
-                    <Sparkles size={13} className="text-teal-400" />
+                  <div className="inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300">
+                    <Sparkles size={13} className="text-teal-700 dark:text-teal-400" />
                     <span>Ed25519 Central Verification Engine</span>
                   </div>
-                  <h3 className="text-xl font-bold text-white mt-2">Enterprise POS Workstation License</h3>
-                  <p className="text-xs text-slate-400 mt-1 max-w-lg">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-2">Enterprise POS Workstation License</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
                     Hardware-bound offline token engine. Validates cryptographic signatures against the Central Control Center and caches offline authorizations up to 72 hours.
                   </p>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">Workstation Fingerprint</span>
-                  <code className="text-xs font-mono text-teal-300 bg-teal-950/80 px-2 py-1 rounded border border-teal-500/40 inline-block mt-1">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 block">Workstation Fingerprint</span>
+                  <code className="text-xs font-mono text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/80 px-2 py-1 rounded border border-teal-500/40 inline-block mt-1">
                     {fingerprint ? fingerprint.slice(0, 18) + "..." : "POS-TERMINAL-KOTUGODA-MAIN"}
                   </code>
                 </div>
               </div>
 
-              <div className="mt-6 flex flex-col sm:flex-row gap-3 pt-4 border-t border-slate-800">
+              <div className="mt-6 flex flex-col sm:flex-row gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <input
                   type="text"
-                  placeholder="Paste License Key (e.g. ISTORE-ENTERPRISE-BCDB-56F4-2C26)"
+                  placeholder="Paste License Key (e.g. ESTORE-XXXX-XXXX-XXXX)"
                   value={licenseKeyInput}
                   onChange={(e) => setLicenseKeyInput(e.target.value)}
-                  className="flex-1 px-4 py-2.5 bg-slate-950/90 border border-teal-500/30 rounded-xl text-sm font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-400"
+                  className="flex-1 px-4 py-2.5 bg-surface-input border border-teal-500/30 rounded-xl text-sm font-mono text-token-text-primary placeholder:text-token-text-muted focus:outline-none focus:border-teal-400"
                 />
                 <Button
                   size="md"
@@ -975,7 +976,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
             {activationResult && (
               <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
                     <CheckCircle2 size={18} />
                     <span>License Active & Validated</span>
                   </div>
@@ -984,19 +985,19 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                   <div>
                     <span className="text-slate-500 block">License Key</span>
-                    <span className="font-mono text-slate-200 font-semibold">{activationResult.license_id || licenseKeyInput}</span>
+                    <span className="font-mono text-slate-700 dark:text-slate-200 font-semibold">{activationResult.license_id || licenseKeyInput}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Tenant & Branch</span>
-                    <span className="text-slate-200 font-semibold">{activationResult.tenant_code || "ESTO-3673"} / {activationResult.shop_code || "KOTU-KOT-474"}</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-semibold">{activationResult.tenant_code || "ESTO-3673"} / {activationResult.shop_code || "KOTU-KOT-474"}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Plan Duration</span>
-                    <span className="text-slate-200 font-semibold">{activationResult.license_type || "ANNUAL"}</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-semibold">{activationResult.license_type || "ANNUAL"}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Valid Until</span>
-                    <span className="text-slate-200 font-semibold">{activationResult.expires_at ? new Date(activationResult.expires_at).toLocaleDateString() : "Lifetime"}</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-semibold">{activationResult.expires_at ? new Date(activationResult.expires_at).toLocaleDateString() : "Lifetime"}</span>
                   </div>
                 </div>
               </div>
@@ -1017,7 +1018,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
             <Field label="API key" value={data.developer_advanced.api_key} onChange={(v) => updatePath("developer_advanced.api_key", v)} />
             <Field label="Webhook URL" value={data.developer_advanced.webhook_url} onChange={(v) => updatePath("developer_advanced.webhook_url", v)} />
             <label className="flex flex-col gap-1.5 md:col-span-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Log level</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Log level</span>
               <div className="flex gap-3 items-center">
                 <Select className="flex-1" value={data.developer_advanced.log_level || "Error"} onChange={(e) => updatePath("developer_advanced.log_level", e.target.value)}>
                   <option>Error</option>
@@ -1035,8 +1036,8 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
             </label>
           </div>
 
-          <div className="rounded-xl border border-white/10 bg-slate-900/50 p-4 space-y-3">
-            <p className="text-xs font-bold text-slate-200">System Updates & Diagnostics</p>
+          <div className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-slate-900/50 p-4 space-y-3">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">System Updates & Diagnostics</p>
             <div className="flex flex-wrap items-center gap-2.5">
               <Button size="sm" variant="secondary" onClick={checkForUpdates} disabled={checkingForUpdate}>
                 <Settings2 size={13} /> {checkingForUpdate ? "Checking…" : "Check for Updates"}
@@ -1081,7 +1082,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
 
   const sidePreview = ({ data }) => (
     <SectionCard title="Connection Matrix">
-      <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+      <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
         <Table className="text-xs">
           <thead>
             <tr>

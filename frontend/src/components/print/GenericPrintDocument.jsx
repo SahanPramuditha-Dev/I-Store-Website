@@ -28,17 +28,17 @@ export function GenericPrintDocument({ documentType, data, storeProfile, setting
       
       <div className="mb-6 grid grid-cols-2 gap-4">
         <div>
-          <div className="text-xs font-bold uppercase text-slate-400 mb-1">Prepared For</div>
+          <div className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">Prepared For</div>
           <div className="font-semibold">{customerName}</div>
         </div>
         <div className="text-right">
-          <div className="text-xs font-bold uppercase text-slate-400 mb-1">Date</div>
+          <div className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">Date</div>
           <div>{new Date(date).toLocaleDateString()}</div>
         </div>
       </div>
       
       <div className="mb-8">
-        <h3 className="text-xs font-bold uppercase text-slate-400 mb-2 border-b pb-1">Document Details</h3>
+        <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2 border-b pb-1">Document Details</h3>
         <table className="w-full text-sm">
           <tbody>
             {details.map(([key, val]) => (

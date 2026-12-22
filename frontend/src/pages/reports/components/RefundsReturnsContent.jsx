@@ -28,7 +28,7 @@ import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../com
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const PIE_COLORS = ["#22c55e", "#f59e0b", "#f97316", "#ef4444", "#38bdf8", "#a78bfa"];
+const PIE_COLORS = ["var(--chart-3)", "var(--chart-4)", "#f97316", "#ef4444", "var(--chart-1)", "#a78bfa"];
 const SUB_TABS = [
   { key: "product-returns", label: "Product Returns Log" },
   { key: "repair-refunds", label: "Repair Refunds Log" },
@@ -110,7 +110,7 @@ function safeCellRender(raw) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -122,7 +122,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -947,7 +947,7 @@ export default function RefundsReturnsContent({
                 <YAxis stroke="#94a3b8" />
                 <Tooltip formatter={(value, name) => (name === "refundValue" ? money(value) : value)} />
                 <Line type="monotone" dataKey="refundValue" stroke="#ef4444" strokeWidth={2.5} dot={false} />
-                <Line type="monotone" dataKey="refundCount" stroke="#38bdf8" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="refundCount" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -961,7 +961,7 @@ export default function RefundsReturnsContent({
                 <XAxis type="number" stroke="#94a3b8" />
                 <YAxis type="category" dataKey="product" width={130} stroke="#94a3b8" />
                 <Tooltip formatter={(value, name) => (name === "refundRatePct" ? `${value}%` : money(value))} />
-                <Bar dataKey="refundRatePct" fill="#f59e0b" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="refundRatePct" fill="var(--chart-4)" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -975,7 +975,7 @@ export default function RefundsReturnsContent({
                 <XAxis dataKey="label" stroke="#94a3b8" />
                 <YAxis stroke="#94a3b8" />
                 <Tooltip formatter={(value) => money(value)} />
-                <Line type="monotone" dataKey="salesRevenue" stroke="#22c55e" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="salesRevenue" stroke="var(--chart-3)" strokeWidth={2.5} dot={false} />
                 <Line type="monotone" dataKey="refundValue" stroke="#ef4444" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
@@ -1023,7 +1023,7 @@ export default function RefundsReturnsContent({
             </button>
           ))}
         </div>
-        <p className="mt-2 text-xs text-slate-400">
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
           Includes repeat refund flags and workflow fields (`processed by`, `approved by`) for accountability.
         </p>
       </SectionCard>
@@ -1032,15 +1032,15 @@ export default function RefundsReturnsContent({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <SectionCard title="Approval Workflow Notes">
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
             Refund approvals are inferred from available return/cancellation records. Integrate explicit approval logs
             to enforce multi-step approval tracking.
           </p>
         </SectionCard>
         <SectionCard title="Revenue Impact">
           <div className="flex items-center gap-2">
-            <BadgeAlert size={16} className="text-rose-300" />
-            <p className="text-xs text-slate-200">
+            <BadgeAlert size={16} className="text-rose-700 dark:text-rose-300" />
+            <p className="text-xs text-slate-700 dark:text-slate-200">
               Refund impact on net revenue for selected filters: <b>{money(kpis.netRevenueImpact)}</b>
             </p>
           </div>

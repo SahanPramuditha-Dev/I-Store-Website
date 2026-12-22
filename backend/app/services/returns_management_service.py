@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException
@@ -30,13 +30,22 @@ from app.models import (
     WarrantyRecord,
 )
 from app.services.numbering_service import next_number
+from app.services.return_service import get_paid_unit_price, get_sale_item_max_refund_amount, return_period_error
 from app.services.security_service import canonical_role_name, has_permission
 from app.utils.money import add as money_add
 from app.utils.money import mul as money_mul
 from app.utils.money import sub as money_sub
 from app.utils.money import to_decimal
 from app.utils.money import to_float
-from app.utils.time import utcnow
+from app.services.till_returns_service import (
+    day_bounds,
+    is_till_refund,
+    serialize_till_refund,
+    till_damaged_stock,
+    till_exchanges,
+    till_return_records,
+)
+from app.utils.time import business_zone, format_iso_utc, utcnow
 
 SETTINGS_STATE_KEY = "settings_state_v2"
 
@@ -207,6 +216,32 @@ def get_returned_qty_for_sale_item(db: Session, sale_item_id: int) -> int:
     return int(new_qty or 0) + int(legacy_qty or 0)
 
 
+def refunded_amount_for_sale(db: Session, sale_id: int) -> float:
+    """Money, store credit and exchange value already given back for a sale, from both return flows."""
+    counter = (
+        db.query(func.coalesce(func.sum(ReturnRecord.refund_amount), 0))
+        .filter(ReturnRecord.original_sale_id == int(sale_id), ReturnRecord.decision_status == "Refunded")
+        .scalar()
+        or 0
+    )
+    cases = (
+        db.query(ReturnCase)
+        .filter(
+            ReturnCase.original_invoice_id == int(sale_id),
+            ReturnCase.decision_status.notin_(["rejected", "cancelled"]),
+        )
+        .all()
+    )
+    from_cases = sum(
+        float(row.total_return_amount or 0)
+        if row.decision_status == "exchanged"
+        # Store-credit refunds are recorded in both columns, so take the larger one.
+        else max(float(row.refund_amount or 0), float(row.store_credit_amount or 0))
+        for row in cases
+    )
+    return round(float(counter) + from_cases, 2)
+
+
 def _base_return_query(db: Session, organization_id: int | None = None):
     query = db.query(ReturnCase)
     return _tenant_filter(query, ReturnCase, organization_id)
@@ -264,16 +299,11 @@ def list_return_cases(
         query = query.filter(ReturnCase.refund_status == str(refund_status).strip().lower())
     if customer_id:
         query = query.filter(ReturnCase.customer_id == int(customer_id))
-    if date_from:
-        try:
-            query = query.filter(ReturnCase.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to:
-        try:
-            query = query.filter(ReturnCase.created_at < datetime.fromisoformat(str(date_to)) + timedelta(days=1))
-        except Exception:
-            pass
+    start, end = day_bounds(db, organization_id, date_from, date_to)
+    if start:
+        query = query.filter(ReturnCase.created_at >= start)
+    if end:
+        query = query.filter(ReturnCase.created_at < end)
     return query.order_by(ReturnCase.created_at.desc()).limit(max(1, min(2000, int(limit)))).all()
 
 
@@ -300,7 +330,7 @@ def _serialize_return_item(row: ReturnItem) -> dict[str, Any]:
         "replacement_product_id": row.replacement_product_id,
         "replacement_serial_id": row.replacement_serial_id,
         "notes": row.notes,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": format_iso_utc(row.created_at),
     }
 
 
@@ -328,12 +358,14 @@ def serialize_return_case(db: Session, row: ReturnCase, include_items: bool = Tr
         "approved_by": row.approved_by,
         "rejected_by": row.rejected_by,
         "processed_by": row.processed_by,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
-        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-        "closed_at": row.closed_at.isoformat() if row.closed_at else None,
+        "created_at": format_iso_utc(row.created_at),
+        "updated_at": format_iso_utc(row.updated_at),
+        "closed_at": format_iso_utc(row.closed_at),
     }
+    items = db.query(ReturnItem).filter(ReturnItem.return_id == row.id).order_by(ReturnItem.id.asc()).all()
+    payload["product_name"] = ", ".join(item.product.name for item in items if item.product) or None
+    payload["quantity"] = sum(int(item.quantity or 0) for item in items)
     if include_items:
-        items = db.query(ReturnItem).filter(ReturnItem.return_id == row.id).order_by(ReturnItem.id.asc()).all()
         payload["items"] = [_serialize_return_item(item) for item in items]
     return payload
 
@@ -430,7 +462,7 @@ def lookup_invoice(db: Session, reference: str, organization_id: int | None = No
                 "invoice_id": row.id,
                 "invoice_no": _invoice_label(row),
                 "customer_id": row.customer_id,
-                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "created_at": format_iso_utc(row.created_at),
                 "total": float(row.total or 0),
             }
             for row in candidates
@@ -490,6 +522,7 @@ def eligible_items_for_invoice(db: Session, invoice_id: int, organization_id: in
                 "barcode": product.barcode if product else None,
                 "serial_number": line.serial_number,
                 "unit_price": float(line.price or 0),
+                "paid_unit_price": round(get_paid_unit_price(db, line), 2),
                 "sold_qty": sold_qty,
                 "already_returned_qty": returned_qty,
                 "returnable_qty": returnable_qty,
@@ -524,6 +557,9 @@ def eligible_items_for_invoice(db: Session, invoice_id: int, organization_id: in
         "payment_method": sale.payment_method,
         "created_at": sale.created_at.isoformat() if sale.created_at else None,
         "total": float(sale.total or 0),
+        "refunded_total": refunded_amount_for_sale(db, sale.id),
+        "return_period_days": _safe_int(get_return_rules(db).get("return_period_days"), 0),
+        "late_message": return_period_error(sale, _safe_int(get_return_rules(db).get("return_period_days"), 0)),
         "items": line_payload,
         "return_cases": [serialize_return_case(db, row, include_items=False) for row in case_rows],
     }
@@ -566,6 +602,12 @@ def create_return_case(
         organization_id = actor.organization_id if actor else None
         invoice = _tenant_filter(db.query(Sale), Sale, organization_id).filter(Sale.id == int(payload.original_invoice_id)).first()
         _raise_if_sale_not_eligible_for_return(invoice)
+        late_message = return_period_error(invoice, _safe_int(rules.get("return_period_days"), 0))
+        # A warranty claim follows the warranty end date, not the return period.
+        if late_message and return_type != "warranty_replacement" and not (
+            _is_manager_or_above(actor) or (actor and has_permission(db, actor, "returns.override"))
+        ):
+            raise HTTPException(status_code=403, detail=f"{late_message} Ask a manager to continue.")
     else:
         allowed_without_invoice = bool(rules.get("allow_returns_without_invoice", False))
         can_override = bool(actor and has_permission(db, actor, "returns.override"))
@@ -625,7 +667,9 @@ def create_return_case(
             # identifier to attach another tenant's product to this return.
             product_id = int(sale_line.item_id or 0)
             serial_id = serial_id or None
-            unit_price = _safe_float(line.unit_price, _safe_float(sale_line.price, 0))
+            # Never trust a price typed in the browser: refund what was really paid.
+            line_amount = get_sale_item_max_refund_amount(sale_line, qty, db=db, already_returned=already_returned)
+            unit_price = round(line_amount / qty, 2)
         else:
             if not product_id:
                 raise HTTPException(status_code=400, detail="product_id is required for no-invoice return item")
@@ -646,7 +690,7 @@ def create_return_case(
         if restock_action not in RETURN_RESTOCK_ACTIONS:
             raise HTTPException(status_code=400, detail=f"Invalid restock_action: {line.restock_action}")
 
-        return_amount = round(_safe_float(unit_price, 0) * qty, 2)
+        return_amount = line_amount if invoice else round(_safe_float(unit_price, 0) * qty, 2)
         total = round(total + return_amount, 2)
 
         db.add(
@@ -976,6 +1020,32 @@ def apply_return_inventory(db: Session, *, return_case: ReturnCase, actor_id: in
         _apply_return_item_inventory(db, return_item=row, actor_id=actor_id)
 
 
+def _committed_return_value(db: Session, return_id: int) -> float:
+    """
+    Value of a return already promised as a refund or as store credit.
+
+    A refund paid as store credit creates both rows, so its credit is not counted twice.
+    """
+    refunds = (
+        db.query(RefundPayment)
+        .filter(RefundPayment.return_id == int(return_id), RefundPayment.refund_status != "cancelled")
+        .all()
+    )
+    credits = (
+        db.query(func.coalesce(func.sum(StoreCredit.amount), 0))
+        .filter(StoreCredit.return_id == int(return_id), StoreCredit.status != "cancelled")
+        .scalar()
+        or 0
+    )
+    refund_total = sum(float(row.refund_amount or 0) for row in refunds)
+    credit_refunds = sum(
+        float(row.refund_amount or 0)
+        for row in refunds
+        if row.refund_method == "store_credit" and row.refund_status == "paid"
+    )
+    return round(refund_total + float(credits) - credit_refunds, 2)
+
+
 def create_refund_payment(
     db: Session,
     *,
@@ -1000,15 +1070,7 @@ def create_refund_payment(
     if not return_case.customer_id:
         raise HTTPException(status_code=400, detail="Customer must be linked before creating a refund")
 
-    already_reserved = (
-        db.query(func.coalesce(func.sum(RefundPayment.refund_amount), 0))
-        .filter(
-            RefundPayment.return_id == return_case.id,
-            RefundPayment.refund_status != "cancelled",
-        )
-        .scalar()
-        or 0
-    )
+    already_reserved = _committed_return_value(db, return_case.id)
     eligible_remaining = money_sub(return_case.total_return_amount, already_reserved)
     if eligible_remaining < to_decimal(0):
         eligible_remaining = to_decimal(0)
@@ -1254,16 +1316,9 @@ def issue_store_credit(
     if not return_case.customer_id:
         raise HTTPException(status_code=400, detail="Customer must be linked before issuing store credit")
 
-    already_issued = (
-        db.query(func.coalesce(func.sum(StoreCredit.amount), 0))
-        .filter(
-            StoreCredit.return_id == return_case.id,
-            StoreCredit.status != "cancelled",
-        )
-        .scalar()
-        or 0
+    remaining_eligible_dec = money_sub(
+        return_case.total_return_amount, _committed_return_value(db, return_case.id)
     )
-    remaining_eligible_dec = money_sub(return_case.total_return_amount, already_issued)
     if remaining_eligible_dec < to_decimal(0):
         remaining_eligible_dec = to_decimal(0)
     remaining_eligible = to_float(remaining_eligible_dec)
@@ -1634,16 +1689,11 @@ def returns_summary_report(
     organization_id: int | None = None,
 ) -> dict[str, Any]:
     query = _tenant_filter(db.query(ReturnCase), ReturnCase, organization_id)
-    if date_from:
-        try:
-            query = query.filter(ReturnCase.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to:
-        try:
-            query = query.filter(ReturnCase.created_at < datetime.fromisoformat(str(date_to)) + timedelta(days=1))
-        except Exception:
-            pass
+    start, end = day_bounds(db, organization_id, date_from, date_to)
+    if start:
+        query = query.filter(ReturnCase.created_at >= start)
+    if end:
+        query = query.filter(ReturnCase.created_at < end)
     def _to_i(val):
         if val is None or hasattr(val, 'default'): return None
         try: return int(val)
@@ -1676,45 +1726,75 @@ def returns_summary_report(
     refunds_q = _tenant_filter(db.query(RefundPayment), RefundPayment, organization_id)
     if refund_method:
         refunds_q = refunds_q.filter(RefundPayment.refund_method == _normalize_refund_method(refund_method))
-    if date_from:
-        try:
-            refunds_q = refunds_q.filter(RefundPayment.created_at >= datetime.fromisoformat(str(date_from)))
-        except Exception:
-            pass
-    if date_to:
-        try:
-            refunds_q = refunds_q.filter(RefundPayment.created_at < datetime.fromisoformat(str(date_to)) + timedelta(days=1))
-        except Exception:
-            pass
+    if start:
+        refunds_q = refunds_q.filter(RefundPayment.created_at >= start)
+    if end:
+        refunds_q = refunds_q.filter(RefundPayment.created_at < end)
     refunds = refunds_q.order_by(RefundPayment.created_at.desc()).limit(bounded_limit).all()
 
-    exchanges = (
-        _tenant_filter(db.query(ExchangeRecord), ExchangeRecord, organization_id)
-        .join(ReturnCase, ReturnCase.id == ExchangeRecord.return_id)
-        .order_by(ExchangeRecord.created_at.desc())
-        .limit(bounded_limit)
-        .all()
+    exchange_q = _tenant_filter(db.query(ExchangeRecord), ExchangeRecord, organization_id)
+    damaged_q = _tenant_filter(
+        db.query(DamagedStockRecord)
+        .join(ReturnItem, ReturnItem.id == DamagedStockRecord.return_item_id)
+        .join(ReturnCase, ReturnCase.id == ReturnItem.return_id),
+        ReturnCase,
+        organization_id,
     )
-    damaged_q = db.query(DamagedStockRecord).join(ReturnItem, ReturnItem.id == DamagedStockRecord.return_item_id).join(ReturnCase, ReturnCase.id == ReturnItem.return_id)
-    if organization_id is not None:
-        damaged_q = _tenant_filter(damaged_q, ReturnCase, organization_id)
-    damaged = damaged_q.order_by(DamagedStockRecord.created_at.desc()).limit(bounded_limit).all()
+    if start:
+        exchange_q = exchange_q.filter(ExchangeRecord.created_at >= start)
+        damaged_q = damaged_q.filter(DamagedStockRecord.created_at >= start)
+    if end:
+        exchange_q = exchange_q.filter(ExchangeRecord.created_at < end)
+        damaged_q = damaged_q.filter(DamagedStockRecord.created_at < end)
+    exchanges = exchange_q.count()
+    damaged_quantity = sum(int(row.quantity or 0) for row in damaged_q.limit(bounded_limit).all())
 
+    till_rows = [
+        row
+        for row in till_return_records(
+            db, organization_id, decision_status=rs, customer_id=cid,
+            date_from=date_from, date_to=date_to, limit=bounded_limit,
+        )
+        if (cashier is None or row.staff_user_id == cashier)
+        and (manager is None or row.approved_by_user_id == manager)
+        and (rr is None or row.return_reason == rr)
+        and (pid is None or row.item_id == pid)
+    ]
+    method = _normalize_refund_method(refund_method) if refund_method else None
+    till_refunds = [
+        row
+        for row in map(serialize_till_refund, filter(is_till_refund, till_rows))
+        if method is None or row["refund_method"] == method
+    ]
+    till_exchange_rows = till_exchanges(db, organization_id, date_from=date_from, date_to=date_to, limit=bounded_limit)
+    till_damaged_rows = till_damaged_stock(db, organization_id, date_from=date_from, date_to=date_to, limit=bounded_limit)
+
+    zone = business_zone(db, organization_id)
+    entries = [(row.created_at, row.reason, float(row.total_return_amount or 0)) for row in rows]
+    entries += [(row.created_at, row.return_reason, float(row.refund_amount or 0)) for row in till_rows]
     by_date: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        key = row.created_at.date().isoformat() if row.created_at else "unknown"
+    by_reason: dict[str, dict[str, Any]] = {}
+    for created_at, reason, value in entries:
+        label = str(reason or "").strip() or "No reason given"
+        reason_bucket = by_reason.setdefault(
+            label.lower(), {"reason": label, "return_count": 0, "total_return_value": 0.0}
+        )
+        reason_bucket["return_count"] += 1
+        reason_bucket["total_return_value"] = round(reason_bucket["total_return_value"] + value, 2)
+        key = created_at.replace(tzinfo=timezone.utc).astimezone(zone).date().isoformat() if created_at else "unknown"
         bucket = by_date.setdefault(key, {"date": key, "return_count": 0, "total_return_value": 0.0})
         bucket["return_count"] += 1
-        bucket["total_return_value"] = round(float(bucket["total_return_value"]) + float(row.total_return_amount or 0), 2)
+        bucket["total_return_value"] = round(bucket["total_return_value"] + value, 2)
 
-    summary_rows = sorted(by_date.values(), key=lambda x: x["date"], reverse=True)
+    case_refunds = sum(float(r.refund_amount or 0) for r in refunds if r.refund_status == "paid")
     return {
         "summary": {
-            "total_returns": len(rows),
-            "total_return_value": round(sum(float(r.total_return_amount or 0) for r in rows), 2),
-            "total_refunds": round(sum(float(r.refund_amount or 0) for r in refunds if r.refund_status == "paid"), 2),
-            "total_exchanges": len(exchanges),
-            "damaged_item_count": int(sum(int(d.quantity or 0) for d in damaged)),
+            "total_returns": len(entries),
+            "total_return_value": round(sum(value for _, _, value in entries), 2),
+            "total_refunds": round(case_refunds + sum(row["refund_amount"] for row in till_refunds), 2),
+            "total_exchanges": exchanges + len(till_exchange_rows),
+            "damaged_item_count": damaged_quantity + sum(row["quantity"] for row in till_damaged_rows),
         },
-        "returns_by_date": summary_rows,
+        "returns_by_date": sorted(by_date.values(), key=lambda x: x["date"], reverse=True),
+        "returns_by_reason": sorted(by_reason.values(), key=lambda x: x["return_count"], reverse=True),
     }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { groupDays, marginOf, sumDays } from "../../../lib/profit";
 import {
   Calculator,
   CreditCard,
@@ -146,7 +147,7 @@ function toneForVariance(value) {
 
 function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/20">
+    <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
       <Table>
         <thead>
           <tr>
@@ -158,7 +159,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-400">
+              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
                 {emptyLabel}
               </td>
             </tr>
@@ -182,6 +183,7 @@ export default function TaxFinancialReportsContent({
   salesRows,
   repairRows,
   expenseRows,
+  profitDays,
   dateFrom,
   dateTo,
   query,
@@ -481,12 +483,7 @@ export default function TaxFinancialReportsContent({
       txByDay[day].transactionCount += 1;
     });
 
-    const expenseByDay = {};
-    filteredPurchases.forEach((row) => {
-      const day = toDayKey(row.date);
-      if (!day) return;
-      expenseByDay[day] = (expenseByDay[day] || 0) + Number(row.totalCost || 0);
-    });
+    const dayTotals = Object.fromEntries((profitDays || []).map((day) => [day.date, day]));
 
     let runningBalance = 0;
     return keys.map((day) => {
@@ -500,9 +497,8 @@ export default function TaxFinancialReportsContent({
         mixed: 0,
         transactionCount: 0,
       };
-      const expenses = Number(expenseByDay[day] || 0);
-      const gross = tx.salesRevenue + tx.repairRevenue;
-      const net = gross - expenses;
+      const totals = dayTotals[day] || sumDays([]);
+      const { expenses, refunds, cost, income: gross, profit: net } = totals;
       const openingBalance = runningBalance;
       const closingBalance = openingBalance + net;
       runningBalance = closingBalance;
@@ -510,10 +506,12 @@ export default function TaxFinancialReportsContent({
         key: day,
         date: day,
         openingBalance,
-        salesRevenue: tx.salesRevenue,
-        repairRevenue: tx.repairRevenue,
+        salesRevenue: totals.product_income,
+        repairRevenue: totals.repair_income,
+        refunds,
+        cost,
         expenses,
-        taxCollected: tx.taxCollected,
+        taxCollected: totals.tax,
         closingBalance,
         net,
         gross,
@@ -524,7 +522,7 @@ export default function TaxFinancialReportsContent({
         transactionCount: tx.transactionCount,
       };
     });
-  }, [rangeFrom, rangeTo, filteredTransactions, filteredPurchases]);
+  }, [rangeFrom, rangeTo, filteredTransactions, filteredPurchases, profitDays]);
 
   const dailySummaryChartRows = useMemo(
     () =>
@@ -579,12 +577,14 @@ export default function TaxFinancialReportsContent({
           month,
           monthLabel: MONTH_LABEL.format(new Date(`${month}-01T00:00:00`)),
           revenue: 0,
+          cost: 0,
           expenses: 0,
           tax: 0,
           netProfit: 0,
         };
       }
       map[month].revenue += Number(row.gross || 0);
+      map[month].cost += Number(row.cost || 0);
       map[month].expenses += Number(row.expenses || 0);
       map[month].tax += Number(row.taxCollected || 0);
       map[month].netProfit += Number(row.net || 0);
@@ -701,46 +701,19 @@ export default function TaxFinancialReportsContent({
   );
 
   const financialYearSummaryRows = useMemo(() => {
-    const map = {};
-    filteredTransactions.forEach((row) => {
-      const fy = toFiscalYearLabel(row.date);
-      if (!map[fy]) {
-        map[fy] = {
-          fiscalYear: fy,
-          revenue: 0,
-          expenses: 0,
-          tax: 0,
-          serviceCharge: 0,
-        };
-      }
-      map[fy].revenue += Number(row.grossAmount || 0);
-      map[fy].tax += Number(row.taxAmount || 0);
-      map[fy].serviceCharge += Number(row.serviceCharge || 0);
-    });
-    filteredPurchases.forEach((row) => {
-      const fy = toFiscalYearLabel(row.date);
-      if (!map[fy]) {
-        map[fy] = {
-          fiscalYear: fy,
-          revenue: 0,
-          expenses: 0,
-          tax: 0,
-          serviceCharge: 0,
-        };
-      }
-      map[fy].expenses += Number(row.totalCost || 0);
-    });
-    return Object.values(map)
-      .map((row) => {
-        const netProfit = row.revenue - row.expenses;
-        return {
-          ...row,
-          netProfit,
-          marginPct: row.revenue ? pct(netProfit, row.revenue) : 0,
-        };
-      })
+    const chosen = (profitDays || []).filter((day) => day.date >= (rangeFrom || "") && day.date <= (rangeTo || "9999"));
+    return Object.entries(groupDays(chosen, (date) => toFiscalYearLabel(`${date}T00:00:00`)))
+      .map(([fiscalYear, row]) => ({
+        fiscalYear,
+        revenue: row.income,
+        cost: row.cost,
+        expenses: row.expenses,
+        tax: row.tax,
+        netProfit: row.profit,
+        marginPct: marginOf(row),
+      }))
       .sort((a, b) => a.fiscalYear.localeCompare(b.fiscalYear));
-  }, [filteredTransactions, filteredPurchases]);
+  }, [profitDays, rangeFrom, rangeTo]);
 
   const bankDepositRows = useMemo(() => {
     const dailyRows = dailyFinancialRows.map((row) => {
@@ -809,12 +782,14 @@ export default function TaxFinancialReportsContent({
       "daily-summary": {
         exportColumns: [
           { label: "Date", value: "date" },
-          { label: "Opening Balance", value: (row) => Number(row.openingBalance || 0) },
           { label: "Sales Revenue", value: (row) => Number(row.salesRevenue || 0) },
           { label: "Repair Revenue", value: (row) => Number(row.repairRevenue || 0) },
+          { label: "Refunds", value: (row) => Number(row.refunds || 0) },
+          { label: "Tax", value: (row) => Number(row.taxCollected || 0) },
+          { label: "Cost Of Goods", value: (row) => Number(row.cost || 0) },
           { label: "Expenses", value: (row) => Number(row.expenses || 0) },
-          { label: "Closing Balance", value: (row) => Number(row.closingBalance || 0) },
-          { label: "Net", value: (row) => Number(row.net || 0) },
+          { label: "Profit", value: (row) => Number(row.net || 0) },
+          { label: "Profit So Far", value: (row) => Number(row.closingBalance || 0) },
         ],
         exportRows: dailyFinancialRows,
       },
@@ -822,6 +797,7 @@ export default function TaxFinancialReportsContent({
         exportColumns: [
           { label: "Month", value: "monthLabel" },
           { label: "Revenue", value: (row) => Number(row.revenue || 0) },
+          { label: "Cost Of Goods", value: (row) => Number(row.cost || 0) },
           { label: "Expenses", value: (row) => Number(row.expenses || 0) },
           { label: "Tax", value: (row) => Number(row.tax || 0) },
           { label: "Net Profit", value: (row) => Number(row.netProfit || 0) },
@@ -882,6 +858,7 @@ export default function TaxFinancialReportsContent({
         exportColumns: [
           { label: "Fiscal Year", value: "fiscalYear" },
           { label: "Revenue", value: (row) => Number(row.revenue || 0) },
+          { label: "Cost Of Goods", value: (row) => Number(row.cost || 0) },
           { label: "Expenses", value: (row) => Number(row.expenses || 0) },
           { label: "Tax", value: (row) => Number(row.tax || 0) },
           { label: "Net Profit", value: (row) => Number(row.netProfit || 0) },
@@ -970,12 +947,14 @@ export default function TaxFinancialReportsContent({
           <MiniTable
             columns={[
               { label: "Date", value: "date" },
-              { label: "Opening Balance", value: (row) => money(row.openingBalance) },
               { label: "Sales Revenue", value: (row) => money(row.salesRevenue) },
               { label: "Repair Revenue", value: (row) => money(row.repairRevenue) },
+              { label: "Refunds", value: (row) => money(row.refunds) },
+              { label: "Tax", value: (row) => money(row.taxCollected) },
+              { label: "Cost of goods", value: (row) => money(row.cost) },
               { label: "Expenses", value: (row) => money(row.expenses) },
-              { label: "Closing Balance", value: (row) => money(row.closingBalance) },
-              { label: "Net", value: (row) => money(row.net) },
+              { label: "Profit", value: (row) => money(row.net) },
+              { label: "Profit so far", value: (row) => money(row.closingBalance) },
             ]}
             rows={dailyFinancialRows}
             emptyLabel="No daily financial summary rows."
@@ -991,6 +970,7 @@ export default function TaxFinancialReportsContent({
             columns={[
               { label: "Month", value: "monthLabel" },
               { label: "Revenue", value: (row) => money(row.revenue) },
+              { label: "Cost of goods", value: (row) => money(row.cost) },
               { label: "Expenses", value: (row) => money(row.expenses) },
               { label: "Tax", value: (row) => money(row.tax) },
               { label: "Net Profit", value: (row) => money(row.netProfit) },
@@ -1099,6 +1079,7 @@ export default function TaxFinancialReportsContent({
             columns={[
               { label: "Fiscal Year", value: "fiscalYear" },
               { label: "Revenue", value: (row) => money(row.revenue) },
+              { label: "Cost of goods", value: (row) => money(row.cost) },
               { label: "Expenses", value: (row) => money(row.expenses) },
               { label: "Tax", value: (row) => money(row.tax) },
               { label: "Net Profit", value: (row) => money(row.netProfit) },
@@ -1233,8 +1214,8 @@ export default function TaxFinancialReportsContent({
                 <YAxis stroke="#94a3b8" />
                 <Tooltip formatter={(value) => money(value)} />
                 <Legend />
-                <Line type="monotone" dataKey="totalTax" name="Tax Collected" stroke="#38bdf8" strokeWidth={2.5} dot={false} />
-                <Line type="monotone" dataKey="serviceCharge" name="Service Charge" stroke="#f59e0b" strokeWidth={2.2} dot={false} />
+                <Line type="monotone" dataKey="totalTax" name="Tax Collected" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
+                <Line type="monotone" dataKey="serviceCharge" name="Service Charge" stroke="var(--chart-4)" strokeWidth={2.2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -1248,7 +1229,7 @@ export default function TaxFinancialReportsContent({
                 <XAxis dataKey="method" stroke="#94a3b8" />
                 <YAxis stroke="#94a3b8" />
                 <Tooltip formatter={(value) => money(value)} />
-                <Bar dataKey="total" fill="#6366f1" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="total" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1263,14 +1244,14 @@ export default function TaxFinancialReportsContent({
                 <YAxis stroke="#94a3b8" />
                 <Tooltip formatter={(value) => money(value)} />
                 <Legend />
-                <Bar dataKey="gross" name="Gross" fill="#22c55e" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="net" name="Net" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="gross" name="Gross" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="net" name="Net" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </SectionCard>
 
-        <SectionCard title="Daily Financial Summary">
+        <SectionCard title="Daily Gross, Expenses, and Net">
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dailySummaryChartRows}>
@@ -1281,7 +1262,7 @@ export default function TaxFinancialReportsContent({
                 <Legend />
                 <Bar dataKey="gross" name="Gross" fill="#14b8a6" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="expenses" name="Expenses" fill="#f97316" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="net" name="Net" fill="#6366f1" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="net" name="Net" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1300,7 +1281,7 @@ export default function TaxFinancialReportsContent({
             </button>
           ))}
         </div>
-        <p className="mt-2 text-xs text-slate-400">
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
           Values in this section are derived from persisted invoice, payment, and expense records.
         </p>
       </SectionCard>

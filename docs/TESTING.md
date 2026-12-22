@@ -117,3 +117,34 @@ Backup and Restore:
 - Responsive layout smoke test.
 - Dedicated backend soft-delete behavior tests across all major models.
 - Dedicated audit log assertions for every sensitive endpoint group.
+
+## Low-resource Windows acceptance test
+
+Use an installed release and a copy of a representative store database. Test a
+4 GB checkout workstation and an 8 GB shop PC with SSDs. Enable Low-resource
+mode using the lightning button, restart the application, and repeat with the
+setting off. Low-resource mode prefers POS for eligible staff and skips
+WhatsApp auto-start. A service that is already running can be stopped in the
+WhatsApp manager.
+
+Record cold startup to an interactive POS on a signed-in session, exact
+barcode lookup, and local sale save before printing. Starting targets are
+10 seconds, 300 ms, and 1 second respectively. Record median and 95th-percentile
+lookup and save times across repeated operations.
+
+Sample the installer application's process tree from PowerShell. Substitute the
+PID of the main E Store process shown in Task Manager.
+
+```powershell
+./scripts/measure-desktop-memory.ps1 -RootProcessId 1234 -DurationSeconds 3600 |
+    Export-Csv -NoTypeInformation estore-memory.csv
+```
+
+Compare idle, checkout, export, and WhatsApp-enabled samples. Working-set
+totals can count shared pages in multiple processes. Private bytes help
+compare changes across runs. Also check for sustained paging on the 4 GB PC.
+
+During the run, disconnect the network, save a sale, disconnect and reconnect
+the receipt printer, retry the failed receipt from the saved sale, and
+reconnect the network. Check that the sync backlog clears and the sale and stock
+movement occur once. Generate a large XLSX report while continuing work.

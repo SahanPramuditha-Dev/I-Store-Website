@@ -29,7 +29,7 @@ import {
   Rows3,
   PanelsTopLeft,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useCapabilities } from "../context/CapabilityContext";
 
 const RECENT_KEY = "recent_searches";
@@ -183,19 +183,26 @@ function getSecurityBadge(type, item) {
   return { label: "Standard", tone: "green" };
 }
 
+const searchScrollPositions = new Map();
+
 export default function Search() {
   const { hasCapability } = useCapabilities();
-  const [query, setQuery] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focus = searchParams.get("focus");
+  const { key: historyKey } = useLocation();
+  const navigationType = useNavigationType();
+  const pendingScroll = useRef(navigationType === "POP" ? searchScrollPositions.get(historyKey) : undefined);
+  const [query, setQuery] = useState(() => searchParams.get("q") || "");
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
-  const [activeFilter, setActiveFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [stockFilter, setStockFilter] = useState("all");
+  const [activeFilter, setActiveFilter] = useState(() => searchParams.get("category") || (focus === "invoice" ? "sales" : "all"));
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get("status") || "all");
+  const [stockFilter, setStockFilter] = useState(() => searchParams.get("stock") || "all");
   const [recent, setRecent] = useState(() => JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"));
   const [pinned, setPinned] = useState(() => JSON.parse(localStorage.getItem(PINNED_KEY) || "[]"));
   const [activeIndex, setActiveIndex] = useState(0);
-  const [viewMode, setViewMode] = useState("list");
+  const [viewMode, setViewMode] = useState(() => searchParams.get("view") || "list");
 
   const inputRef = useRef(null);
   const navigate = useNavigate();
@@ -262,6 +269,58 @@ export default function Search() {
     },
     [rememberQuery]
   );
+
+  const initialQuery = useRef(query);
+  useEffect(() => {
+    if (initialQuery.current.length >= 2) handleSearch(initialQuery.current);
+  }, [handleSearch]);
+
+  useEffect(() => {
+    if (!focus) return;
+    setActiveFilter(focus === "invoice" ? "sales" : "all");
+    inputRef.current?.focus();
+  }, [focus]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams);
+    params.delete("focus");
+    for (const [key, value, defaultValue] of [
+      ["q", query, ""],
+      ["category", activeFilter, "all"],
+      ["status", statusFilter, "all"],
+      ["stock", stockFilter, "all"],
+      ["view", viewMode, "list"],
+    ]) {
+      if (value === defaultValue) params.delete(key);
+      else params.set(key, value);
+    }
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true });
+    }
+  }, [query, activeFilter, statusFilter, stockFilter, viewMode, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const workspace = inputRef.current?.closest(".app-workspace-host");
+    if (!workspace) return;
+    const saveScroll = () => {
+      searchScrollPositions.set(historyKey, workspace.scrollTop);
+      if (searchScrollPositions.size > 50) {
+        searchScrollPositions.delete(searchScrollPositions.keys().next().value);
+      }
+    };
+    workspace.addEventListener("scroll", saveScroll, { passive: true });
+    return () => workspace.removeEventListener("scroll", saveScroll);
+  }, [historyKey]);
+
+  useEffect(() => {
+    if (pendingScroll.current === undefined || (query.length >= 2 && !results)) return;
+    const frame = requestAnimationFrame(() => {
+      const workspace = inputRef.current?.closest(".app-workspace-host");
+      if (workspace) workspace.scrollTop = pendingScroll.current;
+      pendingScroll.current = undefined;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [query, results]);
 
   const onInputChange = (e) => {
     const val = e.target.value;
@@ -350,11 +409,11 @@ export default function Search() {
       if (!sel) return;
       if (sel.type === "customers") navigate(`/customers/${sel.item.id}`);
       if (sel.type === "repairs") navigate(`/repairs?id=${sel.item.id}`);
-      if (sel.type === "inventory") navigate("/inventory/products", { state: { search: sel.item.sku || sel.item.barcode || sel.item.name || "" } });
+      if (sel.type === "inventory") navigate(`/inventory/products?q=${encodeURIComponent(sel.item.sku || sel.item.barcode || sel.item.name || "")}`);
       if (sel.type === "sales") navigate(`/invoice/${sel.item.id}`);
       if (sel.type === "payments") navigate("/pos");
       if (sel.type === "purchase_orders") navigate("/purchase");
-      if (sel.type === "warranty") navigate("/warranty");
+      if (sel.type === "warranty") navigate(`/warranty?id=${sel.item.id}`);
       if (sel.type === "suppliers") navigate("/inventory/suppliers");
       if (sel.type === "expenses") navigate("/expenses");
     },
@@ -437,21 +496,8 @@ export default function Search() {
   );
 
   const popularSearches = useMemo(() => {
-    return [...new Set([...(suggestions || []), ...pinned, ...recent])].filter(Boolean).slice(0, 8);
-  }, [suggestions, pinned, recent]);
-
-  const smartSuggestions = useMemo(() => {
-    const base = suggestions.length
-      ? suggestions.map((item, index) => ({ label: item, count: Math.max(3, 18 - index * 2) }))
-      : [
-          { label: "Pending repairs older than 3 days", count: 7 },
-          { label: "Low stock items", count: 14 },
-          { label: "Unpaid invoices", count: 5 },
-          { label: "Customers with outstanding balance", count: 12 },
-          { label: "Devices ready for pickup", count: 9 },
-        ];
-    return base.slice(0, 5);
-  }, [suggestions]);
+    return [...new Set([...(suggestions || []), ...(query.trim() ? [] : [...pinned, ...recent])])].filter(Boolean).slice(0, 8);
+  }, [suggestions, pinned, recent, query]);
 
   return (
     <div className="min-h-0 pb-4">
@@ -465,18 +511,19 @@ export default function Search() {
 
         <div className="search-hub-query-row flex gap-3">
           <div className="search-hub-query-wrap relative flex-1">
-            <SearchIcon className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
+            <SearchIcon className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" size={20} />
             <input
               ref={inputRef}
-              autoFocus
+              id="search-hub-query"
+              aria-label="Search records"
+              autoFocus={pendingScroll.current === undefined}
               type="text"
               placeholder="Search customers, invoices, repairs, products, IMEI, serial no, or anything..."
-              className="search-hub-query-input h-12 w-full rounded-xl border pl-12 pr-44 text-sm font-semibold outline-none transition"
+              className="search-hub-query-input h-12 w-full rounded-xl border pl-12 pr-12 text-sm font-semibold outline-none transition"
               value={query}
               onChange={onInputChange}
             />
             <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-2">
-              <span className="search-hub-keycap hidden rounded-lg px-2 py-1 text-[10px] font-bold md:inline-flex">Ctrl + K</span>
               {query && (
                 <button
                   type="button"
@@ -485,7 +532,7 @@ export default function Search() {
                     setResults(null);
                     inputRef.current?.focus();
                   }}
-                  className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-slate-200"
+                  className="rounded-lg p-2 text-token-text-secondary dark:text-slate-400 transition hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-200"
                   title="Clear"
                 >
                   <X size={16} />
@@ -504,12 +551,28 @@ export default function Search() {
             }}
           >
             <Sparkles size={14} />
-            Search Hub
+            Search
           </button>
         </div>
 
+        <details className="text-xs"><summary className="mb-2 cursor-pointer font-semibold">Keyboard shortcuts</summary>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+              {[
+                { key: "Ctrl + K", label: "Global Search" },
+                { key: "Ctrl + I", label: "Search Invoices" },
+                { key: "Ctrl + R", label: "Search Repairs" },
+                { key: "Ctrl + P", label: "Search Products" },
+                { key: "Ctrl + C", label: "Search Customers" },
+              ].map((shortcut) => (
+                <div key={shortcut.key} className="search-hub-shortcut-item rounded-xl border p-3">
+                  <span className="search-hub-keycap mb-2 inline-flex rounded-lg px-2 py-1 text-[10px] font-black">{shortcut.key}</span>
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{shortcut.label}</p>
+                </div>
+              ))}
+            </div>
+          </details>
         <div className="search-hub-popular flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">Popular searches:</span>
+          <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{query.trim() ? "Suggestions" : "Suggested searches"}</span>
           {popularSearches.map((term) => (
             <button key={term} onClick={() => launchSearch(term)} className="search-hub-chip rounded-xl px-3 py-1.5 text-xs font-semibold">
               {term}
@@ -536,37 +599,33 @@ export default function Search() {
                       setActiveFilter(cat.filter);
                       inputRef.current?.focus();
                     }}
-                    className="search-hub-category-card group rounded-xl border p-3 text-left"
+                    aria-pressed={activeFilter === cat.filter}
+                    className="search-hub-category-card flex min-h-14 items-center gap-3 rounded-xl border px-3 py-2 text-left aria-pressed:ring-2 aria-pressed:ring-indigo-500"
                   >
                     <div className={`search-hub-category-icon tone-${cat.tone}`}>
                       <Icon size={18} />
                     </div>
-                    <p className="mt-2 text-sm font-extrabold text-slate-900 dark:text-slate-100">{cat.title}</p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{cat.subtitle}</p>
-                    <div className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-300 transition group-hover:translate-x-1">
-                      Start Search <ArrowRight size={12} />
-                    </div>
+                    <span className="text-sm font-semibold">{cat.title}</span>
                   </button>
                 );
               })}
             </div>
           </section>
 
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
             <SectionCard
               title="Recent Searches"
               className="search-hub-info-card"
-              right={<button onClick={clearRecent} className="rounded-lg p-1 text-slate-500 transition hover:text-rose-400" title="Clear recent"><Trash2 size={14} /></button>}
+              right={recent.length > 0 && <button onClick={clearRecent} className="rounded-lg p-1 text-slate-500 transition hover:text-rose-400" title="Clear recent"><Trash2 size={14} /></button>}
             >
               <div className="space-y-2">
                 {!recent.length && <p className="text-sm text-slate-500">No recent searches yet.</p>}
-                {recent.map((term, idx) => (
+                {recent.map((term) => (
                   <div key={term} className="search-hub-list-row flex items-center justify-between rounded-xl border px-3 py-2">
                     <button onClick={() => launchSearch(term)} className="truncate text-left text-sm font-semibold text-slate-800 dark:text-slate-200">
                       {term}
                     </button>
                     <div className="flex items-center gap-1">
-                      <span className="text-[11px] text-slate-500">{`${10 - Math.floor(idx / 2)}:${idx % 2 ? "45" : "15"} AM`}</span>
                       <button onClick={() => togglePin(term)} className="p-1 text-slate-500 transition hover:text-indigo-400 dark:hover:text-indigo-300" title="Pin query">
                         <Pin size={12} />
                       </button>
@@ -576,33 +635,11 @@ export default function Search() {
               </div>
             </SectionCard>
 
-            <SectionCard title="Smart Suggestions" className="search-hub-info-card">
-              <div className="space-y-2">
-                {smartSuggestions.map((item) => (
-                  <button key={item.label} onClick={() => launchSearch(item.label)} className="search-hub-list-row flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left">
-                    <span className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">{item.label}</span>
-                    <span className="search-hub-pill-count rounded-lg px-2 py-0.5 text-[11px] font-black">{item.count}</span>
-                  </button>
-                ))}
-              </div>
-            </SectionCard>
+
 
             <SectionCard
               title="Saved Searches"
               className="search-hub-info-card"
-              right={
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPinned([]);
-                    localStorage.removeItem(PINNED_KEY);
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-indigo-400 dark:hover:text-indigo-300"
-                >
-                  <PinOff size={12} />
-                  Manage
-                </button>
-              }
             >
               <div className="space-y-2">
                 {!pinned.length && <p className="text-sm text-slate-500">Pin searches to keep them here.</p>}
@@ -620,22 +657,7 @@ export default function Search() {
             </SectionCard>
           </div>
 
-          <SectionCard title="Search Shortcuts" subtitle="Keyboard-friendly navigation" className="search-hub-shortcuts-card">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-              {[
-                { key: "Ctrl + K", label: "Global Search" },
-                { key: "Ctrl + I", label: "Search Invoices" },
-                { key: "Ctrl + R", label: "Search Repairs" },
-                { key: "Ctrl + P", label: "Search Products" },
-                { key: "Ctrl + C", label: "Search Customers" },
-              ].map((shortcut) => (
-                <div key={shortcut.key} className="search-hub-shortcut-item rounded-xl border p-3">
-                  <span className="search-hub-keycap mb-2 inline-flex rounded-lg px-2 py-1 text-[10px] font-black">{shortcut.key}</span>
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{shortcut.label}</p>
-                </div>
-              ))}
-            </div>
-          </SectionCard>
+
         </div>
       )}
 
@@ -643,7 +665,7 @@ export default function Search() {
         <>
           <div className="search-hub-filter-block space-y-3 rounded-2xl border p-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-slate-400"><Filter size={13} className="text-indigo-300" />Filters</span>
+              <span className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400"><Filter size={13} className="text-indigo-700 dark:text-indigo-300" />Filters</span>
               {visibleFilters.map((f) => (
                 <button
                   key={f.id}
@@ -651,7 +673,7 @@ export default function Search() {
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                     activeFilter === f.id
                       ? "bg-indigo-500 text-white shadow-lg shadow-indigo-500/30"
-                      : "border border-white/10 bg-white/5 text-slate-300 hover:border-indigo-300/60"
+                      : "border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 text-token-text-secondary dark:text-slate-300 hover:border-indigo-300/60"
                   }`}
                 >
                   {f.icon}
@@ -666,7 +688,7 @@ export default function Search() {
                   setStatusFilter("all");
                   setStockFilter("all");
                 }}
-                className="rounded-xl border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-400 transition hover:text-slate-200"
+                className="rounded-xl border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 transition hover:text-slate-200"
               >
                 Clear filters
               </button>
@@ -674,13 +696,13 @@ export default function Search() {
 
             <div className="flex flex-wrap items-center gap-3">
               {(activeFilter === "all" || activeFilter === "repairs") && (
-                <div className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 p-1">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-token-border-subtle dark:border-white/15 bg-surface-ground dark:bg-white/5 p-1">
                   {[
                     { id: "all", label: "Repairs: All" },
                     { id: "pending", label: "Pending" },
                     { id: "completed", label: "Completed" },
                   ].map((s) => (
-                    <button key={s.id} onClick={() => setStatusFilter(s.id)} className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${statusFilter === s.id ? "bg-sky-500 text-white" : "text-slate-400"}`}>
+                    <button key={s.id} onClick={() => setStatusFilter(s.id)} className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${statusFilter === s.id ? "bg-sky-500 text-white" : "text-slate-500 dark:text-slate-400"}`}>
                       {s.label}
                     </button>
                   ))}
@@ -688,30 +710,30 @@ export default function Search() {
               )}
 
               {(activeFilter === "all" || activeFilter === "inventory") && (
-                <div className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 p-1">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-token-border-subtle dark:border-white/15 bg-surface-ground dark:bg-white/5 p-1">
                   {[
                     { id: "all", label: "Stock: All" },
                     { id: "low", label: "Low (<=3)" },
                   ].map((s) => (
-                    <button key={s.id} onClick={() => setStockFilter(s.id)} className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${stockFilter === s.id ? "bg-emerald-500 text-white" : "text-slate-400"}`}>
+                    <button key={s.id} onClick={() => setStockFilter(s.id)} className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${stockFilter === s.id ? "bg-emerald-500 text-white" : "text-slate-500 dark:text-slate-400"}`}>
                       {s.label}
                     </button>
                   ))}
                 </div>
               )}
 
-              <div className="ml-auto inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 p-1">
+              <div className="ml-auto inline-flex items-center gap-1 rounded-xl border border-token-border-subtle dark:border-white/15 bg-surface-ground dark:bg-white/5 p-1">
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${viewMode === "list" ? "bg-indigo-500 text-white" : "text-slate-400"}`}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${viewMode === "list" ? "bg-indigo-500 text-white" : "text-slate-500 dark:text-slate-400"}`}
                 >
                   <Rows3 size={12} /> Dense List
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode("sections")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${viewMode === "sections" ? "bg-indigo-500 text-white" : "text-slate-400"}`}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${viewMode === "sections" ? "bg-indigo-500 text-white" : "text-slate-500 dark:text-slate-400"}`}
                 >
                   <PanelsTopLeft size={12} /> Sections
                 </button>
@@ -722,7 +744,7 @@ export default function Search() {
           {loading && (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-20 animate-pulse rounded-2xl border border-white/10 bg-white/5" />
+                <div key={i} className="h-20 animate-pulse rounded-2xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5" />
               ))}
             </div>
           )}
@@ -761,8 +783,8 @@ export default function Search() {
                               </td>
                               <td className="min-w-0 px-4 py-3">
                                 <button type="button" onClick={() => openResult(row)} className="block max-w-[420px] text-left">
-                                  <p className="truncate text-sm font-bold text-slate-100"><Highlight text={getResultLabel(row.type, row.item)} query={query} /></p>
-                                  <p className="truncate text-[11px] text-slate-400"><Highlight text={getResultMeta(row.type, row.item)} query={query} /></p>
+                                  <p className="truncate text-sm font-bold text-slate-700 dark:text-slate-100"><Highlight text={getResultLabel(row.type, row.item)} query={query} /></p>
+                                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400"><Highlight text={getResultMeta(row.type, row.item)} query={query} /></p>
                                 </button>
                               </td>
                               <td className="px-4 py-3"><Badge tone={status.tone}>{status.label}</Badge></td>
@@ -789,11 +811,11 @@ export default function Search() {
                       {groupedResults.customers.map((c) => {
                         const idx = flatResults.findIndex((f) => f.type === "customers" && f.item.id === c.id);
                         return (
-                          <div key={c.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-indigo-400 bg-indigo-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={c.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-indigo-400 bg-indigo-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate(`/customers/${c.id}`)} className="text-left">
-                              <p className="text-sm font-bold text-slate-100"><Highlight text={c.name} query={query} /></p>
-                              <p className="text-xs text-slate-400"><Highlight text={c.phone} query={query} /></p>
-                              {c.email && <p className="text-xs text-slate-400"><Highlight text={c.email} query={query} /></p>}
+                              <p className="text-sm font-bold text-slate-700 dark:text-slate-100"><Highlight text={c.name} query={query} /></p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={c.phone} query={query} /></p>
+                              {c.email && <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={c.email} query={query} /></p>}
                             </button>
                             <div className="flex items-center gap-1">
                               <Button size="sm" variant="ghost" onClick={() => navigate(`/customers/${c.id}`)}>Open</Button>
@@ -812,10 +834,10 @@ export default function Search() {
                       {groupedResults.repairs.map((r) => {
                         const idx = flatResults.findIndex((f) => f.type === "repairs" && f.item.id === r.id);
                         return (
-                          <div key={r.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-sky-400 bg-sky-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={r.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-sky-400 bg-sky-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate(`/repairs?id=${r.id}`)} className="text-left">
                               <p className="text-xs font-black text-sky-500"><Highlight text={r.ticket_no} query={query} /></p>
-                              <p className="text-sm font-bold text-slate-100"><Highlight text={r.device_model} query={query} /></p>
+                              <p className="text-sm font-bold text-slate-700 dark:text-slate-100"><Highlight text={r.device_model} query={query} /></p>
                             </button>
                             <div className="flex items-center gap-2">
                               <Badge tone={isRepairDelivered(r.status) || String(r.status || "").toLowerCase() === "completed" ? "green" : "amber"}>
@@ -836,14 +858,14 @@ export default function Search() {
                       {groupedResults.inventory.map((i) => {
                         const idx = flatResults.findIndex((f) => f.type === "inventory" && f.item.id === i.id);
                         return (
-                          <div key={i.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-emerald-400 bg-emerald-500/10" : "border-white/10 bg-white/[0.02]"}`}>
-                            <button onClick={() => navigate("/inventory/products", { state: { search: i.sku || i.barcode || i.name } })} className="text-left">
-                              <p className="text-sm font-bold text-slate-100"><Highlight text={i.name} query={query} /></p>
-                              <p className="text-[11px] font-mono text-slate-400"><Highlight text={i.sku} query={query} /></p>
+                          <div key={i.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-emerald-400 bg-emerald-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
+                            <button onClick={() => navigate(`/inventory/products?q=${encodeURIComponent(i.sku || i.barcode || i.name || "")}`)} className="text-left">
+                              <p className="text-sm font-bold text-slate-700 dark:text-slate-100"><Highlight text={i.name} query={query} /></p>
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400"><Highlight text={i.sku} query={query} /></p>
                             </button>
                             <div className="flex items-center gap-2">
                               <Badge tone={(i.quantity || 0) <= 3 ? "red" : "green"}>Qty {i.quantity}</Badge>
-                              <Button size="sm" variant="ghost" onClick={() => navigate("/inventory/products", { state: { search: i.sku || i.barcode || i.name } })}>Open</Button>
+                              <Button size="sm" variant="ghost" onClick={() => navigate(`/inventory/products?q=${encodeURIComponent(i.sku || i.barcode || i.name || "")}`)}>Open</Button>
                             </div>
                           </div>
                         );
@@ -858,13 +880,13 @@ export default function Search() {
                       {groupedResults.sales.map((s) => {
                         const idx = flatResults.findIndex((f) => f.type === "sales" && f.item.id === s.id);
                         return (
-                          <div key={s.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-indigo-400 bg-indigo-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={s.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-indigo-400 bg-indigo-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate(`/invoice/${s.id}`)} className="text-left">
                               <p className="text-sm font-black text-indigo-500"><Highlight text={s.invoice_no} query={query} /></p>
-                              <p className="text-xs text-slate-400">{new Date(s.created_at).toLocaleDateString()}</p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">{new Date(s.created_at).toLocaleDateString()}</p>
                             </button>
                             <div className="flex items-center gap-2">
-                              <p className="text-sm font-black text-slate-100">LKR {Number(s.total || 0).toLocaleString()}</p>
+                              <p className="text-sm font-black text-slate-700 dark:text-slate-100">LKR {Number(s.total || 0).toLocaleString()}</p>
                               <Button size="sm" variant="ghost" onClick={() => navigate(`/invoice/${s.id}`)}>Open</Button>
                             </div>
                           </div>
@@ -880,14 +902,14 @@ export default function Search() {
                       {groupedResults.payments.map((payment) => {
                         const idx = flatResults.findIndex((f) => f.type === "payments" && f.item.id === payment.id);
                         return (
-                          <div key={payment.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-emerald-400 bg-emerald-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={payment.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-emerald-400 bg-emerald-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate("/pos")} className="text-left">
-                              <p className="text-sm font-black text-emerald-300"><Highlight text={payment.payment_ref} query={query} /></p>
-                              <p className="text-xs text-slate-400"><Highlight text={`${payment.counterparty || "-"} | ${payment.method || "-"}`} query={query} /></p>
+                              <p className="text-sm font-black text-emerald-700 dark:text-emerald-300"><Highlight text={payment.payment_ref} query={query} /></p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={`${payment.counterparty || "-"} | ${payment.method || "-"}`} query={query} /></p>
                             </button>
                             <div className="flex items-center gap-2">
                               <Badge tone={payment.direction === "out" ? "amber" : "green"}>{payment.direction === "out" ? "Outgoing" : "Incoming"}</Badge>
-                              <p className="text-sm font-black text-slate-100">LKR {Number(payment.amount || 0).toLocaleString()}</p>
+                              <p className="text-sm font-black text-slate-700 dark:text-slate-100">LKR {Number(payment.amount || 0).toLocaleString()}</p>
                             </div>
                           </div>
                         );
@@ -902,14 +924,14 @@ export default function Search() {
                       {groupedResults.purchase_orders.map((po) => {
                         const idx = flatResults.findIndex((f) => f.type === "purchase_orders" && f.item.id === po.id);
                         return (
-                          <div key={po.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-blue-400 bg-blue-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={po.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-blue-400 bg-blue-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate("/purchase")} className="text-left">
-                              <p className="text-sm font-black text-blue-300"><Highlight text={po.po_number} query={query} /></p>
-                              <p className="text-xs text-slate-400"><Highlight text={po.supplier_name || "Unknown supplier"} query={query} /></p>
+                              <p className="text-sm font-black text-blue-700 dark:text-blue-300"><Highlight text={po.po_number} query={query} /></p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={po.supplier_name || "Unknown supplier"} query={query} /></p>
                             </button>
                             <div className="flex items-center gap-2">
                               <Badge tone={po.status === "Received" ? "green" : "amber"}>{po.status}</Badge>
-                              <p className="text-sm font-black text-slate-100">LKR {Number(po.total_cost || 0).toLocaleString()}</p>
+                              <p className="text-sm font-black text-slate-700 dark:text-slate-100">LKR {Number(po.total_cost || 0).toLocaleString()}</p>
                             </div>
                           </div>
                         );
@@ -924,10 +946,10 @@ export default function Search() {
                       {groupedResults.warranty.map((w) => {
                         const idx = flatResults.findIndex((f) => f.type === "warranty" && f.item.id === w.id);
                         return (
-                          <div key={w.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-violet-400 bg-violet-500/10" : "border-white/10 bg-white/[0.02]"}`}>
-                            <button onClick={() => navigate("/warranty")} className="text-left">
-                              <p className="text-sm font-black text-violet-300"><Highlight text={w.warranty_code} query={query} /></p>
-                              <p className="text-xs text-slate-400"><Highlight text={`${w.customer_name || "-"} | ${w.product_or_service_name || "-"}`} query={query} /></p>
+                          <div key={w.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-violet-400 bg-violet-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
+                            <button onClick={() => navigate(`/warranty?id=${w.id}`)} className="text-left">
+                              <p className="text-sm font-black text-violet-700 dark:text-violet-300"><Highlight text={w.warranty_code} query={query} /></p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={`${w.customer_name || "-"} | ${w.product_or_service_name || "-"}`} query={query} /></p>
                             </button>
                             <Badge tone={w.status === "Active" ? "green" : w.status === "Expired" ? "red" : "amber"}>{w.status}</Badge>
                           </div>
@@ -943,10 +965,10 @@ export default function Search() {
                       {groupedResults.suppliers.map((s) => {
                         const idx = flatResults.findIndex((f) => f.type === "suppliers" && f.item.id === s.id);
                         return (
-                          <div key={s.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-rose-400 bg-rose-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={s.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-rose-400 bg-rose-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate("/inventory/suppliers")} className="text-left">
-                              <p className="text-sm font-bold text-slate-100"><Highlight text={s.name} query={query} /></p>
-                              <p className="text-xs text-slate-400"><Highlight text={s.contact} query={query} /></p>
+                              <p className="text-sm font-bold text-slate-700 dark:text-slate-100"><Highlight text={s.name} query={query} /></p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={s.contact} query={query} /></p>
                               {s.email && <p className="text-xs text-slate-500"><Highlight text={s.email} query={query} /></p>}
                             </button>
                             <Button size="sm" variant="ghost" onClick={() => navigate("/inventory/suppliers")}>Open</Button>
@@ -963,14 +985,14 @@ export default function Search() {
                       {groupedResults.expenses.map((expense) => {
                         const idx = flatResults.findIndex((f) => f.type === "expenses" && f.item.id === expense.id);
                         return (
-                          <div key={expense.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-amber-400 bg-amber-500/10" : "border-white/10 bg-white/[0.02]"}`}>
+                          <div key={expense.id} className={`search-hub-result-row flex items-center justify-between rounded-xl border px-3 py-2 ${idx === activeIndex ? "border-amber-400 bg-amber-500/10" : "border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.02]"}`}>
                             <button onClick={() => navigate("/expenses")} className="text-left">
-                              <p className="text-sm font-black text-amber-300"><Highlight text={expense.expense_code} query={query} /></p>
-                              <p className="text-xs text-slate-400"><Highlight text={`${expense.vendor_name || "-"} | ${expense.category || "-"}`} query={query} /></p>
+                              <p className="text-sm font-black text-amber-700 dark:text-amber-300"><Highlight text={expense.expense_code} query={query} /></p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400"><Highlight text={`${expense.vendor_name || "-"} | ${expense.category || "-"}`} query={query} /></p>
                             </button>
                             <div className="flex items-center gap-2">
                               <Badge tone={expense.status === "Paid" ? "green" : expense.status === "Rejected" ? "red" : "amber"}>{expense.status}</Badge>
-                              <p className="text-sm font-black text-slate-100">LKR {Number(expense.amount || 0).toLocaleString()}</p>
+                              <p className="text-sm font-black text-slate-700 dark:text-slate-100">LKR {Number(expense.amount || 0).toLocaleString()}</p>
                             </div>
                           </div>
                         );
@@ -983,10 +1005,10 @@ export default function Search() {
 
                 {viewMode === "sections" && !loading && results && flatResults.length === 0 && (
                   <SectionCard title="No matches found" subtitle={`No results for "${query}"`} className="search-hub-result-card">
-                    <p className="mb-3 text-xs text-slate-400">Try clearing filters, shortening the term, or searching by phone, invoice number, repair ticket, SKU, IMEI, or serial.</p>
+                    <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">Try clearing filters, shortening the term, or searching by phone, invoice number, repair ticket, SKU, IMEI, or serial.</p>
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" variant="secondary" onClick={() => navigate("/customers")}> <Plus size={13} /> Create Customer</Button>
-                      <Button size="sm" variant="secondary" onClick={() => navigate("/repairs")}> <Plus size={13} /> Create Repair</Button>
+                      <Button size="sm" variant="secondary" onClick={() => navigate("/repairs?create=1")}> <Plus size={13} /> Create Repair</Button>
                       <Button size="sm" variant="ghost" onClick={() => setQuery(query.slice(0, -1))}>Try shorter term</Button>
                     </div>
                   </SectionCard>
@@ -1001,7 +1023,7 @@ export default function Search() {
                       <Badge tone="indigo" className="text-[10px] uppercase">{selected.type}</Badge>
                       {selected.type === "customers" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.name}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.name}</p>
                           <p className="text-slate-500">Phone: {selected.item.phone}</p>
                           {selected.item.email && <p className="text-slate-500">Email: {selected.item.email}</p>}
                           <div className="flex gap-2 pt-2">
@@ -1012,7 +1034,7 @@ export default function Search() {
                       )}
                       {selected.type === "repairs" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.ticket_no}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.ticket_no}</p>
                           <p className="text-slate-500">Device: {selected.item.device_model}</p>
                           <Badge tone={selected.item.status === "Completed" ? "green" : "amber"}>{selected.item.status}</Badge>
                           <div className="pt-2">
@@ -1022,19 +1044,19 @@ export default function Search() {
                       )}
                       {selected.type === "inventory" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.name}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.name}</p>
                           <p className="text-slate-500">SKU: {selected.item.sku}</p>
                           <Badge tone={(selected.item.quantity || 0) <= 3 ? "red" : "green"}>Qty {selected.item.quantity}</Badge>
                           <div className="pt-2">
-                            <Button size="sm" onClick={() => navigate("/inventory/products", { state: { search: selected.item.sku || selected.item.barcode || selected.item.name } })}>Open Item</Button>
+                            <Button size="sm" onClick={() => navigate(`/inventory/products?q=${encodeURIComponent(selected.item.sku || selected.item.barcode || selected.item.name || "")}`)}>Open Item</Button>
                           </div>
                         </>
                       )}
                       {selected.type === "sales" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.invoice_no}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.invoice_no}</p>
                           <p className="text-slate-500">Date: {new Date(selected.item.created_at).toLocaleString()}</p>
-                          <p className="font-black text-emerald-300">LKR {Number(selected.item.total || 0).toLocaleString()}</p>
+                          <p className="font-black text-emerald-700 dark:text-emerald-300">LKR {Number(selected.item.total || 0).toLocaleString()}</p>
                           <div className="pt-2">
                             <Button size="sm" onClick={() => navigate(`/invoice/${selected.item.id}`)}>Open Invoice</Button>
                           </div>
@@ -1042,10 +1064,10 @@ export default function Search() {
                       )}
                       {selected.type === "payments" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.payment_ref}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.payment_ref}</p>
                           <p className="text-slate-500">{selected.item.counterparty || "-"}</p>
                           <p className="text-slate-500">Method: {selected.item.method || "-"}</p>
-                          <p className="font-black text-emerald-300">LKR {Number(selected.item.amount || 0).toLocaleString()}</p>
+                          <p className="font-black text-emerald-700 dark:text-emerald-300">LKR {Number(selected.item.amount || 0).toLocaleString()}</p>
                           <div className="pt-2">
                             <Button size="sm" onClick={() => navigate("/pos")}>Open Payments</Button>
                           </div>
@@ -1053,7 +1075,7 @@ export default function Search() {
                       )}
                       {selected.type === "purchase_orders" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.po_number}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.po_number}</p>
                           <p className="text-slate-500">Supplier: {selected.item.supplier_name || "-"}</p>
                           <Badge tone={selected.item.status === "Received" ? "green" : "amber"}>{selected.item.status}</Badge>
                           <div className="pt-2">
@@ -1063,17 +1085,17 @@ export default function Search() {
                       )}
                       {selected.type === "warranty" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.warranty_code}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.warranty_code}</p>
                           <p className="text-slate-500">Customer: {selected.item.customer_name || "-"}</p>
                           <p className="text-slate-500">IMEI/Serial: {selected.item.imei_or_serial || selected.item.serial_number || "-"}</p>
                           <div className="pt-2">
-                            <Button size="sm" onClick={() => navigate("/warranty")}>Open Warranty</Button>
+                            <Button size="sm" onClick={() => navigate(`/warranty?id=${selected.item.id}`)}>Open Warranty</Button>
                           </div>
                         </>
                       )}
                       {selected.type === "suppliers" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.name}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.name}</p>
                           <p className="text-slate-500">Contact: {selected.item.contact || "-"}</p>
                           {selected.item.email && <p className="text-slate-500">Email: {selected.item.email}</p>}
                           <div className="pt-2">
@@ -1083,10 +1105,10 @@ export default function Search() {
                       )}
                       {selected.type === "expenses" && (
                         <>
-                          <p className="font-bold text-slate-100">{selected.item.expense_code}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-100">{selected.item.expense_code}</p>
                           <p className="text-slate-500">Vendor: {selected.item.vendor_name || "-"}</p>
                           <p className="text-slate-500">Category: {selected.item.category || "-"}</p>
-                          <p className="font-black text-amber-300">LKR {Number(selected.item.amount || 0).toLocaleString()}</p>
+                          <p className="font-black text-amber-700 dark:text-amber-300">LKR {Number(selected.item.amount || 0).toLocaleString()}</p>
                           <div className="pt-2">
                             <Button size="sm" onClick={() => navigate("/expenses")}>Open Expenses</Button>
                           </div>

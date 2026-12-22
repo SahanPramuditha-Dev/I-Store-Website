@@ -118,20 +118,29 @@ def sync_reservation_advance_totals(db: Session, reservation_id: int | None) -> 
     reservation.balance_due = as_money(max(0.0, float(reservation.estimated_total or 0) - paid_total))
 
 
-def get_reserved_qty_for_item(db: Session, item_id: int, exclude_reservation_id: int | None = None) -> int:
+def get_reserved_quantities(
+    db: Session, item_ids: list[int], exclude_reservation_id: int | None = None
+) -> dict[int, int]:
+    if not item_ids:
+        return {}
     filters = [
-        ProductReservation.product_id == int(item_id),
+        ProductReservation.product_id.in_(item_ids),
         ProductReservation.status.in_(RESERVATION_STATUS_RESERVES_STOCK),
     ]
     if exclude_reservation_id:
         filters.append(ProductReservation.id != int(exclude_reservation_id))
-    reserved_qty = (
-        db.query(func.coalesce(func.sum(ProductReservation.quantity), 0))
+    rows = (
+        db.query(ProductReservation.product_id, func.sum(ProductReservation.quantity))
         .filter(and_(*filters))
-        .scalar()
-        or 0
+        .group_by(ProductReservation.product_id)
+        .all()
     )
-    return int(reserved_qty or 0)
+    return {int(item_id): int(quantity or 0) for item_id, quantity in rows}
+
+
+def get_reserved_qty_for_item(db: Session, item_id: int, exclude_reservation_id: int | None = None) -> int:
+    item_id = int(item_id)
+    return get_reserved_quantities(db, [item_id], exclude_reservation_id).get(item_id, 0)
 
 
 def available_advances_query(
@@ -168,6 +177,14 @@ def available_advances_query(
         .all()
     )
     return [row for row in rows if calc_advance_remaining(row) > 0]
+
+
+def record_checkout_payment_balances(payments: list[InvoicePayment], final_balance: float) -> None:
+    """Walk checkout tender entries backwards from the settled invoice balance."""
+    balance = as_money(final_balance)
+    for payment in reversed(payments):
+        payment.balance_after = balance
+        balance = as_money(balance + float(payment.amount))
 
 
 def apply_advance_to_invoice(

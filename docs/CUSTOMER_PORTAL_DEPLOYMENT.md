@@ -82,3 +82,50 @@ They must stay unavailable until implemented and tested.
 Do not set `PORTAL_ENABLED=true` until the real ERP organization and branch,
 licensing mapping, POS sync outbox, WhatsApp delivery bridge, Worker origin, and
 receipt-to-OTP-to-private-bill denial tests have all been verified in staging.
+
+## Private ERP portal reads
+
+The ERP now accepts Worker requests for bill detail, JSON download, and repair and warranty lists and details when
+`CLOUDFLARE_PORTAL_READS_ENABLED=true`. Keep it disabled until staging
+verification passes. Configure the ERP with the existing Cloudflare store,
+organization, branch and POS receipt-link key settings. Set
+`POS_PORTAL_API_TOKEN` on both services and set
+`CLOUDFLARE_PORTAL_WORKER_RECEIPT_SECRET` in ERP to the Worker's
+`RECEIPT_TOKEN_SECRET`. The Worker receipt signing secret and POS receipt-link
+key are distinct. Provision secrets through deployment configuration.
+
+The ERP serves the bill that established the current customer session.
+Test detail and download, switched invoice and branch references, changed
+phone or customer identity, revocation and missing configuration. The
+D1-backed bill list continues to use its existing Worker route.
+
+## Private ERP portal submissions
+
+Enable repair enquiries and warranty claims in staging with
+`CLOUDFLARE_PORTAL_SUBMISSIONS_ENABLED=true` alongside the existing private
+read configuration. Enquiries enter the repair queue as pending intake.
+Warranty claims enter as pending inspection. Identical submissions for the
+same receipt and customer return the existing request. The request history
+also includes appointments and feedback. Apply migration 20261123_0023 before
+serving requests. Staff with repair view/edit access can review their branch's
+requests at GET /portal/staff/requests and PATCH /portal/staff/requests/{id}.
+Appointments start pending, and changing a confirmed appointment returns it
+to pending review. Staff can confirm or decline appointments and mark feedback
+reviewed.
+
+## WhatsApp receipt resend
+
+The Worker can request a resend for the bill that established the current
+session. Private reads, submissions and Cloudflare bill sync must be enabled,
+and the receipt must still have an eligible private link. The ERP schedules
+delivery to the verified customer number and records its status in the
+WhatsApp log. A repeated POST returns the same request within the UTC day.
+Provider acceptance records sent status. If the process stops during delivery,
+authorized staff can review the invoice's delivery history after five minutes.
+Check the WhatsApp sender's history and record the outcome and how it was
+verified. Confirming that the receipt was unsent allows one controlled retry.
+The ERP does not automatically replay an uncertain send.
+
+In staging, verify a paired sender and use a synthetic sale. Check receipt
+access, resend deduplication, actual delivery, revocation, appointment and
+feedback submission, and staff review before enabling customer traffic.

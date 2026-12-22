@@ -50,19 +50,19 @@ const DEFAULTS = {
 
 function RowToggle({ label, checked, onChange, hint, icon: Icon }) {
   return (
-    <label className="flex items-center justify-between rounded-xl border border-white/10 bg-black/20 p-3 text-xs hover:border-cyan-500/40 transition-colors">
+    <label className="flex items-center justify-between rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-3 text-xs hover:border-cyan-500/40 transition-colors">
       <div className="flex items-start space-x-2.5 pr-4">
-        {Icon && <Icon className="w-4 h-4 text-cyan-400 mt-0.5 shrink-0" />}
+        {Icon && <Icon className="w-4 h-4 text-cyan-700 dark:text-cyan-400 mt-0.5 shrink-0" />}
         <div>
-          <p className="font-semibold text-slate-200">{label}</p>
-          {hint && <p className="text-[10px] text-slate-400 mt-0.5">{hint}</p>}
+          <p className="font-semibold text-slate-700 dark:text-slate-200">{label}</p>
+          {hint && <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{hint}</p>}
         </div>
       </div>
       <input 
         type="checkbox" 
         checked={!!checked} 
         onChange={(e) => onChange(e.target.checked)} 
-        className="w-4 h-4 rounded text-cyan-500 focus:ring-cyan-500 focus:ring-offset-0 bg-slate-800 border-slate-700"
+        className="w-4 h-4 rounded text-cyan-500 focus:ring-cyan-500 focus:ring-offset-0 dark:bg-slate-800 dark:border-slate-700"
       />
     </label>
   );
@@ -131,28 +131,30 @@ export default function CustomerPortalSettingsPanel({
   return (
     <SettingsSectionShell
       title="Customer Portal & Cloud Vault Settings"
-      description="Configure live customer self-service features, digital receipt URLs, warranty certificates, and loyalty conversion rates."
-      icon={Globe}
-      validationErrors={validate(merged)}
-      onSave={onSaveSection}
+      sectionValue={sectionValue}
+      defaults={DEFAULTS}
+      onSectionChange={onSectionChange}
+      onSaveSection={onSaveSection}
       saving={saving}
-      onResetDefaults={() => onSectionChange(DEFAULTS)}
+      toast={toast}
+      confirm={confirm}
+      validate={validate}
     >
       <div className="space-y-6">
         
         {/* Live URL & Cloud Access Hub */}
         <SectionCard title="Live Customer Portal Connection">
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/40 via-blue-950/30 to-indigo-950/40 border border-cyan-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="p-4 rounded-2xl bg-surface-ground dark:bg-gradient-to-r dark:from-cyan-950/40 dark:via-blue-950/30 dark:to-indigo-950/40 border border-cyan-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center space-x-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span className="text-xs font-bold text-cyan-300 uppercase tracking-wider">Live Customer Portal URL</span>
+                  <span className="text-xs font-bold text-cyan-700 dark:text-cyan-300 uppercase tracking-wider">Live Customer Portal URL</span>
                 </div>
-                <p className="text-xs font-mono font-bold text-white break-all">
+                <p className="text-xs font-mono font-bold text-slate-900 dark:text-white break-all">
                   {liveStoreUrl}
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Printed automatically on smart invoice QR codes and shared via WhatsApp billing.
                 </p>
               </div>
@@ -161,9 +163,9 @@ export default function CustomerPortalSettingsPanel({
                 <button
                   type="button"
                   onClick={handleCopyUrl}
-                  className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer border border-white/10"
+                  className="px-3 py-2 bg-surface-ground dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-token-text-primary rounded-xl text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer border border-token-border-subtle dark:border-white/10"
                 >
-                  {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedUrl ? "Copied" : "Copy Link"}</span>
                 </button>
                 <a
@@ -180,7 +182,7 @@ export default function CustomerPortalSettingsPanel({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Portal Base Domain / URL</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Portal Base Domain / URL</span>
                 <Input
                   value={merged.portal_config.portal_base_url}
                   onChange={(e) => update("portal_config", "portal_base_url", e.target.value)}
@@ -189,7 +191,7 @@ export default function CustomerPortalSettingsPanel({
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Store Tenant Slug</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Store Tenant Slug</span>
                 <Input
                   value={merged.portal_config.custom_store_slug}
                   onChange={(e) => update("portal_config", "custom_store_slug", e.target.value)}
@@ -257,7 +259,7 @@ export default function CustomerPortalSettingsPanel({
         <SectionCard title="Loyalty & Rewards Conversion Rules">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">LKR Spend Per 1 Point Earned</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">LKR Spend Per 1 Point Earned</span>
               <Input
                 type="number"
                 value={merged.loyalty_rules.lkr_spent_per_loyalty_point}
@@ -267,7 +269,7 @@ export default function CustomerPortalSettingsPanel({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">LKR Discount Per 1 Point Redeemed</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">LKR Discount Per 1 Point Redeemed</span>
               <Input
                 type="number"
                 value={merged.loyalty_rules.lkr_discount_per_point_redeemed}
@@ -277,7 +279,7 @@ export default function CustomerPortalSettingsPanel({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Minimum Points To Redeem</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Minimum Points To Redeem</span>
               <Input
                 type="number"
                 value={merged.loyalty_rules.min_points_for_redemption}
@@ -292,7 +294,7 @@ export default function CustomerPortalSettingsPanel({
         <SectionCard title="Portal Hero & WhatsApp Integration">
           <div className="space-y-4 text-xs">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Portal Hero Headline</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Portal Hero Headline</span>
               <Input
                 value={merged.branding_and_content.hero_heading}
                 onChange={(e) => update("branding_and_content", "hero_heading", e.target.value)}
@@ -300,17 +302,17 @@ export default function CustomerPortalSettingsPanel({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Portal Subtitle / Introduction</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Portal Subtitle / Introduction</span>
               <textarea
                 rows={2}
-                className="field text-xs text-slate-200"
+                className="field text-xs text-slate-700 dark:text-slate-200"
                 value={merged.branding_and_content.hero_subheading}
                 onChange={(e) => update("branding_and_content", "hero_subheading", e.target.value)}
               />
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Default WhatsApp Support Greeting</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Default WhatsApp Support Greeting</span>
               <Input
                 value={merged.branding_and_content.whatsapp_greeting_text}
                 onChange={(e) => update("branding_and_content", "whatsapp_greeting_text", e.target.value)}
@@ -324,20 +326,20 @@ export default function CustomerPortalSettingsPanel({
         <SectionCard title="Store Policy Modal Text">
           <div className="space-y-4 text-xs">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Warranty Coverage Terms</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Warranty Coverage Terms</span>
               <textarea
                 rows={2}
-                className="field text-xs text-slate-200"
+                className="field text-xs text-slate-700 dark:text-slate-200"
                 value={merged.policy_terms.warranty_coverage_scope}
                 onChange={(e) => update("policy_terms", "warranty_coverage_scope", e.target.value)}
               />
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Repair Service SLA Terms</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Repair Service SLA Terms</span>
               <textarea
                 rows={2}
-                className="field text-xs text-slate-200"
+                className="field text-xs text-slate-700 dark:text-slate-200"
                 value={merged.policy_terms.repair_service_sla}
                 onChange={(e) => update("policy_terms", "repair_service_sla", e.target.value)}
               />

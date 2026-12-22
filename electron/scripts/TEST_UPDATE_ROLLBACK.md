@@ -1,13 +1,13 @@
-# iStore Update-Rollback Smoke Test
+# E Store Update-Rollback Smoke Test
 
-A comprehensive end-to-end test that validates the production reliability workflow for database backup, update simulation, and automatic rollback on failure.
+This smoke test simulates SQLite backup and recovery with disposable data. The Windows installer lifecycle test exercises the compiled installer separately.
 
 ## What it validates
 
 ✓ **Database backup creation** – Confirms pre-install backups are created with SHA256 checksums
 ✓ **Backup file integrity** – Verifies backup files exist and are readable
 ✓ **Update failure simulation** – Corrupts the database to simulate an update failure scenario
-✓ **Automatic rollback** – Confirms the database is restored from backup when operations fail
+✓ **Simulated restore** – Confirms the smoke test can restore its database from the backup
 ✓ **WAL cleanup** – Ensures SQLite WAL/SHM companion files are cleaned up after restore
 ✓ **Update event logging** – Validates all critical update lifecycle events are logged
 

@@ -1,5 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from math import ceil
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_permission
@@ -12,6 +14,8 @@ from app.models import (
     InventoryItem,
     PurchaseOrder,
     PurchaseOrderItem,
+    Sale,
+    SaleItem,
     StockMovement,
     Supplier,
     SupplierLedgerEntry,
@@ -319,6 +323,49 @@ def create_po(request: Request, payload: PurchaseOrderIn, db: Session = Depends(
         .first()
     )
     return _serialize_po(po, include_items=True, include_grns=True)
+
+
+@router.get('/suggestions', dependencies=[Depends(require_permission("purchasing.view"))])
+def order_suggestions(request: Request, db: Session = Depends(get_db), _=Depends(get_current_user)):
+    """Low stock grouped by supplier, with a quantity that covers the next 30 days and leaves out what is already ordered."""
+    threshold = func.coalesce(InventoryItem.low_stock_threshold, 5)
+    items = (
+        scope_query(db.query(InventoryItem), InventoryItem, request)
+        .filter(InventoryItem.is_deleted.is_not(True), func.coalesce(InventoryItem.quantity, 0) <= threshold)
+        .order_by(InventoryItem.name.asc()).all()
+    )
+    ids = [item.id for item in items]
+    sold = dict(
+        scope_query(db.query(SaleItem.item_id, func.sum(SaleItem.quantity)).join(Sale, Sale.id == SaleItem.sale_id), Sale, request)
+        .filter(
+            SaleItem.item_id.in_(ids), Sale.is_voided.is_not(True), Sale.is_return.is_not(True),
+            Sale.created_at >= utcnow() - timedelta(days=30),
+        ).group_by(SaleItem.item_id).all()
+    ) if ids else {}
+    on_order = dict(
+        scope_query(
+            db.query(PurchaseOrderItem.item_id, func.sum(PurchaseOrderItem.quantity))
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.po_id), PurchaseOrder, request,
+        ).filter(PurchaseOrderItem.item_id.in_(ids), PurchaseOrder.status.notin_(["Received", "Cancelled"]))
+        .group_by(PurchaseOrderItem.item_id).all()
+    ) if ids else {}
+    names = dict(scope_query(db.query(Supplier.id, Supplier.name), Supplier, request).all())
+    groups: dict[int | None, dict] = {}
+    for item in items:
+        supplier_id = item.supplier_id if item.supplier_id in names else None
+        stock, coming = float(item.quantity or 0), float(on_order.get(item.id) or 0)
+        low = float(item.low_stock_threshold if item.low_stock_threshold is not None else 5)
+        needed = ceil(max(low * 2, float(sold.get(item.id) or 0) + low) - stock - coming)
+        if needed <= 0:
+            continue
+        group = groups.setdefault(supplier_id, {
+            "supplier_id": supplier_id, "supplier_name": names.get(supplier_id), "items": [],
+        })
+        group["items"].append({
+            "item_id": item.id, "item_name": item.name, "sku": item.sku, "stock": stock, "on_order": coming,
+            "sold_30_days": float(sold.get(item.id) or 0), "quantity": needed, "unit_cost": float(item.cost_price or 0),
+        })
+    return sorted(groups.values(), key=lambda group: (group["supplier_id"] is None, str(group["supplier_name"] or "").lower()))
 
 
 @router.get('/reconciliation', dependencies=[Depends(require_permission("purchasing.view"))])

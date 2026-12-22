@@ -1287,7 +1287,7 @@ export default function POS() {
         setSelectedReturnItem(null);
         setReturnQuantity(1);
         setReturnNotes("");
-        navigate(`/returns?invoice=${encodeURIComponent(returnInvoicePayload.selected_invoice.invoice_no)}`);
+        navigate(`/returns?tab=create&invoice=${encodeURIComponent(returnInvoicePayload.selected_invoice.invoice_no)}`);
       } catch (err) {
         toast(err.response?.data?.detail || err.response?.data?.message || "Return case creation failed", "error");
       } finally {
@@ -1453,7 +1453,7 @@ export default function POS() {
     const billUrl = `${portalBase}/invoice/${invNo}?token=${token}&name=${encodeURIComponent(custName)}&total=${totalAmt.toFixed(2)}&subtotal=${subtotalAmt.toFixed(2)}&disc=${discountAmt.toFixed(2)}&phone=${encodeURIComponent(cleanedPhone)}&method=${encodeURIComponent(payMethod)}&item=${encodeURIComponent(firstItem)}&warranty=${firstItemWarrantyMonths}&warranty_days=${firstItemWarrantyDays}`;
     const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&data=${encodeURIComponent(billUrl)}&format=png&margin=12`;
 
-    const message = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *I-Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing I-Store! Have a wonderful day!_`;
+    const message = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *E Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing E Store! Have a wonderful day!_`;
 
     try {
       const res = await api.post("/api/whatsapp/send-direct", {
@@ -1511,7 +1511,7 @@ export default function POS() {
     const portalBase = "https://i-store-customer-portal-one.vercel.app";
     const billUrl = `${portalBase}/invoice/${invNo}?token=${token}&name=${encodeURIComponent(custName)}&total=${totalAmt.toFixed(2)}&subtotal=${subtotalAmt.toFixed(2)}&disc=${discountAmt.toFixed(2)}&phone=${encodeURIComponent(cleanedPhone)}&method=${encodeURIComponent(payMethod)}&item=${encodeURIComponent(firstItem)}&warranty=${firstItemWarrantyMonths}&warranty_days=${firstItemWarrantyDays}`;
 
-    const message = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *I-Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing I-Store! Have a wonderful day!_`;
+    const message = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *E Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing E Store! Have a wonderful day!_`;
     const whatsappUrl = cleanedPhone ? `https://wa.me/${cleanedPhone}?text=${encodeURIComponent(message)}` : `https://wa.me/?text=${encodeURIComponent(message)}`;
     window.open(whatsappUrl, "_blank");
     toast("Opening WhatsApp Web link...", "info");
@@ -1551,7 +1551,7 @@ export default function POS() {
     const portalBase = "https://i-store-customer-portal-one.vercel.app";
     const billUrl = `${portalBase}/invoice/${invNo}?token=${token}&name=${encodeURIComponent(custName)}&total=${totalAmt.toFixed(2)}&subtotal=${subtotalAmt.toFixed(2)}&disc=${discountAmt.toFixed(2)}&phone=${encodeURIComponent(cleanedPhone)}&method=${encodeURIComponent(payMethod)}&item=${encodeURIComponent(firstItem)}&warranty=${firstItemWarrantyMonths}&warranty_days=${firstItemWarrantyDays}`;
 
-    const message = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *I-Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing I-Store! Have a wonderful day!_`;
+    const message = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *E Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*\n\n📄 *View & Download Digital Bill:*\n${billUrl}\n\n🛡️ *Warranty & Digital Records:*\nYour warranty coverage and device serial numbers are digitally registered with your bill.\n\n📞 *Support Hotline:* +94 77 123 4567\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing E Store! Have a wonderful day!_`;
 
     const whatsappUrl = cleanedPhone ? `https://wa.me/${cleanedPhone}?text=${encodeURIComponent(message)}` : `https://wa.me/?text=${encodeURIComponent(message)}`;
     window.open(whatsappUrl, "_blank");
@@ -1729,11 +1729,11 @@ export default function POS() {
         <div className="min-h-0 flex flex-col bg-white dark:bg-slate-900/40 backdrop-blur-md border border-slate-200 dark:border-white/5 rounded-2xl overflow-hidden shadow-sm">
           <div className="p-3 border-b border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-900/50 space-y-2 shrink-0">
             <div className="relative">
-              <Barcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+              <Barcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
               <input 
                 ref={barcodeRef}
                 autoFocus
-                className="w-full bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl py-2 pl-9 pr-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                className="w-full bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl py-2 pl-9 pr-4 text-sm text-slate-900 dark:text-white placeholder:text-token-text-muted focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 placeholder="Scan Barcode (Enter)"
                 value={scanCode}
                 onChange={e => setScanCode(e.target.value)}
@@ -1741,10 +1741,10 @@ export default function POS() {
               />
             </div>
             <div className="relative">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
               <input 
                 ref={productSearchRef}
-                className="w-full bg-white dark:bg-black/20 border border-slate-300 dark:border-white/5 rounded-xl py-2 pl-9 pr-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-white dark:bg-black/20 border border-slate-300 dark:border-white/5 rounded-xl py-2 pl-9 pr-4 text-sm text-slate-900 dark:text-white placeholder:text-token-text-muted focus:outline-none focus:border-indigo-500"
                 placeholder="Search products..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
@@ -1788,7 +1788,7 @@ export default function POS() {
                   <div>
                     <div className="text-sm font-bold text-white flex items-center gap-2">
                       Quick Add Manual Item
-                      <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Express</span>
+                      <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-500/30">Express</span>
                     </div>
                     <div className="text-[11px] text-slate-400">Inline entry keeps focus stable for POS cashiers.</div>
                   </div>
@@ -1796,7 +1796,7 @@ export default function POS() {
                 <button 
                   type="button" 
                   onClick={() => { setQuickAddOpen(false); resetQuickAdd(); }} 
-                  className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                  className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 p-1.5 text-token-text-secondary dark:text-slate-400 hover:text-token-text-primary hover:bg-slate-200 dark:hover:bg-white/10 transition-colors"
                   title="Close"
                 >
                   <X size={14} />
@@ -1824,22 +1824,22 @@ export default function POS() {
               {/* Stats & Live Total Preview */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-medium text-indigo-300 flex items-center gap-1">
+                  <span className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-medium text-indigo-800 dark:text-indigo-300 flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
                     Matches: {quickAddStats.matches}
                   </span>
-                  <span className="rounded-full border border-white/10 bg-black/40 px-2.5 py-0.5 text-[10px] font-medium text-slate-300 flex items-center gap-1">
+                  <span className="rounded-full border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/40 px-2.5 py-0.5 text-[10px] font-medium text-token-text-secondary dark:text-slate-300 flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
                     Stock hint: {quickAddStats.stockHint ?? "-"}
                   </span>
-                  <span className="rounded-full border border-white/10 bg-black/40 px-2.5 py-0.5 text-[10px] font-medium text-slate-300 flex items-center gap-1">
+                  <span className="rounded-full border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/40 px-2.5 py-0.5 text-[10px] font-medium text-token-text-secondary dark:text-slate-300 flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                     Price hint: {quickAddStats.priceHint ? `LKR ${Math.round(quickAddStats.priceHint).toLocaleString()}` : "-"}
                   </span>
                 </div>
 
                 {Number(quickAddForm.sale_price || 0) > 0 && (
-                  <div className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-bold text-xs flex items-center gap-1.5 ml-auto">
+                  <div className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-800 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5 ml-auto">
                     <span className="text-[11px] font-normal text-emerald-400/80">Item Total:</span>
                     <span className="text-emerald-300 font-extrabold text-xs">
                       LKR {(Number(quickAddForm.sale_price || 0) * Number(quickAddForm.quantity || 1)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1853,7 +1853,7 @@ export default function POS() {
                 <button 
                   type="button" 
                   onClick={() => setQuickAddOptional((v) => !v)} 
-                  className="flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 font-semibold transition-colors bg-indigo-500/10 hover:bg-indigo-500/20 px-2.5 py-1 rounded-lg border border-indigo-500/20"
+                  className="flex items-center gap-1.5 text-xs text-indigo-800 dark:text-indigo-400 hover:text-indigo-300 font-semibold transition-colors bg-indigo-500/10 hover:bg-indigo-500/20 px-2.5 py-1 rounded-lg border border-indigo-500/20"
                 >
                   <ChevronDown size={14} className={quickAddOptional ? "rotate-180 transition-transform duration-200" : "transition-transform duration-200"} />
                   {quickAddOptional ? "Hide Optional Details" : "+ More Item Details (SKU, Cost, Tax, Discount)"}
@@ -1862,7 +1862,7 @@ export default function POS() {
 
               {/* Optional Fields */}
               {quickAddOptional ? (
-                <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 p-3 bg-black/40 rounded-xl border border-white/10 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 p-3 bg-surface-ground dark:bg-black/40 rounded-xl border border-token-border-subtle dark:border-white/10 animate-in fade-in slide-in-from-top-2 duration-200">
                   <Input label="SKU / Product Code" name="sku" value={quickAddForm.sku} onChange={handleQuickAddChange} placeholder="Auto-generated if empty" />
                   <Input label="Cost Price (LKR)" type="text" inputMode="decimal" autoComplete="off" name="cost_price" value={quickAddForm.cost_price} onChange={handleQuickAddChange} placeholder="0.00" />
                   <Input label="Tax Rate (%)" type="text" inputMode="decimal" autoComplete="off" name="tax_rate" value={quickAddForm.tax_rate} onChange={handleQuickAddChange} placeholder="0" />
@@ -1874,7 +1874,7 @@ export default function POS() {
                       value={quickAddForm.description}
                       onChange={handleQuickAddChange}
                       placeholder="Brief details about the item..."
-                      className="w-full min-h-[64px] rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none transition-all"
+                      className="w-full min-h-[64px] rounded-xl border border-token-border-interactive bg-surface-input px-3 py-2 text-xs text-token-text-primary placeholder:text-token-text-muted focus:border-indigo-500 focus:outline-none transition-all"
                     />
                   </div>
                 </div>
@@ -1906,7 +1906,7 @@ export default function POS() {
                   className="relative overflow-hidden group border border-amber-500/40 hover:border-amber-400/80 bg-gradient-to-b from-amber-950/40 via-slate-900/90 to-slate-950 px-3 py-2.5 rounded-xl text-left transition-all shadow-md disabled:opacity-60"
                 >
                   <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-400 group-hover:bg-amber-500/30 transition-colors">
+                    <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-400 group-hover:bg-amber-500/30 transition-colors">
                       <FileText size={16} />
                     </div>
                     <div>
@@ -1923,7 +1923,7 @@ export default function POS() {
                   className="relative overflow-hidden group border border-indigo-400/40 hover:border-indigo-300 bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 px-3 py-2.5 rounded-xl text-left transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-60"
                 >
                   <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-white/20 text-white shadow-sm">
+                    <div className="p-1.5 rounded-lg bg-surface-ground dark:bg-white/20 text-token-text-primary shadow-sm">
                       <PackagePlus size={16} />
                     </div>
                     <div>
@@ -2054,7 +2054,7 @@ export default function POS() {
                <Wrench size={16} className="text-indigo-600 dark:text-indigo-400" />
                <input 
                  ref={repairTicketRef}
-                 className="min-w-[220px] bg-white border border-indigo-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:border-indigo-500 dark:bg-black/40 dark:border-indigo-500/30 dark:text-white dark:placeholder:text-slate-400 flex-1 shadow-sm"
+                 className="min-w-[220px] bg-white border border-indigo-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 placeholder:text-token-text-muted outline-none focus:border-indigo-500 dark:bg-black/40 dark:border-indigo-500/30 dark:text-white flex-1 shadow-sm"
                  placeholder="Link Repair Ticket No. (e.g. R-1001)"
                  value={repairTicketNo}
                  onChange={e => setRepairTicketNo(e.target.value)}
@@ -2072,7 +2072,7 @@ export default function POS() {
                <Clock size={16} className="text-cyan-600 dark:text-cyan-300" />
                <input
                  ref={reservationRef}
-                 className="min-w-[240px] bg-white border border-cyan-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:border-cyan-500 dark:bg-black/40 dark:border-cyan-500/30 dark:text-white dark:placeholder:text-slate-400 flex-1 shadow-sm"
+                 className="min-w-[240px] bg-white border border-cyan-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 placeholder:text-token-text-muted outline-none focus:border-cyan-500 dark:bg-black/40 dark:border-cyan-500/30 dark:text-white flex-1 shadow-sm"
                  placeholder="Reservation No. (e.g. RSV-2026-000001)"
                  value={reservationNo}
                  onChange={e => setReservationNo(e.target.value)}
@@ -2089,7 +2089,7 @@ export default function POS() {
             <div className="p-3 bg-rose-50 border-b border-rose-200 dark:bg-rose-900/20 dark:border-rose-500/20 flex flex-wrap gap-2 items-center shrink-0">
                <CornerUpLeft size={16} className="text-rose-600 dark:text-rose-400" />
                <input
-                 className="min-w-[240px] bg-white border border-rose-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:border-rose-500 dark:bg-black/40 dark:border-rose-500/30 dark:text-white dark:placeholder:text-slate-400 flex-1 shadow-sm"
+                 className="min-w-[240px] bg-white border border-rose-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 placeholder:text-token-text-muted outline-none focus:border-rose-500 dark:bg-black/40 dark:border-rose-500/30 dark:text-white flex-1 shadow-sm"
                  placeholder="Invoice number, customer, or phone"
                  value={returnInvoiceLookup}
                  onChange={e => setReturnInvoiceLookup(e.target.value)}
@@ -2112,7 +2112,7 @@ export default function POS() {
           {/* Cart Table Area */}
           <div className="flex-1 overflow-auto custom-scrollbar p-0">
              {hasNegativeMargin && (
-               <div className="sticky top-0 z-20 bg-rose-500/20 border-b-2 border-rose-500/50 p-2 flex items-center gap-2 text-rose-400 text-xs font-bold">
+               <div className="sticky top-0 z-20 bg-rose-500/20 border-b-2 border-rose-500/50 p-2 flex items-center gap-2 text-rose-800 dark:text-rose-400 text-xs font-bold">
                  <AlertCircle size={14} /> Negative margin detected on one or more items
                </div>
              )}
@@ -2214,7 +2214,7 @@ export default function POS() {
            </div>
 
           {false && (
-          <div className="shrink-0 bg-slate-950 border-t border-white/10 p-4 shadow-[0_-10px_40px_rgba(0,0,0,0.5)]">
+          <div className="shrink-0 bg-surface-ground dark:bg-slate-950 border-t border-token-border-subtle dark:border-white/10 p-4 shadow-[0_-10px_40px_rgba(0,0,0,0.5)]">
             <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3 mb-4">
               
               <div className="space-y-3 min-w-0">
@@ -2228,10 +2228,10 @@ export default function POS() {
                     customers={customersFetch.data || []}
                     placeholder="Walk-in Customer"
                   />
-                  <button onClick={() => setShowNewCustomerModal(true)} className="px-2.5 py-2 rounded-lg bg-white/10 border border-white/10 text-[11px] font-bold hover:bg-white/20 whitespace-nowrap shrink-0">+New</button>
+                  <button onClick={() => setShowNewCustomerModal(true)} className="px-2.5 py-2 rounded-lg bg-surface-ground dark:bg-white/10 border border-token-border-subtle dark:border-white/10 text-[11px] font-bold hover:bg-slate-200 dark:hover:bg-white/20 whitespace-nowrap shrink-0">+New</button>
                 </div>
                 {customerId && (
-                  <div className="rounded-lg border border-white/10 bg-black/20 p-2">
+                  <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2">
                     <div className="flex items-center justify-between">
                       <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Available Advances</p>
                       <span className="text-[10px] font-bold text-emerald-300">Applied: LKR {Math.round(appliedAdvanceTotal).toLocaleString()}</span>
@@ -2251,7 +2251,7 @@ export default function POS() {
                             </div>
                             <input
                               type="number"
-                              className="bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-right"
+                              className="bg-surface-input border border-token-border-interactive rounded px-2 py-1 text-[11px] text-right"
                               min={0}
                               max={Number(row.remaining_amount || 0)}
                               value={selectedAdvanceMap[row.id] || ""}
@@ -2262,7 +2262,7 @@ export default function POS() {
                               }}
                             />
                             <button
-                              className="rounded border border-white/10 bg-white/5 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/10"
+                              className="rounded border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 py-1 text-[10px] font-bold text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
                               onClick={() => {
                                 const maxAmount = Number(row.remaining_amount || 0);
                                 setSelectedAdvanceMap((prev) => ({ ...prev, [row.id]: maxAmount }));
@@ -2297,7 +2297,7 @@ export default function POS() {
                             </div>
                             <input
                               type="number"
-                              className="bg-black/40 border border-cyan-500/20 rounded px-2 py-1 text-[11px] text-right"
+                              className="bg-surface-input border border-cyan-500/20 rounded px-2 py-1 text-[11px] text-right"
                               min={0}
                               max={Number(row.remaining_amount || 0)}
                               value={selectedCreditMap[row.id] || ""}
@@ -2308,7 +2308,7 @@ export default function POS() {
                               }}
                             />
                             <button
-                              className="rounded border border-cyan-400/20 bg-cyan-500/10 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20"
+                              className="rounded border border-cyan-400/20 bg-cyan-500/10 py-1 text-[10px] font-bold text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/20"
                               onClick={() => {
                                 const maxAmount = Number(row.remaining_amount || 0);
                                 setSelectedCreditMap((prev) => ({ ...prev, [row.id]: maxAmount }));
@@ -2327,7 +2327,7 @@ export default function POS() {
                     <button 
                       key={m}
                       onClick={() => setPaymentMethod(m)}
-                      className={`py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all ${paymentMethod === m ? "bg-indigo-600/20 border-indigo-500 text-indigo-300" : "bg-black/20 border-white/10 text-slate-500 hover:text-slate-300 hover:border-white/20"}`}
+                      className={`py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all ${paymentMethod === m ? "bg-indigo-600/20 border-indigo-500 text-indigo-800 dark:text-indigo-300" : "bg-surface-ground dark:bg-black/20 border-token-border-subtle dark:border-white/10 text-slate-500 hover:text-slate-300 hover:border-white/20"}`}
                     >
                       {m === "Bank Transfer" ? "Bank" : m === "Store Credit" ? "Credit" : m}
                     </button>
@@ -2339,7 +2339,7 @@ export default function POS() {
                       <button
                         key={i}
                         onClick={() => setCashReceived(i === 0 ? Math.round(dueAfterCredits) : Math.round(amt))}
-                        className="flex-1 rounded-md border border-white/10 bg-white/5 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/10"
+                        className="flex-1 rounded-md border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/5 py-1 text-[10px] font-bold text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10"
                       >
                         {i === 0 ? "Exact" : `${amt}`}
                       </button>
@@ -2349,7 +2349,7 @@ export default function POS() {
               </div>
 
               <div className="space-y-2 min-w-0">
-                <div className="bg-black/20 border border-white/5 rounded-lg p-3">
+                <div className="bg-surface-ground dark:bg-black/20 border border-token-border-subtle dark:border-white/5 rounded-lg p-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Percent size={14} className="text-indigo-300" />
@@ -2386,18 +2386,18 @@ export default function POS() {
                   </div>
                 </div>
                 {paymentMethod === "Cash" && (
-                  <div className="flex items-center justify-between bg-black/20 border border-white/5 rounded-lg px-3 py-1.5 focus-within:border-emerald-500/50">
+                  <div className="flex items-center justify-between bg-surface-ground dark:bg-black/20 border border-token-border-subtle dark:border-white/5 rounded-lg px-3 py-1.5 focus-within:border-emerald-500/50">
                     <span className="text-xs text-slate-400 font-medium flex items-center gap-2"><Banknote size={12} /> <span className="font-semibold">Cash Given</span></span>
                     <input aria-label="Cash given amount" ref={cashInputRef} type="number" className="w-36 bg-transparent text-right text-sm font-bold text-emerald-400 outline-none" placeholder="Enter amount or use quick buttons" value={cashReceived} onChange={e => setCashReceived(e.target.value)} />
                   </div>
                 )}
                 {paymentMethod === "Mixed" && (
                   <>
-                    <div className="flex items-center justify-between bg-black/20 border border-white/5 rounded-lg px-3 py-1.5">
+                    <div className="flex items-center justify-between bg-surface-ground dark:bg-black/20 border border-token-border-subtle dark:border-white/5 rounded-lg px-3 py-1.5">
                       <span className="text-xs text-slate-400 font-medium flex items-center gap-1"><Banknote size={12}/> Cash</span>
                       <input ref={cashInputRef} type="number" className="w-28 bg-transparent text-right text-sm font-bold text-emerald-400 outline-none" placeholder="0" value={cashReceived} onChange={e => setCashReceived(e.target.value)} />
                     </div>
-                    <div className="flex items-center justify-between bg-black/20 border border-white/5 rounded-lg px-3 py-1.5">
+                    <div className="flex items-center justify-between bg-surface-ground dark:bg-black/20 border border-token-border-subtle dark:border-white/5 rounded-lg px-3 py-1.5">
                       <span className="text-xs text-slate-400 font-medium flex items-center gap-1"><CreditCard size={12}/> Card</span>
                       <input type="number" className="w-28 bg-transparent text-right text-sm font-bold text-sky-400 outline-none" placeholder="0" value={cardAmount} onChange={e => setCardAmount(e.target.value)} />
                     </div>
@@ -2407,7 +2407,7 @@ export default function POS() {
                   </>
                 )}
                 {(paymentMethod === "Card" || paymentMethod === "Bank Transfer" || paymentMethod === "Mixed") && (
-                  <div className="flex items-center justify-between bg-black/20 border border-white/5 rounded-lg px-3 py-1.5">
+                  <div className="flex items-center justify-between bg-surface-ground dark:bg-black/20 border border-token-border-subtle dark:border-white/5 rounded-lg px-3 py-1.5">
                     <span className="text-xs text-slate-400 font-medium">Ref No.</span>
                     <input
                       ref={paymentRefInputRef}
@@ -2428,17 +2428,17 @@ export default function POS() {
             </div>
 
             <div className="flex flex-wrap gap-2.5">
-              <button onClick={clearCart} className="p-3 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 rounded-xl transition-colors shrink-0" title="Clear Cart (ESC)">
+              <button onClick={clearCart} className="p-3 bg-rose-500/10 text-rose-800 dark:text-rose-400 hover:bg-rose-500/20 rounded-xl transition-colors shrink-0" title="Clear Cart (ESC)">
                 <Trash2 size={20} />
               </button>
-              <button onClick={printReceipt} disabled={!lastSale} className={`p-3 rounded-xl transition-colors shrink-0 ${lastSale ? 'bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20' : 'bg-white/5 text-slate-500 cursor-not-allowed'}`} title="Print Last Receipt (Ctrl+P)">
+              <button onClick={printReceipt} disabled={!lastSale} className={`p-3 rounded-xl transition-colors shrink-0 ${lastSale ? 'bg-indigo-500/10 text-indigo-800 dark:text-indigo-400 hover:bg-indigo-500/20' : 'bg-white/5 text-slate-500 cursor-not-allowed'}`} title="Print Last Receipt (Ctrl+P)">
                 <Printer size={20} />
               </button>
-              <button onClick={suspendCurrentCart} className="p-3 rounded-xl transition-colors shrink-0 bg-white/5 text-slate-300 hover:bg-white/10 relative" title="Suspend Cart">
+              <button onClick={suspendCurrentCart} className="p-3 rounded-xl transition-colors shrink-0 bg-surface-ground dark:bg-white/5 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 relative" title="Suspend Cart">
                 <Save size={20} />
                 {pendingSync && <span className="absolute top-1 right-1 w-2 h-2 bg-amber-400 rounded-full animate-pulse" title="Auto-saving..." />}
               </button>
-              <button onClick={() => setShowSuspendPicker(true)} className="p-3 rounded-xl transition-colors shrink-0 bg-white/5 text-slate-300 hover:bg-white/10" title="Resume Cart">
+              <button onClick={() => setShowSuspendPicker(true)} className="p-3 rounded-xl transition-colors shrink-0 bg-surface-ground dark:bg-white/5 text-token-text-secondary dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10" title="Resume Cart">
                 <FolderOpen size={20} />
               </button>
               <button 
@@ -2762,7 +2762,7 @@ export default function POS() {
                           }`}
                         >
                           <span className="flex items-center gap-1.5">
-                            <IconComponent size={13} className={isActive ? "text-indigo-600 dark:text-indigo-300" : "text-slate-400 dark:text-slate-500"} />
+                            <IconComponent size={13} className={isActive ? "text-indigo-600 dark:text-indigo-300" : "text-slate-500 dark:text-slate-400"} />
                             {item.label}
                           </span>
                           <span className={`rounded px-1 py-0.5 text-[8px] font-bold border ${isActive ? "bg-indigo-100 dark:bg-indigo-500/30 border-indigo-200 dark:border-indigo-400/40 text-indigo-700 dark:text-indigo-200" : "bg-slate-100 dark:bg-black/40 border-slate-200 dark:border-white/5 text-slate-500"}`}>
@@ -2785,7 +2785,7 @@ export default function POS() {
                             aria-label="Cash given amount"
                             ref={cashInputRef}
                             type="number"
-                            className="w-32 bg-white dark:bg-black/60 border border-emerald-300 dark:border-emerald-500/40 rounded-lg px-2.5 py-1 text-right text-base font-black text-emerald-800 dark:text-emerald-300 outline-none focus:border-emerald-400 placeholder:text-slate-400 dark:placeholder:text-slate-600"
+                            className="w-32 bg-white dark:bg-black/60 border border-emerald-300 dark:border-emerald-500/40 rounded-lg px-2.5 py-1 text-right text-base font-black text-emerald-800 dark:text-emerald-300 outline-none focus:border-emerald-400 placeholder:text-token-text-muted "
                             placeholder="0.00"
                             value={cashReceived}
                             onChange={e => setCashReceived(e.target.value)}
@@ -2861,7 +2861,7 @@ export default function POS() {
                       <input
                         ref={paymentRefInputRef}
                         type="text"
-                        className="w-full max-w-[180px] bg-transparent text-right text-xs font-bold text-sky-700 dark:text-sky-300 outline-none placeholder:text-slate-400 dark:placeholder:text-slate-600"
+                        className="w-full max-w-[180px] bg-transparent text-right text-xs font-bold text-sky-700 dark:text-sky-300 outline-none placeholder:text-token-text-muted "
                         placeholder="Card/Bank reference..."
                         value={paymentReference}
                         onChange={(e) => setPaymentReference(e.target.value)}
@@ -2979,7 +2979,7 @@ export default function POS() {
                     <button
                       type="button"
                       onClick={() => navigate("/returns")}
-                      className="rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-rose-200 hover:bg-rose-500/30 transition shadow-sm shrink-0 whitespace-nowrap"
+                      className="rounded-lg bg-rose-500/20 border border-rose-500/40 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-rose-800 dark:text-rose-200 hover:bg-rose-500/30 transition shadow-sm shrink-0 whitespace-nowrap"
                     >
                       Open Full Returns Page
                     </button>
@@ -2991,7 +2991,7 @@ export default function POS() {
                     <div className="relative">
                       <input
                         type="text"
-                        className="w-full rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-slate-950/80 px-3 py-2 pl-8 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none focus:border-indigo-500 dark:focus:border-indigo-400/80 transition"
+                        className="w-full rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-slate-950/80 px-3 py-2 pl-8 text-sm text-slate-900 dark:text-white placeholder:text-token-text-muted outline-none focus:border-indigo-500 dark:focus:border-indigo-400/80 transition"
                         placeholder="Invoice #, customer name, or phone"
                         value={returnInvoiceLookup}
                         onChange={(e) => setReturnInvoiceLookup(e.target.value)}
@@ -3002,7 +3002,7 @@ export default function POS() {
                           }
                         }}
                       />
-                      <Search size={14} className="absolute left-2.5 top-3 text-slate-400 dark:text-slate-500" />
+                      <Search size={14} className="absolute left-2.5 top-3 text-slate-500 dark:text-slate-400" />
                     </div>
                     <button
                       type="button"
@@ -3067,7 +3067,7 @@ export default function POS() {
                                       ? "bg-indigo-600 text-white shadow-sm"
                                       : isEligible
                                         ? "bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/20"
-                                        : "bg-slate-200 dark:bg-white/5 text-slate-400 dark:text-slate-500"
+                                        : "bg-slate-200 dark:bg-white/5 text-slate-500 dark:text-slate-400"
                                   }`}>
                                     {isSelected ? "Selected" : isEligible ? "Select" : "Returned"}
                                   </span>
@@ -3095,15 +3095,15 @@ export default function POS() {
                       <div className="grid gap-2 sm:grid-cols-2">
                         <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-500 dark:text-slate-400">
                           Action
-                          <select
+                          <Select minWidth={0} aria-label="Return action"
                             value={returnAction}
                             onChange={(e) => setReturnAction(e.target.value)}
-                            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-white/10 bg-white dark:bg-slate-950/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-indigo-500 dark:focus:border-indigo-400"
-                          >
+                            className="mt-1"
+                  >
                             <option value="refund">Refund Money</option>
                             <option value="exchange">Exchange Product</option>
                             <option value="store_credit">Issue Store Credit</option>
-                          </select>
+                          </Select>
                         </label>
                         <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-500 dark:text-slate-400">
                           Quantity
@@ -3280,7 +3280,7 @@ export default function POS() {
         {productDetail && (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar p-4 grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-4">
-              <div className="h-[120px] rounded-xl border border-white/10 bg-black/30 grid place-items-center overflow-hidden">
+              <div className="h-[120px] rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/30 grid place-items-center overflow-hidden">
                 {productDetail.image_url ? (
                   <img src={productDetail.image_url} alt={productDetail.name} className="h-full w-full object-cover" />
                 ) : (
@@ -3301,7 +3301,7 @@ export default function POS() {
                   <MetaItem label="Serial Tracking" value={productDetail.has_serials ? "Enabled" : "Disabled"} />
                 </div>
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+                  <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/30 px-3 py-2">
                     <p className="text-[10px] uppercase tracking-wider text-slate-500">Cost Price</p>
                     <p className="text-sm font-bold text-slate-200">Rs. {Number(productDetail.cost_price || 0).toLocaleString()}</p>
                   </div>
@@ -3319,7 +3319,7 @@ export default function POS() {
               </div>
             </div>
             <div className="px-4 pb-1 text-[11px] text-slate-500">Tip: long-press card, right-click, or tap info icon to open this panel.</div>
-            <div className="p-4 border-t border-white/10 bg-black/20 flex gap-2">
+            <div className="p-4 border-t border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 flex gap-2">
               <button
                 onClick={() => {
                   addItem(productDetail);
@@ -3329,7 +3329,7 @@ export default function POS() {
               >
                 Add To Cart
               </button>
-              <button onClick={() => setProductDetail(null)} className="px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-bold py-2.5">
+              <button onClick={() => setProductDetail(null)} className="px-4 rounded-xl bg-surface-ground dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-token-text-secondary dark:text-slate-200 font-bold py-2.5">
                 Close
               </button>
             </div>
@@ -3349,7 +3349,7 @@ export default function POS() {
             <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
               {!suspendedCarts.length && <p className="text-sm text-slate-500 text-center py-8">No suspended carts</p>}
               {suspendedCarts.map((s) => (
-                <button key={s.token} onClick={() => resumeSuspendedCart(s.token)} className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] p-3 hover:bg-white/[0.06]">
+                <button key={s.token} onClick={() => resumeSuspendedCart(s.token)} className="w-full text-left rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-white/[0.03] p-3 hover:bg-slate-200 dark:hover:bg-white/[0.06]">
                   <div className="flex justify-between text-sm font-bold text-slate-200">
                     <span>{s.token}</span>
                     <span>{s.cart.length} items</span>
@@ -3370,7 +3370,7 @@ export default function POS() {
             <button
               type="button"
               onClick={closeSaleCompleteModal}
-              className="w-full rounded-xl bg-white/5 px-4 py-2 text-sm font-bold text-slate-200 hover:bg-white/10 transition-colors"
+              className="w-full rounded-xl bg-surface-ground dark:bg-white/5 px-4 py-2 text-sm font-bold text-token-text-secondary dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/10 transition-colors"
             >
               Done
             </button>
@@ -3428,7 +3428,7 @@ export default function POS() {
                 <button
                   type="button"
                   onClick={shareOnWhatsAppWeb}
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 px-3 py-3 text-xs font-black uppercase tracking-wider text-emerald-300 transition hover:bg-emerald-500/30"
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 px-3 py-3 text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 transition hover:bg-emerald-500/30"
                 >
                   <Share2 size={15} /> Share Web
                 </button>
@@ -3437,7 +3437,7 @@ export default function POS() {
               <button
                 type="button"
                 onClick={shareOnWhatsAppWeb}
-                className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 px-4 py-3 text-xs font-black uppercase tracking-wider text-emerald-300 transition hover:bg-emerald-500/30"
+                className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 px-4 py-3 text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 transition hover:bg-emerald-500/30"
               >
                 <Share2 size={15} /> Share on WhatsApp Web
               </button>
@@ -3446,7 +3446,7 @@ export default function POS() {
               type="button"
               onClick={printReceipt}
               disabled={!lastSale}
-              className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-slate-100 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-2xl bg-surface-ground dark:bg-white/5 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-token-text-secondary dark:text-slate-100 transition hover:bg-slate-200 dark:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Printer size={16} /> Print Invoice
             </button>
@@ -3454,14 +3454,14 @@ export default function POS() {
               type="button"
               onClick={sendReceiptEmail}
               disabled={!lastSale}
-              className="flex items-center justify-center gap-2 rounded-2xl bg-sky-500/10 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-sky-200 transition hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-2xl bg-sky-500/10 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-sky-800 dark:text-sky-200 transition hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Mail size={16} /> Email Invoice
             </button>
             <button
               type="button"
               onClick={viewInvoice}
-              className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-slate-100 transition hover:bg-white/10"
+              className="flex items-center justify-center gap-2 rounded-2xl bg-surface-ground dark:bg-white/5 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-token-text-secondary dark:text-slate-100 transition hover:bg-slate-200 dark:hover:bg-white/10"
             >
               <Eye size={16} /> View Invoice
             </button>
@@ -3472,7 +3472,7 @@ export default function POS() {
                   setShowNewCustomerModal(true);
                   closeSaleCompleteModal();
                 }}
-                className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-amber-200 transition hover:bg-amber-500/20"
+                className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500/10 px-4 py-3 text-sm font-black uppercase tracking-[0.12em] text-amber-800 dark:text-amber-200 transition hover:bg-amber-500/20"
               >
                 <Plus size={16} /> Add Customer
               </button>
@@ -3491,12 +3491,12 @@ export default function POS() {
         }
       >
             <div className="p-4 space-y-3 flex-1 overflow-y-auto custom-scrollbar">
-              <input className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white" placeholder="Name" value={newCustomer.name} onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })} />
-              <input className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white" placeholder="Phone" value={newCustomer.phone} onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })} />
-              <input className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white" placeholder="Email (optional)" value={newCustomer.email} onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })} />
-              <input className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white" placeholder="Address (optional)" value={newCustomer.address} onChange={(e) => setNewCustomer({ ...newCustomer, address: e.target.value })} />
+              <input className="w-full bg-surface-input border border-token-border-interactive rounded-lg p-2 text-sm text-token-text-primary" placeholder="Name" value={newCustomer.name} onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })} />
+              <input className="w-full bg-surface-input border border-token-border-interactive rounded-lg p-2 text-sm text-token-text-primary" placeholder="Phone" value={newCustomer.phone} onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })} />
+              <input className="w-full bg-surface-input border border-token-border-interactive rounded-lg p-2 text-sm text-token-text-primary" placeholder="Email (optional)" value={newCustomer.email} onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })} />
+              <input className="w-full bg-surface-input border border-token-border-interactive rounded-lg p-2 text-sm text-token-text-primary" placeholder="Address (optional)" value={newCustomer.address} onChange={(e) => setNewCustomer({ ...newCustomer, address: e.target.value })} />
             </div>
-            <div className="p-4 border-t border-white/10 bg-black/20">
+            <div className="p-4 border-t border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
               <button onClick={createCustomerQuick} className="w-full py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-all">Create & Attach</button>
             </div>
       </AppModal>
@@ -3526,7 +3526,7 @@ export default function POS() {
 
 function MetaItem({ label, value, mono = false }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-black/20 px-2.5 py-2">
+    <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-2.5 py-2">
       <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
       <p className={`mt-0.5 text-xs text-slate-200 ${mono ? "font-mono" : ""}`}>{value}</p>
     </div>

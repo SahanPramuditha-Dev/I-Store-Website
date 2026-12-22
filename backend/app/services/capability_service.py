@@ -1,7 +1,7 @@
 """
 capability_service.py
 =====================
-Central capability resolver & enforcement engine for E-Store ERP.
+Central capability resolver & enforcement engine for E Store ERP.
 
 Hierarchy:
 Effective Capability = Subscription Entitlement AND (Organization Override OR Industry Default)

@@ -1,5 +1,5 @@
 /**
- * local-db.js  –  I-Store Electron Local Database Engine
+ * local-db.js  –  E Store Electron Local Database Engine
  * =========================================================
  * Phase 4: Offline-First SQLite Adapter
  *

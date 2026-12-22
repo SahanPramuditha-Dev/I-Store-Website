@@ -394,10 +394,10 @@ export default function ActivityLog() {
       <div className="h-full min-h-0 grid place-items-center">
         <div className="panel p-8 max-w-2xl text-center">
           <div className="inline-flex h-14 w-14 rounded-2xl border border-rose-400/35 bg-rose-500/15 items-center justify-center mb-4">
-            <Lock className="text-rose-300" size={24} />
+            <Lock className="text-rose-700 dark:text-rose-300" size={24} />
           </div>
-          <h2 className="text-2xl font-black text-white">Owner/Admin Access Required</h2>
-          <p className="mt-3 text-sm text-slate-300 leading-relaxed">
+          <h2 className="text-2xl font-black text-slate-900 dark:text-white">Owner/Admin Access Required</h2>
+          <p className="mt-3 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
             Full audit trail visibility is restricted for security and accountability. You need Owner or Admin privileges to open this module.
           </p>
         </div>
@@ -430,8 +430,8 @@ export default function ActivityLog() {
           }
         />
 
-        <SectionCard title="Filters" right={<Filter size={16} className="text-slate-400" />}>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-7 gap-2">
+        <SectionCard title="Filters" right={<Filter size={16} className="text-slate-500 dark:text-slate-400" />}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <input
               type="date"
               className="field !py-2 !px-3 !text-xs"
@@ -543,7 +543,7 @@ export default function ActivityLog() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 dark:text-slate-300">
               <label className="inline-flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -578,7 +578,7 @@ export default function ActivityLog() {
 
         <SectionCard title="Security Alerts" subtitle="Sensitive events are highlighted for rapid risk review.">
           <div className="space-y-2 max-h-52 overflow-auto custom-scrollbar pr-1">
-            {alerts.length === 0 && <p className="text-xs text-slate-400">No sensitive alerts in the selected range.</p>}
+            {alerts.length === 0 && <p className="text-xs text-slate-500 dark:text-slate-400">No sensitive alerts in the selected range.</p>}
             {alerts.map((row) => (
               <button
                 key={row.event_id}
@@ -586,13 +586,13 @@ export default function ActivityLog() {
                 className="w-full rounded-xl border border-red-500/25 bg-red-500/10 p-2.5 text-left hover:bg-red-500/15 transition"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-rose-100">
+                  <p className="text-xs font-bold text-rose-700 dark:text-rose-100">
                     {toText(row.alert_reason || "Sensitive Event")} - {toText(row.action)}
                   </p>
                   <Badge tone={severityTone(row.severity)}>{toText(row.severity)}</Badge>
                 </div>
-                <p className="text-[11px] text-slate-200 mt-1">{toText(row.module)} | {toText(row.target_record)}</p>
-                <p className="text-[10px] text-slate-400 mt-1">{formatDateTime(row.timestamp)} | {toText(row.user)}</p>
+                <p className="text-[11px] text-slate-700 dark:text-slate-200 mt-1">{toText(row.module)} | {toText(row.target_record)}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{formatDateTime(row.timestamp)} | {toText(row.user)}</p>
               </button>
             ))}
           </div>
@@ -603,11 +603,11 @@ export default function ActivityLog() {
           subtitle="Click a row to open full audit details."
           right={<Badge tone="sky">{rows.length.toLocaleString()} records</Badge>}
         >
-          {loading && <div className="py-10 text-center text-slate-400 text-sm">Loading audit events...</div>}
-          {!loading && error && <div className="py-8 text-sm text-rose-300">{error}</div>}
+          {loading && <div className="py-10 text-center text-slate-500 dark:text-slate-400 text-sm">Loading audit events...</div>}
+          {!loading && error && <div className="py-8 text-sm text-rose-700 dark:text-rose-300">{error}</div>}
           {!loading && !error && (
             <>
-              <div className="overflow-x-auto rounded-xl border border-white/10 bg-black/25">
+              <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/25">
                 <Table className="text-xs">
                   <thead>
                     <tr>
@@ -626,7 +626,7 @@ export default function ActivityLog() {
                   <tbody>
                     {pageRows.length === 0 && (
                       <tr>
-                        <td colSpan={10} className="py-8 text-slate-400">
+                        <td colSpan={10} className="py-8 text-slate-500 dark:text-slate-400">
                           No audit events matched your filters.
                         </td>
                       </tr>
@@ -638,11 +638,11 @@ export default function ActivityLog() {
                         onClick={() => setSelectedEvent(row)}
                       >
                         <td>{formatDateTime(row.timestamp)}</td>
-                        <td className="font-semibold text-slate-100">{toText(row.user)}</td>
+                        <td className="font-semibold text-slate-700 dark:text-slate-100">{toText(row.user)}</td>
                         <td>{toText(row.role)}</td>
                         <td>
                           <div className="flex items-center gap-1">
-                            {row.is_sensitive ? <ShieldAlert size={12} className="text-rose-300" /> : null}
+                            {row.is_sensitive ? <ShieldAlert size={12} className="text-rose-700 dark:text-rose-300" /> : null}
                             <span>{toText(row.action)}</span>
                           </div>
                         </td>
@@ -663,7 +663,7 @@ export default function ActivityLog() {
                 </Table>
               </div>
 
-              <div className="mt-3 flex items-center justify-between text-xs text-slate-300">
+              <div className="mt-3 flex items-center justify-between text-xs text-slate-700 dark:text-slate-300">
                 <div>
                   Page {Math.min(page, totalPages)} of {Math.max(totalPages, 1)}
                 </div>
@@ -683,8 +683,8 @@ export default function ActivityLog() {
         <SectionCard title="Tracked Modules Coverage">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
             {trackedModules.map((name) => (
-              <div key={name} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 flex items-center justify-between">
-                <span className="text-xs text-slate-300">{name}</span>
+              <div key={name} className="rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 px-3 py-2 flex items-center justify-between">
+                <span className="text-xs text-slate-700 dark:text-slate-300">{name}</span>
                 <Badge tone={Number(moduleCounts[name] || 0) > 0 ? "indigo" : "slate"}>
                   {Number(moduleCounts[name] || 0).toLocaleString()}
                 </Badge>
@@ -694,7 +694,7 @@ export default function ActivityLog() {
         </SectionCard>
       </div>
 
-      <AppDrawer open={!!selectedEvent} onClose={() => setSelectedEvent(null)} panelClassName="max-w-xl bg-white dark:bg-slate-950/95 border-l border-slate-200 dark:border-white/10">
+      <AppDrawer open={!!selectedEvent} onClose={() => setSelectedEvent(null)} panelClassName="max-w-xl bg-white dark:/95 border-l border-slate-200 dark:border-white/10">
         {selectedEvent && (
             <div className="p-4">
               <div className="flex items-start justify-between gap-3">
@@ -741,36 +741,36 @@ export default function ActivityLog() {
                 </div>
               </div>
 
-              <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-2.5">
+              <div className="mt-3 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2.5">
                 <p className="text-slate-500 uppercase tracking-widest text-[10px]">Target Record</p>
-                <p className="text-slate-200 text-sm mt-1">{toText(formatTargetRecord(selectedEvent.target_record))}</p>
+                <p className="text-slate-700 dark:text-slate-200 text-sm mt-1">{toText(formatTargetRecord(selectedEvent.target_record))}</p>
               </div>
 
-              <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-2.5">
+              <div className="mt-3 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2.5">
                 <p className="text-slate-500 uppercase tracking-widest text-[10px]">Detail</p>
-                <p className="text-slate-200 text-sm mt-1 whitespace-pre-wrap">{typeof selectedEvent.detail === "object" ? toPrettyJson(selectedEvent.detail) : toText(selectedEvent.detail)}</p>
+                <p className="text-slate-700 dark:text-slate-200 text-sm mt-1 whitespace-pre-wrap">{typeof selectedEvent.detail === "object" ? toPrettyJson(selectedEvent.detail) : toText(selectedEvent.detail)}</p>
               </div>
 
               <div className="mt-3 grid grid-cols-1 gap-2">
-                <div className="rounded-lg border border-white/10 bg-black/20 p-2.5">
+                <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2.5">
                   <p className="text-slate-500 uppercase tracking-widest text-[10px]">Before (Old Value)</p>
-                  <pre className="mt-1 text-[11px] text-slate-200 whitespace-pre-wrap break-words">{toPrettyJson(selectedEvent.old_value)}</pre>
+                  <pre className="mt-1 text-[11px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">{toPrettyJson(selectedEvent.old_value)}</pre>
                 </div>
-                <div className="rounded-lg border border-white/10 bg-black/20 p-2.5">
+                <div className="rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2.5">
                   <p className="text-slate-500 uppercase tracking-widest text-[10px]">After (New Value)</p>
-                  <pre className="mt-1 text-[11px] text-slate-200 whitespace-pre-wrap break-words">{toPrettyJson(selectedEvent.new_value)}</pre>
+                  <pre className="mt-1 text-[11px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">{toPrettyJson(selectedEvent.new_value)}</pre>
                 </div>
               </div>
 
-              <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-2.5">
+              <div className="mt-3 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2.5">
                 <p className="text-slate-500 uppercase tracking-widest text-[10px]">Device / IP</p>
-                <p className="text-slate-200 text-sm mt-1">{deviceIpLabel(selectedEvent)}</p>
+                <p className="text-slate-700 dark:text-slate-200 text-sm mt-1">{deviceIpLabel(selectedEvent)}</p>
               </div>
 
               {selectedEvent?.related && (
-                <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-2.5">
+                <div className="mt-3 rounded-lg border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20 p-2.5">
                   <p className="text-slate-500 uppercase tracking-widest text-[10px]">Related Record References</p>
-                  <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-slate-200">
+                  <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-slate-700 dark:text-slate-200">
                     <div>Invoice ID: {toText(selectedEvent.related.invoice_id)}</div>
                     <div>Repair Ticket ID: {toText(selectedEvent.related.repair_ticket_id)}</div>
                     <div>Product SKU: {toText(selectedEvent.related.product_sku)}</div>
@@ -780,7 +780,7 @@ export default function ActivityLog() {
               )}
 
               {selectedEvent?.archived_info && (
-                <div className="mt-3 rounded-lg border border-amber-400/25 bg-amber-500/10 p-2.5 text-xs text-amber-100">
+                <div className="mt-3 rounded-lg border border-amber-400/25 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-100">
                   <p className="font-bold">Archive Metadata</p>
                   <p className="mt-1">Archived At: {selectedEvent.archived_info.archived_at ? formatDateTime(selectedEvent.archived_info.archived_at) : "-"}</p>
                   <p>Archived By: {toText(selectedEvent.archived_info?.archived_by?.full_name || selectedEvent.archived_info?.archived_by?.username)}</p>
@@ -790,7 +790,7 @@ export default function ActivityLog() {
 
               {selectedEvent.is_sensitive && (
                 <div className="mt-3 rounded-lg border border-rose-400/35 bg-rose-500/10 p-2.5">
-                  <p className="text-[11px] font-bold text-rose-100">
+                  <p className="text-[11px] font-bold text-rose-700 dark:text-rose-100">
                     Security Alert: {toText(selectedEvent.alert_reason || "Sensitive event")}
                   </p>
                 </div>

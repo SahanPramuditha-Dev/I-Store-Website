@@ -15,7 +15,7 @@
 
 Do not test a destructive restore against the only production database. Keep the encrypted R2 backup and its passphrase available outside the test PC.
 
-**iStore ERP Production Release v1.0**  
+**E Store ERP Production Release v1.0**<br>
 **Date:** August 2, 2026  
 **Status:** Ready with Conditional Fixes
 
@@ -46,7 +46,7 @@ Do not test a destructive restore against the only production database. Keep the
 
 - [ ] Test signed build:
   ```bash
-  npm run release
+  # Use the signed test installer from the manually dispatched desktop workflow.
   npm run test:rollback
   ```
 
@@ -102,13 +102,13 @@ Do not test a destructive restore against the only production database. Keep the
 
 - [ ] Create release tag
   ```bash
-  git tag -a v1.0.0 -m "iStore v1.0.0 - Production Release"
+  git tag -a v1.0.0 -m "E Store v1.0.0 - Production Release"
   git push origin v1.0.0
   ```
 
 - [ ] Build and sign
   ```bash
-  npm run release  # Builds, signs, publishes to GitHub Releases
+  gh run list --workflow release.yml --limit 3
   ```
 
 ### Verification
@@ -129,7 +129,7 @@ Do not test a destructive restore against the only production database. Keep the
 ### GitHub Release Notes
 - [ ] Create release description:
   ```markdown
-  # iStore v1.0.0 - Production Release
+  # E Store v1.0.0 - Production Release
 
   ## Features
   - Offline-first SQLite database with WAL mode
@@ -150,7 +150,7 @@ Do not test a destructive restore against the only production database. Keep the
   ## Installation
   1. Download I-Store-ERP-Setup-1.0.0.exe
   2. Run installer (no admin required)
-  3. Launch iStore ERP from Start Menu
+  3. Launch E Store ERP from Start Menu
 
   ## Important
   - Always keep backups: Backup → + Backup Now (weekly)
@@ -239,8 +239,8 @@ Do not test a destructive restore against the only production database. Keep the
    ```
 
 4. **Launch Application**
-   - Start Menu → I-Store ERP
-   - Or: Windows + S → type "I-Store ERP"
+   - Start Menu → E Store ERP
+   - Or: Windows + S → type "E Store ERP"
 
 5. **Initial Setup**
    - Create admin user (required)
@@ -278,7 +278,7 @@ $env:BACKUP_KEEP_AUTO = "10"
 - No admin action required
 
 **Weekly Manual Backups (Recommended):**
-1. Open iStore ERP
+1. Open E Store ERP
 2. Go to Backup tab
 3. Click "+ Backup Now"
 4. Copy backup file to USB/Network drive
@@ -299,7 +299,7 @@ $env:BACKUP_KEEP_AUTO = "10"
 
 **Manual Update:**
 1. Download new installer from GitHub
-2. Close iStore ERP
+2. Close E Store ERP
 3. Run new installer
 4. Choose "Upgrade" when prompted
 
@@ -307,7 +307,7 @@ $env:BACKUP_KEEP_AUTO = "10"
 
 **Safe Removal:**
 1. Control Panel → Uninstall a program
-2. Select "I-Store ERP"
+2. Select "E Store ERP"
 3. Click Uninstall
 4. Choose "Keep my business data" (recommended)
 5. Complete uninstall

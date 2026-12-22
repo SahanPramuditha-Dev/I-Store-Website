@@ -13,6 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const { net, app } = require("electron");
 const { getHardwareFingerprint } = require("./hardware-fingerprint");
+const { canonicalize, createPass, isMasterKey, readPass } = require("./master-access");
 
 const configuredLicenseServer = (process.env.ESTORE_LICENSE_SERVER_URL || "https://e-store-control-center-backend.vercel.app").replace(/\/+$/, "");
 const PRIMARY_LICENSE_SERVER = configuredLicenseServer.endsWith("/license") ? configuredLicenseServer : `${configuredLicenseServer}/license`;
@@ -64,14 +65,6 @@ function normalizeCachedLicense(data) {
     };
   }
   return data;
-}
-
-function canonicalize(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function canonicalizeLegacyPython(value, parentKey = "") {
@@ -135,7 +128,47 @@ function isWithinOfflineGracePeriod(cached) {
   return now <= expiryGraceCutoff && diffHours >= 0 && diffHours <= graceHours;
 }
 
+const ALL_FEATURES = { package_code: "FOREVER", entitlements: ["all"], capabilities: ["all"] };
+
+// The shop this terminal already belongs to. An unverified license only says whose data is here, never what is allowed.
+function currentShop() {
+  const cached = loadCachedLicense();
+  if (!cached?.payload) return ALL_FEATURES;
+  if (verifySignedToken(cached).valid) return cached.payload;
+  const { tenant_code, shop_code, industry_code } = cached.payload;
+  return { ...ALL_FEATURES, tenant_code, shop_code, industry_code };
+}
+
+async function unlockWithMasterKey(masterKey) {
+  try {
+    const pass = await createPass({
+      masterKey, machine: getHardwareFingerprint(), license: currentShop(), dataRoot: path.dirname(resolveLicenseStorePath()),
+    });
+    if (!pass) return { success: false, error: "That master key is not right." };
+    return { success: true, temporary: true, message: "Unlocked for 7 days.", expires_at: pass.payload.expires_at };
+  } catch (error) {
+    return { success: false, error: `The terminal could not be unlocked. (${error.message})` };
+  }
+}
+
+/** The normal license always comes first. The 7-day pass only matters while the terminal would be locked. */
 async function verifyOrHeartbeatLicense() {
+  const license = await checkLicense();
+  if (license.status === "ACTIVATED") return license;
+  const pass = readPass(path.dirname(resolveLicenseStorePath()), getHardwareFingerprint());
+  if (!pass) return license;
+  return {
+    status: "ACTIVATED",
+    organization_name: pass.payload.tenant_code || "",
+    branch_name: pass.payload.shop_code || "",
+    device_code: "POS Terminal",
+    payload: pass.payload,
+    is_offline_fallback: false,
+    temporary_until: pass.payload.expires_at,
+  };
+}
+
+async function checkLicense() {
   const cached = loadCachedLicense();
   const hardwareUuid = getHardwareFingerprint();
 
@@ -151,7 +184,7 @@ async function verifyOrHeartbeatLicense() {
   if (!cached || !cached.license_key || !verifySignedToken(cached, hardwareUuid).valid) {
     return {
       status: "UNLICENSED",
-      message: "POS terminal requires activation with an E-Store license key.",
+      message: "POS terminal requires activation with an E Store license key.",
       hardware_uuid: hardwareUuid,
     };
   }
@@ -221,6 +254,8 @@ async function activatePOSDevice(licenseKey) {
   const trimmedKey = String(licenseKey || "").trim().toUpperCase();
 
   if (!trimmedKey) return { success: false, error: "Enter a license key." };
+  // A master key is checked on this machine only. It is never sent anywhere.
+  if (isMasterKey(trimmedKey)) return unlockWithMasterKey(trimmedKey);
 
   // Only the central server may authorize a new machine binding. A local
   // backend cannot establish that the license is active or has a free seat.

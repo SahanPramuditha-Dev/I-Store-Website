@@ -1,6 +1,6 @@
 from typing import Optional, Dict, Any
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, Request, Header, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, Request, Header, BackgroundTasks, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.auth import get_current_user, require_permission
@@ -17,6 +17,44 @@ router = APIRouter(prefix="/sync", tags=["sync"])
 class InboundWebhookPayload(BaseModel):
     event_type: str = Field(..., description="claim_submitted | repair_submitted | feedback_submitted")
     payload: Dict[str, Any]
+
+
+def staff_outbox(db, user):
+    if user.organization_id is None or user.branch_id is None:
+        raise HTTPException(403, "Select a staff branch")
+    return db.query(SyncOutbox).filter_by(organization_id=user.organization_id, branch_id=user.branch_id)
+
+
+@router.get("/records")
+def staff_sync_records(status: Optional[str] = None, limit: int = Query(50, ge=1, le=100),
+                       offset: int = Query(0, ge=0), db: Session = Depends(get_db),
+                       user=Depends(require_permission("reports.view"))):
+    query = staff_outbox(db, user)
+    counts = dict(query.with_entities(SyncOutbox.status, func.count(SyncOutbox.id)).group_by(SyncOutbox.status).all())
+    if status:
+        query = query.filter_by(status=status)
+    rows = query.order_by(SyncOutbox.updated_at.desc(), SyncOutbox.id).offset(offset).limit(limit).all()
+    return {"counts": counts, "records": [{
+        "id": row.id, "type": row.entity_type, "reference": row.entity_id,
+        "status": row.status, "attempts": row.retry_count, "updated_at": row.updated_at,
+        "next_retry_at": row.next_retry_at,
+        "reason": "Automatic retries stopped" if row.status == "dead_letter" else
+                  "Last sync attempt failed" if row.status == "failed" else None,
+    } for row in rows]}
+
+
+@router.post("/records/{record_id}/retry")
+def schedule_sync_retry(record_id: str, db: Session = Depends(get_db),
+                        user=Depends(require_permission("backup.configure"))):
+    updated = staff_outbox(db, user).filter(
+        SyncOutbox.id == record_id, SyncOutbox.status == "failed",
+        SyncOutbox.retry_count < SyncOutbox.max_retries,
+        SyncOutbox.next_retry_at > datetime.utcnow(),
+    ).update({"next_retry_at": None, "updated_at": SyncOutbox.updated_at}, synchronize_session=False)
+    if updated != 1:
+        raise HTTPException(409, "This record has no scheduled retry to bring forward")
+    db.commit()
+    return {"status": "scheduled"}
 
 
 @router.get("/queue", dependencies=[Depends(require_permission("reports.view"))])

@@ -1,7 +1,7 @@
 """
 ai_followup_service.py
 ======================
-I-Store ERP — Automated WhatsApp Follow-Up Engine.
+E Store ERP — Automated WhatsApp Follow-Up Engine.
 Manages controlled, safe, non-spam follow-ups with server-side eligibility checks, quiet hours, and cancellation hooks.
 """
 
@@ -212,7 +212,7 @@ def schedule_customer_follow_up(
     cust_display_name = customer_name or (cust.name if cust else "Valued Customer")
     from app.utils.whatsapp_helper import resolve_store_variables
     store_info = resolve_store_variables(db)
-    store_name = store_info.get("store_name", "I-Store")
+    store_name = store_info.get("store_name", "E Store")
 
     msg_body = rule.template_body.replace("{customer_name}", cust_display_name).replace("{store_name}", store_name)
 
