@@ -9,6 +9,8 @@ const LABELS = {
   IN: "Received", GRN: "Received", PURCHASE: "Received", GRN_CANCEL: "Receipt cancelled", OPENING_STOCK: "Opening stock",
   ADJUSTMENT: "Adjustment", VOID_REVERSAL: "Voided invoice", VOID_RETURN: "Voided invoice",
   RETURN_RESTOCK: "Returned to stock", RETURN: "Returned to stock", RETURN_DAMAGED: "Damaged return",
+  TRANSFER_OUT: "Sent to a branch", TRANSFER_IN: "From a branch", TRADE_IN: "Trade-in",
+  SUPPLIER_RETURN: "Returned to supplier", SUPPLIER_RETURN_DAMAGED: "Damaged, returned to supplier",
   RETURN_NO_STOCK_CHANGE: "Return, stock unchanged",
 };
 const SOLD = new Set(["SALE_OUT", "SALE", "OUT", "EXCHANGE_OUT"]);
@@ -24,4 +26,4 @@ export const isUsed = (type) => isSold(type) || REPAIR_USE.has(kindOf(type));
 export const isReturned = (type) => RETURNS.has(kindOf(type));
 export const movementLabel = (type) => LABELS[kindOf(type)] || String(type || "Unknown");
 /** How much the shelf quantity changed. A damaged return is recorded but never goes back on the shelf. */
-export const stockChange = (row) => (kindOf(row.movement_type) === "RETURN_DAMAGED" ? 0 : Number(row.quantity || 0));
+export const stockChange = (row) => (["RETURN_DAMAGED", "SUPPLIER_RETURN_DAMAGED"].includes(kindOf(row.movement_type)) ? 0 : Number(row.quantity || 0));

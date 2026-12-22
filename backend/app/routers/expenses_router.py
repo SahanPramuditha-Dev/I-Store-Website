@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_permission
 from app.database import get_db
+from app.core.store_guard import all_stores
 from app.core.tenant_guard import scope_query, stamp_tenant
 from app.models import ActivityLog, Expense, Supplier, User
 from app.schemas import ExpenseDecisionIn, ExpenseIn, ExpenseUpdateIn
@@ -49,7 +50,7 @@ def _normalize_status(value: str | None) -> str:
 def _next_expense_code(db: Session) -> str:
     day_prefix = utcnow().strftime("%Y%m%d")
     like_prefix = f"EXP-{day_prefix}-%"
-    today_count = db.query(Expense).filter(Expense.expense_code.like(like_prefix)).count()
+    today_count = all_stores(db.query(Expense).filter(Expense.expense_code.like(like_prefix))).count()
     return f"EXP-{day_prefix}-{today_count + 1:04d}"
 
 

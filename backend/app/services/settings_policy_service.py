@@ -123,6 +123,10 @@ def enforce_pos_checkout_policy(
             raise HTTPException(status_code=400, detail=f"Selling below cost is blocked for item {item_id}.")
 
 
+def customer_rules_of(db: Session) -> dict[str, Any]:
+    return ((_read_state(db).get("business_ops") or {}).get("customer_rules") or {})
+
+
 def sales_rules_of(db: Session) -> dict[str, Any]:
     return ((_read_state(db).get("business_ops") or {}).get("sales_pos_rules") or {})
 

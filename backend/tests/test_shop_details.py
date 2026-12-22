@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.models import AppSetting, Base, WhatsAppQuickReply
+from app.models import AIKnowledgeBaseArticle, AppSetting, Base, WhatsAppQuickReply
 from app.routers.settings_router import DEFAULT_PRINT_PROFILE, DEFAULT_SETTINGS_STATE, _ensure_settings_state
 from app.routers.whatsapp_router import OLD_QUICK_REPLIES, get_away_settings, get_quick_replies
 from app.services.ai_knowledge_base import retrieve_relevant_knowledge
@@ -74,6 +74,17 @@ def test_whatsapp_messages_use_the_store_profile(db):
     assert "Phone: 0112345678" in info and "Mon – Fri: 9:00 AM – 7:00 PM, Sat: 9:00 AM – 5:00 PM, Sun: Closed" in info
     articles = retrieve_relevant_knowledge(db, "opening hours location", max_results=20)
     assert any("0112345678" in article["content"] for article in articles)
+
+
+def test_the_assistant_promises_no_prices_or_plans_the_shop_did_not_write(db):
+    _save(db, PROFILE)
+    old = "Koko and Mintpay 3-month interest-free installments are supported"
+    db.add_all([AIKnowledgeBaseArticle(title="Payment", category="Payment Methods", content=old, keywords="payment", priority=1, version=1),
+                AIKnowledgeBaseArticle(title="Edited", category="Payment Methods", content=old + " by us.", keywords="payment", priority=2, version=2)])
+    db.commit()
+    found = {article["title"]: article["content"] for article in retrieve_relevant_knowledge(db, "payment plans", max_results=5)}
+    assert "Koko" not in found["Payment"] and "555-1" in found["Payment"]
+    assert found["Edited"] == old + " by us."
 
 
 def test_nothing_is_made_up_when_settings_are_empty(db):

@@ -173,9 +173,12 @@ function Cashier({ storageScope }) {
     .filter(([key]) => shopRules.payment_methods[key]).map(([, name]) => name);
   if (shopRules.split_payments && tillMethods.length > 1) tillMethods.push("Mixed");
   const [chosenMethod, setPaymentMethod] = useState(savedDraft.paymentMethod ?? null);
-  const paymentMethod = chosenMethod ?? shopRules.default_payment_method;
-  const [customerOwes, setCustomerOwes] = useState(0);
   const [customerId, setCustomerId] = useState(savedDraft.customerId ?? "");
+  // "Credit" is paying later. It needs a customer, so it falls away with them.
+  const paymentMethod = (chosenMethod === "Credit" && !customerId ? null : chosenMethod) ?? shopRules.default_payment_method;
+  const payLater = paymentMethod === "Credit";
+  const [customerOwes, setCustomerOwes] = useState(0);
+  const [loyalty, setLoyalty] = useState(null);
   
   const [discountMode, setDiscountMode] = useState(savedDraft.discountMode ?? "amount");
   const [discountValue, setDiscountValue] = useState(savedDraft.discountValue ?? 0);
@@ -605,6 +608,66 @@ function Cashier({ storageScope }) {
     };
   }, [searchParams, setSearchParams, toast]);
 
+  // A quotation opened with "Sell it" becomes the sale, at the prices that were promised.
+  const quoteParam = searchParams.get("quote");
+  const loadedQuoteRef = useRef(null);
+  useEffect(() => {
+    if (!quoteParam || loadedQuoteRef.current === quoteParam) return;
+    loadedQuoteRef.current = quoteParam;
+    void (async () => {
+      try {
+        const { data } = await api.get(`/quotations/${quoteParam}`);
+        if (cart.length && !await confirm("Replace this sale?", "The items in the current sale will be removed. Put it on hold first if you still need it.")) return;
+        clearCart();
+        setMode("sale");
+        setCustomerId(data.customer_id ? String(data.customer_id) : "");
+        setDiscountMode("amount");
+        setDiscountValue(data.discount_amount || 0);
+        setCart(data.lines.map((line, index) => ({
+          item_id: line.product?.id || `manual-${quoteParam}-${index}`, name: line.name, description: line.name, quote_id: data.id,
+          quantity: line.quantity, price: line.price, is_labor: false, unit_of_measure: "pcs",
+          ...(line.product ? {
+            line_type: String(line.product.category || "").toLowerCase().includes("spare") ? "spare_part" : "product",
+            warranty_days: line.product.warranty_days, inventorySnapshot: { ...line.product, quantity: line.product.stock.available },
+          } : { line_type: "manual_product", is_manual: true, warranty_days: 0 }),
+        })));
+        const short = data.lines.filter((line) => line.product && line.quantity > line.product.stock.available).map((line) => line.name);
+        if (short.length) toast(`Not enough in stock: ${short.join(", ")}.`, "warning");
+      } catch (error) {
+        toast(error.userMessage || "The quotation could not be opened.", "error");
+      } finally {
+        setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("quote"); return next; }, { replace: true });
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteParam]);
+
+  function makeQuotation() {
+    const customer = (customersFetch.data || []).find((row) => String(row.id) === String(customerId));
+    navigate("/quotations", { state: { quote: {
+      customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone } : null, discount_amount: discountAmount || "",
+      lines: cart.map((line) => ({
+        item_id: Number.isInteger(Number(line.item_id)) ? Number(line.item_id) : null, name: line.name, quantity: line.quantity,
+        price: roundMoney(line.price - (line.unitDiscount || 0)),
+      })),
+    } } });
+  }
+
+  // Only as many points as this sale needs become store credit.
+  const pointsFor = loyalty?.can_use ? Math.max(loyalty.min_points, Math.min(loyalty.points, Math.ceil(dueAfterCredits / loyalty.point_value))) : 0;
+  const usePoints = async () => {
+    const worth = pointsFor * loyalty.point_value;
+    if (!await confirm(`Use ${pointsFor} points?`, `They become LKR ${worth.toLocaleString("en-LK")} of store credit for this customer. This cannot be turned back into points.`)) return;
+    try {
+      const { data } = await api.post(`/loyalty/${customerId}/use`, { points: pointsFor });
+      setLoyalty(data);
+      setAvailableCredits((rows) => [...rows, data.store_credit]);
+      setSelectedCreditMap((chosen) => ({ ...chosen, [data.store_credit.id]: data.store_credit.remaining_amount }));
+    } catch (error) {
+      toast(error.userMessage || "The points could not be used.", "error");
+    }
+  };
+
   const lastHandledTicketRef = useRef(null);
 
   useEffect(() => {
@@ -662,6 +725,7 @@ function Cashier({ storageScope }) {
         const rows = Array.isArray(data?.rows) ? data.rows : [];
         setAvailableCredits(rows);
         setCustomerOwes(Number(data?.outstanding_balance || 0));
+        setLoyalty(data?.loyalty || null);
         setSelectedCreditMap((prev) => {
           const next = {};
           rows.forEach((row) => {
@@ -1089,6 +1153,7 @@ function Cashier({ storageScope }) {
   };
 
   const clearCart = () => {
+    setCustomerId("");
     setPaymentError("");
     checkoutReference.current = null;
     writePosStorage(draftKey, null);
@@ -1148,6 +1213,7 @@ function Cashier({ storageScope }) {
   const resumeSuspendedCart = async (token) => {
     const found = suspendedCarts.find((c) => c.token === token);
     if (!found) return;
+    if (cart.length && !await confirm("Replace this sale?", "The items in the current sale will be removed. Put it on hold first if you still need it.")) return;
     if (found.server_backed && found.id) {
       try {
         await api.delete(`/pos/suspended-carts/${found.id}`);
@@ -1156,7 +1222,6 @@ function Cashier({ storageScope }) {
         return;
       }
     }
-    if (cart.length && !await confirm("Replace this sale?", "The items in the current sale will be removed. Put it on hold first if you still need it.")) return;
     setCart(found.cart || []);
     setCustomerId(found.customerId || "");
     setPaymentMethod(found.paymentMethod || "Cash");
@@ -1399,6 +1464,9 @@ function Cashier({ storageScope }) {
       setPaymentError("Insufficient cash received");
       return;
     }
+    if (payLater && Number(cashReceived || 0) >= dueAfterCredits && dueAfterCredits > 0) {
+      return setPaymentError("The customer pays everything now. Choose Cash instead of Later.");
+    }
     if (paymentMethod === "Store Credit" && appliedStoreCreditTotal <= 0) {
       setPaymentError("Select store credit amounts before settlement");
       return;
@@ -1450,7 +1518,7 @@ function Cashier({ storageScope }) {
         })),
         repair_ticket_id: mode === "repair" ? (linkedRepair?.id || null) : null,
         reservation_id: mode === "reservation" ? (linkedReservation?.id || null) : null,
-        payment_method: paymentMethod,
+        payment_method: payLater && Number(cashReceived) > 0 ? "Cash" : paymentMethod,
         payment_reference: hasCardTender ? paymentReference.trim() : paymentDetails.transfer_reference?.trim(),
         card_reference: hasCardTender ? paymentReference.trim() : undefined,
         card_terminal: hasCardTender ? paymentDetails.card_terminal?.trim() : undefined,
@@ -1462,11 +1530,11 @@ function Cashier({ storageScope }) {
         transfer_sender: hasTransferTender ? paymentDetails.transfer_sender?.trim() || undefined : undefined,
         transfer_sender_last_four: hasTransferTender ? paymentDetails.transfer_sender_last_four || undefined : undefined,
         transfer_verified: hasTransferTender ? Boolean(paymentDetails.transfer_verified) : undefined,
-        cash_amount: paymentMethod === "Mixed" ? Number(cashReceived || 0) : undefined,
+        cash_amount: paymentMethod === "Mixed" || payLater ? Number(cashReceived || 0) : undefined,
         card_amount: paymentMethod === "Mixed" ? Number(cardAmount || 0) : undefined,
         bank_transfer_amount: paymentMethod === "Mixed" ? (pendingTransfer ? 0 : Number(bankTransferAmount || 0)) : undefined,
         pending_transfer_amount: pendingTransfer && paymentMethod === "Mixed" ? Number(bankTransferAmount) : undefined,
-        paid: pendingTransfer ? false : paid,
+        paid: pendingTransfer || (payLater && dueAfterCredits > 0) ? false : paid,
         customer_id: customerId ? Number(customerId) : null,
         discount_amount: Number(discountAmount || 0),
         tax_amount: Number(taxAmount || 0),
@@ -1547,6 +1615,8 @@ function Cashier({ storageScope }) {
       }
       setLastSale({ ...sale, pendingTransfer, change: paymentMethod === "Mixed" ? mixedChange : change });
       setShowSaleCompleteModal(true);
+      const quotes = [...new Set(cart.map((line) => line.quote_id).filter(Boolean))];
+      if (!sale.is_offline) quotes.forEach((id) => api.post(`/quotations/${id}/status`, { status: "sold", sale_id: sale.id || sale.sale_id }).catch(() => toast("The sale is saved, but its quotation is still marked as open.", "warning")));
       if (autoPrint && !pendingTransfer && !sale.awaiting_confirmation) void directPrintReceipt(sale);
       clearCart();
       setSelectedAdvanceMap({});
@@ -1752,6 +1822,7 @@ function Cashier({ storageScope }) {
     ...creditRow(availableAdvances, selectedAdvances, setSelectedAdvanceMap, "Advance", "advance_number"),
     ...creditRow(availableCredits, selectedStoreCredits, setSelectedCreditMap, "Store credit", "credit_number"),
   ].filter((credit) => credit.available > 0);
+  if (pointsFor > 0 && dueAfterCredits > 0) customerCredits.push({ key: "points", label: `${loyalty.points} loyalty points`, available: loyalty.worth, used: 0, toggle: usePoints });
 
   const defaultPrinter = useMemo(() => {
     const printers = hardwareStatus?.printers || [];
@@ -1767,7 +1838,7 @@ function Cashier({ storageScope }) {
       ? { ...details, transfer_verified: false }
       : details);
   }, [dueAfterCredits, paymentMethod, cardAmount, bankTransferAmount]);
-  const paymentAction = dueAfterCredits > 0 && hasCardTender
+  const paymentAction = payLater && dueAfterCredits > 0 ? "Save, to be paid later" : dueAfterCredits > 0 && hasCardTender
     ? (pendingTransfer ? "Record approved card & save pending transfer" : "Record approved payment")
     : pendingTransfer ? "Save pending transfer"
     : dueAfterCredits > 0 && paymentMethod === "Bank Transfer" ? "Record bank transfer" : "";
@@ -2011,7 +2082,7 @@ function Cashier({ storageScope }) {
           discountError={discountError}
           taxAmount={taxAmount}
           taxLabel={`${shopRules.tax.name} ${shopRules.tax.rate_percent}%`}
-          paymentMethods={tillMethods}
+          paymentMethods={customerId ? [...tillMethods, "Credit"] : tillMethods}
           showImages={shopRules.show_product_images}
           showStock={shopRules.show_stock}
           grandTotal={grandTotal}
@@ -2052,6 +2123,7 @@ function Cashier({ storageScope }) {
           onSearchEnter={submitSearch}
           onAddManualItem={() => setQuickAddOpen(true)}
           onHold={suspendCurrentCart}
+          onQuote={mode === "sale" ? makeQuotation : undefined}
           credits={customerCredits}
           customerPickerTrigger={customerPickerTrigger}
           openProductDetail={openProductDetail}
@@ -2171,7 +2243,8 @@ function Cashier({ storageScope }) {
       />
       <SaleDoneDialog
         sale={lastSale} open={showSaleCompleteModal} onClose={closeSaleCompleteModal} onPrint={printReceipt} onView={viewInvoice}
-        onSend={() => { closeSaleCompleteModal(); setShareSale(lastSale); }} autoPrint={autoPrint} onAutoPrint={setAutoPrint}
+        onSend={() => { closeSaleCompleteModal(); setShareSale(lastSale); }}
+        onInstalments={() => navigate(`/instalments?invoice=${lastSale.sale_id || lastSale.id}`)} autoPrint={autoPrint} onAutoPrint={setAutoPrint}
       />
       {shareSale && <ReceiptShareModal isOpen onClose={() => setShareSale(null)} invoice={{ ...shareSale, id: shareSale.id || shareSale.sale_id, customer_name: shareSale.customer_name || shareSale.customer?.name, customer_phone: shareSale.customer_phone || shareSale.customer?.phone }} />}
 

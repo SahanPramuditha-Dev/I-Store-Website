@@ -1,7 +1,7 @@
 """
 The one rule for income and profit, used by the dashboard and every report.
 
-    income        = invoices - refunds
+    income        = invoices - refunds - loyalty points used
     gross profit  = income - tax collected - cost of the goods sold
     profit        = gross profit - expenses that are approved or paid
 
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.tenant_guard import get_tenant_context, scope_query
 from app.models import (
-    ExchangeRecord, Expense, InventoryItem, RefundPayment, Return, ReturnItem, ReturnRecord, Sale, SaleItem,
+    ExchangeRecord, Expense, InventoryItem, LoyaltyRedemption, RefundPayment, Return, ReturnItem, ReturnRecord, Sale, SaleItem,
     StockMovement, StoreCredit,
 )
 from app.utils.time import business_zone, local_day_start
@@ -31,7 +31,7 @@ COUNTED_EXPENSES = ("Approved", "Paid")
 WAITING_EXPENSE = "Pending Approval"
 
 AMOUNTS = (
-    "product_income", "repair_income", "refunds", "tax", "product_cost", "repair_cost", "cost_returned",
+    "product_income", "repair_income", "refunds", "points_used", "tax", "product_cost", "repair_cost", "cost_returned",
     "expenses", "pending_expenses",
 )
 
@@ -88,6 +88,10 @@ def profit_entries(
         entries.append((sale.created_at, f"{side}_income", total))
         entries.append((sale.created_at, "tax", float(sale.tax_amount or 0)))
         entries.append((sale.created_at, f"{side}_cost", float(costs.get(sale.id) or 0)))
+
+    # Points become store credit, and the invoice it pays still counts in full.
+    for row in own(_within(db.query(LoyaltyRedemption), LoyaltyRedemption.created_at, start, end), LoyaltyRedemption):
+        entries.append((row.created_at, "points_used", float(row.amount or 0)))
 
     # Return cases pay back later, as money or as store credit.
     refund_time = func.coalesce(RefundPayment.paid_at, RefundPayment.created_at)
@@ -162,7 +166,7 @@ def blank_amounts() -> dict[str, float]:
 def with_profit(amounts: dict[str, float]) -> dict[str, float]:
     """Adds income, cost, gross profit and profit to the summed amounts."""
     row = {name: round(value, 2) for name, value in amounts.items()}
-    income = row["product_income"] + row["repair_income"] - row["refunds"]
+    income = row["product_income"] + row["repair_income"] - row["refunds"] - row["points_used"]
     cost = row["product_cost"] + row["repair_cost"] - row["cost_returned"]
     gross = income - row["tax"] - cost
     return {

@@ -29,12 +29,6 @@ const DEFAULTS = {
     enable_service_appointment_booking: true,
     enable_trade_in_estimator: true,
   },
-  loyalty_rules: {
-    lkr_spent_per_loyalty_point: 1000,
-    lkr_discount_per_point_redeemed: 1,
-    min_points_for_redemption: 100,
-    enable_auto_point_awarding: true,
-  },
   branding_and_content: {
     hero_heading: "Your Purchases. Your Warranties. Always With You.",
     hero_subheading: "Official cloud portal for instant digital receipts, hardware warranty validation certificates, and live repair tracking.",
@@ -71,9 +65,6 @@ function RowToggle({ label, checked, onChange, hint, icon: Icon }) {
 function validate(data) {
   const errors = [];
   if (!data?.portal_config?.portal_base_url) errors.push("Portal base URL cannot be empty.");
-  if (Number(data?.loyalty_rules?.lkr_spent_per_loyalty_point || 0) <= 0) {
-    errors.push("LKR spent per loyalty point must be greater than 0.");
-  }
   return errors;
 }
 
@@ -92,7 +83,6 @@ export default function CustomerPortalSettingsPanel({
   const merged = useMemo(() => {
     return {
       portal_config: { ...DEFAULTS.portal_config, ...(sectionValue?.portal_config || {}) },
-      loyalty_rules: { ...DEFAULTS.loyalty_rules, ...(sectionValue?.loyalty_rules || {}) },
       branding_and_content: { ...DEFAULTS.branding_and_content, ...(sectionValue?.branding_and_content || {}) },
       policy_terms: { ...DEFAULTS.policy_terms, ...(sectionValue?.policy_terms || {}) },
     };
@@ -252,41 +242,6 @@ export default function CustomerPortalSettingsPanel({
               checked={merged.portal_config.enable_trade_in_estimator}
               onChange={(val) => update("portal_config", "enable_trade_in_estimator", val)}
             />
-          </div>
-        </SectionCard>
-
-        {/* Loyalty Program Calculation Rules */}
-        <SectionCard title="Loyalty & Rewards Conversion Rules">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">LKR Spend Per 1 Point Earned</span>
-              <Input
-                type="number"
-                value={merged.loyalty_rules.lkr_spent_per_loyalty_point}
-                onChange={(e) => update("loyalty_rules", "lkr_spent_per_loyalty_point", Number(e.target.value))}
-              />
-              <span className="text-[10px] text-slate-500">e.g. LKR 1,000 spend = 1 Point</span>
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">LKR Discount Per 1 Point Redeemed</span>
-              <Input
-                type="number"
-                value={merged.loyalty_rules.lkr_discount_per_point_redeemed}
-                onChange={(e) => update("loyalty_rules", "lkr_discount_per_point_redeemed", Number(e.target.value))}
-              />
-              <span className="text-[10px] text-slate-500">e.g. 1 Point = LKR 1.00 off</span>
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Minimum Points To Redeem</span>
-              <Input
-                type="number"
-                value={merged.loyalty_rules.min_points_for_redemption}
-                onChange={(e) => update("loyalty_rules", "min_points_for_redemption", Number(e.target.value))}
-              />
-              <span className="text-[10px] text-slate-500">Threshold before voucher unlocks</span>
-            </label>
           </div>
         </SectionCard>
 

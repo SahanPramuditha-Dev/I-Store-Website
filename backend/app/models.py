@@ -2352,6 +2352,120 @@ class POSDevice(Base):
     branch = relationship("Branch", back_populates="devices")
 
 
+class StolenDeviceBlacklist(Base):
+    """IMEIs the shop must not buy or sell."""
+    __tablename__ = "stolen_device_blacklist"
+    id = Column(Integer, primary_key=True)
+    imei = Column(String, unique=True, index=True)
+    device_model = Column(String, nullable=True)
+    reason = Column(String, nullable=True)
+    reported_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utcnow)
 
 
+class Quotation(Base, BaseHybridModel):
+    __tablename__ = "quotations"
+    __table_args__ = (UniqueConstraint("organization_id", "quote_no", name="uq_quotation_org_no"),)
+    id = Column(Integer, primary_key=True)
+    quote_no = Column(String, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
+    customer_name = Column(String, nullable=True)
+    customer_phone = Column(String, nullable=True)
+    lines_json = Column(Text, default="[]")  # [{item_id, name, quantity, price}]
+    discount_amount = Column(Float, default=0)
+    total = Column(Float, default=0)
+    valid_until = Column(Date, nullable=True)
+    note = Column(Text, nullable=True)
+    status = Column(String, default="open", index=True)  # open | sold | declined
+    sale_id = Column(Integer, ForeignKey("sales.id"), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
 
+
+class StockTransfer(Base, BaseHybridModel):
+    """Stock sent from one branch to another. branch_id is the branch that sent it."""
+    __tablename__ = "stock_transfers"
+    __table_args__ = (UniqueConstraint("organization_id", "transfer_no", name="uq_transfer_org_no"),)
+    id = Column(Integer, primary_key=True)
+    transfer_no = Column(String, index=True)
+    to_branch_id = Column(Integer, ForeignKey("branches.id"), nullable=False, index=True)
+    lines_json = Column(Text, default="[]")  # [{item_id, name, sku, quantity, unit_cost, serial_ids}]
+    note = Column(Text, nullable=True)
+    status = Column(String, default="sent", index=True)  # sent | received | cancelled
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    closed_at = Column(DateTime, nullable=True)
+
+
+class SupplierReturn(Base, BaseHybridModel):
+    __tablename__ = "supplier_returns"
+    __table_args__ = (UniqueConstraint("organization_id", "return_no", name="uq_supplier_return_org_no"),)
+    id = Column(Integer, primary_key=True)
+    return_no = Column(String, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
+    lines_json = Column(Text, default="[]")  # [{item_id, name, sku, quantity, unit_cost, from_damaged, serial_ids}]
+    total = Column(Float, default=0)
+    reason = Column(Text, nullable=True)
+    status = Column(String, default="returned", index=True)  # returned | cancelled
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    supplier = relationship("Supplier")
+
+
+class TradeIn(Base, BaseHybridModel):
+    """A used device bought from a customer, paid as store credit."""
+    __tablename__ = "trade_ins"
+    __table_args__ = (UniqueConstraint("organization_id", "trade_no", name="uq_trade_in_org_no"),)
+    id = Column(Integer, primary_key=True)
+    trade_no = Column(String, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    seller_id_number = Column(String, nullable=True)
+    device_name = Column(String, nullable=False)
+    imei = Column(String, nullable=True, index=True)
+    condition = Column(String, nullable=True)
+    value = Column(Float, default=0)
+    sale_price = Column(Float, default=0)
+    note = Column(Text, nullable=True)
+    item_id = Column(Integer, ForeignKey("inventory_items.id"), nullable=True)
+    store_credit_id = Column(Integer, ForeignKey("store_credits.id"), nullable=True)
+    status = Column(String, default="accepted", index=True)  # accepted | cancelled
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    customer = relationship("Customer")
+
+
+class LoyaltyRedemption(Base, BaseHybridModel):
+    """Points a customer turned into store credit. Points earned follow from their invoices."""
+    __tablename__ = "loyalty_redemptions"
+    id = Column(Integer, primary_key=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    points = Column(Integer, default=0)
+    amount = Column(Float, default=0)
+    store_credit_id = Column(Integer, ForeignKey("store_credits.id"), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+
+
+class InstalmentPlan(Base, BaseHybridModel):
+    """Dates on which the open balance of one invoice is to be paid. The invoice's own payments settle it."""
+    __tablename__ = "instalment_plans"
+    id = Column(Integer, primary_key=True)
+    sale_id = Column(Integer, ForeignKey("sales.id"), nullable=False, index=True)
+    amount = Column(Float, default=0)
+    schedule_json = Column(Text, default="[]")  # [{due, amount}]
+    note = Column(Text, nullable=True)
+    status = Column(String, default="active", index=True)  # active | cancelled
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    sale = relationship("Sale")
+
+
+class StoreRowOwner(Base):
+    """Which organization a row belongs to, for tables that have no owner column of their own."""
+    __tablename__ = "store_row_owners"
+    __table_args__ = (UniqueConstraint("table_name", "row_id", name="uq_store_row_owner"),)
+    id = Column(Integer, primary_key=True)
+    table_name = Column(String(64), nullable=False)
+    row_id = Column(Integer, nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)

@@ -25,10 +25,9 @@ DEFAULT_KB_ARTICLES = [
         "keywords": "return,refund,exchange,money back,change mind,policy,damaged box,opened",
         "priority": 1,
         "content": (
-            "1. Eligibility for Return: Brand new products in unopened, sealed packaging can be returned or exchanged within 7 days of purchase with original receipt.\n"
-            "2. Opened / Used Accessories: Once packaging seal is broken, accessories (cables, adapters, cases) can only be exchanged if defective under warranty, not returned for cash refund.\n"
-            "3. Devices & Phones: Sold phones/tablets are covered under warranty and are not eligible for cash return once registered/used unless verified Dead-On-Arrival (DOA) within 48 hours.\n"
-            "4. Refunds: Approved refunds are credited via original payment method within 3-5 business days."
+            "1. Bring the item with its invoice or receipt so the shop can check it.\n"
+            "2. The shop decides on an exchange, repair or refund after the check, following the terms on the invoice.\n"
+            "3. For the number of days allowed, please ask the shop."
         )
     },
     {
@@ -37,21 +36,19 @@ DEFAULT_KB_ARTICLES = [
         "keywords": "warranty,claim,guarantee,motherboard,water damage,screen crack,free repair,policy",
         "priority": 2,
         "content": (
-            "1. Standard Store Warranty: All new electronic devices and genuine accessories include a standard 6-month or 1-year store/manufacturer warranty as specified on the sales invoice.\n"
-            "2. Exclusions: Warranty does NOT cover physical drops, liquid/water ingress, unauthorized third-party repairs, screen cracks, or power surge damage.\n"
-            "3. Claim Process: Bring the device along with the digital invoice or warranty serial number to E Store service desk for inspection (1-2 business days for diagnostic validation)."
+            "1. The warranty period of each item is written on its invoice.\n"
+            "2. Physical damage, liquid damage and repairs by others are normally not covered.\n"
+            "3. To claim, bring the item with its invoice or warranty number to the shop for a check."
         )
     },
     {
         "title": "Accepted Payment Methods",
         "category": "Payment Methods",
-        "keywords": "payment,pay,credit card,debit card,koko,mintpay,cash,bank transfer,installment,installments",
+        "keywords": "payment,pay,credit card,debit card,cash,bank transfer,installment,installments",
         "priority": 3,
         "content": (
-            "1. Cash & Card: We accept Cash (LKR), Visa, MasterCard, and LankaPay cards in-store.\n"
-            "2. Buy-Now-Pay-Later (BNPL): Koko and Mintpay 3-month interest-free installments are supported for eligible purchases.\n"
-            "3. Bank Transfer / Online: Direct bank deposits and online transfers are accepted. Goods are released upon fund verification in store account.\n"
-            "4. Credit Card Installment Plans: 0% installment schemes available with selected partner banks (Commercial, Sampath, HNB, Nations Trust) up to 12-24 months."
+            "Please ask the shop which payment methods and instalment plans are available today.\n"
+            "Bank transfer: {{bank_name}}, {{bank_account_name}}, {{bank_account_number}}"
         )
     },
     {
@@ -73,10 +70,9 @@ DEFAULT_KB_ARTICLES = [
         "keywords": "repair,service,screen replacement,battery replacement,diagnostic fee,turnaround,time,quotation",
         "priority": 5,
         "content": (
-            "1. Diagnostic Check: Initial hardware and software inspection is completely free of charge upon device intake.\n"
-            "2. Quotation & Approval: We provide a clear estimate before any repair work begins. No unexpected charges.\n"
-            "3. Turnaround Times: Display and battery replacements are typically completed in 1 to 3 hours (same-day service). Motherboard chip-level repairs take 24-48 hours.\n"
-            "4. Repair Warranty: The warranty for each repair is written on its job card or invoice."
+            "1. The shop checks the device and gives an estimate before the repair starts.\n"
+            "2. The time and the price depend on the fault and the parts. The promised date is on the job card.\n"
+            "3. The warranty for each repair is written on its job card or invoice."
         )
     },
     {
@@ -85,18 +81,30 @@ DEFAULT_KB_ARTICLES = [
         "keywords": "delivery,shipping,courier,colombo,outstation,charges,cod,cash on delivery,fast",
         "priority": 6,
         "content": (
-            "1. Same-Day Delivery: Available within Colombo 1-15 and suburbs for orders placed before 3:00 PM (LKR 450 flat rate).\n"
-            "2. Island-wide Courier: 24-48 hour delivery across all 25 districts in Sri Lanka via trusted courier partners (LKR 650).\n"
-            "3. Cash on Delivery (COD): Available for orders up to LKR 50,000.\n"
-            "4. Free Delivery: Orders above LKR 25,000 enjoy free island-wide shipping."
+            "Please ask the shop if delivery is possible to your area, and for the charge and the time it takes."
         )
     }
 ]
 
 
-# Older versions saved this article with example hours, address and phone. It is read as the new default instead.
-OLD_HOURS_MARK = "E Store Flagship Experience Center, Colombo, Sri Lanka."
-HOURS_ARTICLE = next(a["content"] for a in DEFAULT_KB_ARTICLES if a["title"] == "Store Hours & Location")
+# Older versions saved these articles with example hours, prices, periods and payment plans that no shop had agreed to.
+# An article that nobody has edited since is read as the new default instead.
+OLD_EXAMPLES = {
+    "E Store Flagship Experience Center, Colombo, Sri Lanka.": "Store Hours & Location",
+    "can be returned or exchanged within 7 days of purchase with original receipt.": "Return & Refund Policy",
+    "include a standard 6-month or 1-year store/manufacturer warranty": "Store Warranty Policy",
+    "Koko and Mintpay 3-month interest-free installments are supported": "Accepted Payment Methods",
+    "typically completed in 1 to 3 hours (same-day service)": "Device Repair & Service Policy",
+    "suburbs for orders placed before 3:00 PM (LKR 450 flat rate)": "Island-wide Delivery & Shipping Policy",
+}
+
+
+def article_text(article: AIKnowledgeBaseArticle) -> str:
+    if (article.version or 1) == 1:
+        for example, title in OLD_EXAMPLES.items():
+            if example in article.content:
+                return next(a["content"] for a in DEFAULT_KB_ARTICLES if a["title"] == title)
+    return article.content
 
 
 def seed_default_knowledge_base(db: Session) -> int:
@@ -170,7 +178,7 @@ def retrieve_relevant_knowledge(
             "id": a.id,
             "title": a.title,
             "category": a.category,
-            "content": fill_shop_text(HOURS_ARTICLE if OLD_HOURS_MARK in a.content else a.content, shop),
+            "content": fill_shop_text(article_text(a), shop),
             "version": a.version,
             "updated_at": a.updated_at.isoformat() if a.updated_at else None
         })
@@ -202,7 +210,7 @@ def preview_ai_answer_with_knowledge_base(
             retrieved_docs.append({
                 "title": art.title,
                 "category": art.category,
-                "content": fill_shop_text(HOURS_ARTICLE if OLD_HOURS_MARK in art.content else art.content, store_info),
+                "content": fill_shop_text(article_text(art), store_info),
                 "is_active": art.is_active
             })
     

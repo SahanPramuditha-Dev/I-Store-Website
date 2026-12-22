@@ -353,6 +353,7 @@ export default function ProfitLossReportsContent({
       { line: "Product Sales", amount: productRevenue },
       { line: "Repairs", amount: repairRevenue },
       { line: "Less Refunds", amount: -totals.refunds },
+      ...(totals.points_used ? [{ line: "Less Loyalty Points Used", amount: -totals.points_used }] : []),
       { line: "Less Tax Collected", amount: -totals.tax },
       { line: "Income After Tax", amount: totalRevenue - totals.tax, kind: "total" },
       { line: "COST OF GOODS SOLD", amount: null, kind: "header" },

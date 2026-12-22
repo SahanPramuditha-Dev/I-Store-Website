@@ -36,7 +36,7 @@ ALLOW_DEV_LICENSE_BYPASS = os.getenv("ALLOW_DEV_LICENSE_BYPASS", "false").lower(
 
 # The owner's master key opens one terminal for up to 7 days (see electron/master-access.js, which makes the signed pass).
 # Only the public half is here, so the source does not reveal the master key.
-MASTER_PUBLIC_KEY_B64 = "4FThN6/pSmmfbQRMIC9+C7MMBa0QRSJJGow8J8Jlbic="
+MASTER_PUBLIC_KEY_B64 = "B4UPEXQRscvMEmOSTd+mxb97DP/L62fesuMai3J9Xt8="
 MASTER_KEY_ID = "estore-master-access"
 MASTER_PASS_DAYS = 7
 

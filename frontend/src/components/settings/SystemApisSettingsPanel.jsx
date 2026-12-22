@@ -346,7 +346,7 @@ export default function SystemApisSettingsPanel({ sectionValue, onSectionChange,
                 <div className="text-right">
                   <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 block">Workstation Fingerprint</span>
                   <code className="text-xs font-mono text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/80 px-2 py-1 rounded border border-teal-500/40 inline-block mt-1">
-                    {fingerprint ? fingerprint.slice(0, 18) + "..." : "POS-TERMINAL-KOTUGODA-MAIN"}
+                    {fingerprint ? fingerprint.slice(0, 18) + "..." : "Not available"}
                   </code>
                 </div>
               </div>

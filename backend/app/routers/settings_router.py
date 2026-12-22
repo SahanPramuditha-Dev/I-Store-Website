@@ -41,6 +41,7 @@ from app.services.security_service import (
 from app.services.capability_service import resolve_license_limits
 from app.services.settings_policy_service import slow_stock_days
 from app.services.shop_details import OLD_EXAMPLES
+from app.core.store_guard import all_stores
 from app.core.tenant_guard import scope_query, stamp_tenant
 
 logger = logging.getLogger(__name__)
@@ -312,7 +313,8 @@ DEFAULT_SETTINGS_STATE = {
             "allow_duplicate_phone_numbers": False,
             "enable_loyalty_program": True,
             "loyalty_rate_lkr_per_point": 1000,
-            "auto_apply_loyalty_discount": False,
+            "loyalty_point_value_lkr": 0,
+            "loyalty_min_points": 1,
             "customer_id_format": "CUS-####",
             "dormant_customer_threshold_days": 90,
             "allow_customer_blacklisting": True,
@@ -1349,7 +1351,7 @@ def employees(request: Request, db: Session = Depends(get_db), _=Depends(get_cur
 def create_employee(payload: EmployeeIn, request: Request, db: Session = Depends(get_db), current=Depends(get_current_user)):
     _require_access_permission(db, current, "access.create_user")
     ensure_security_defaults(db)
-    existing = db.query(User).filter(User.username.ilike(payload.username.strip())).first()
+    existing = all_stores(db.query(User).filter(User.username.ilike(payload.username.strip()))).first()
     if existing:
         raise HTTPException(status_code=400, detail="Username already exists")
 

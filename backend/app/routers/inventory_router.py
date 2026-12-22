@@ -1504,7 +1504,7 @@ def lookup_imei_intelligence(imei_text: str, db: Session = Depends(get_db), _=De
 
 @router.get('/serials/blacklists', dependencies=[Depends(require_permission("inventory.view"))])
 def list_blacklists(db: Session = Depends(get_db), _=Depends(get_current_user)):
-    from app.models.inventory import StolenDeviceBlacklist
+    from app.models import StolenDeviceBlacklist
     rows = db.query(StolenDeviceBlacklist).order_by(StolenDeviceBlacklist.created_at.desc()).all()
     return [
         {
@@ -1521,7 +1521,7 @@ def list_blacklists(db: Session = Depends(get_db), _=Depends(get_current_user)):
 
 @router.post('/serials/blacklists', dependencies=[Depends(require_permission("inventory.serial_manage"))])
 def add_blacklist(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    from app.models.inventory import StolenDeviceBlacklist
+    from app.models import StolenDeviceBlacklist
     from datetime import datetime
     imei = (payload.get("imei") or "").strip()
     if not imei:

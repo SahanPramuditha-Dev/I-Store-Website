@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from test_pos_returns_and_exchanges import REASON, _refund, _request, _sale, db  # noqa: F401
 
-from app.models import Expense, Return, RefundPayment, Sale, StoreCredit, User
+from app.models import Expense, Return, RefundPayment, Sale, StockMovement, StoreCredit, User
 from app.routers.dashboard_router import _dashboard_impl
 from app.routers.report_router import profit_by_day, summary
 from app.utils.time import business_zone, local_day_start, utcnow
@@ -98,6 +98,15 @@ def test_the_dashboard_uses_the_same_gross_profit(db):
     _refund(db, sale, [{"item_id": 1, "quantity": 2}])
     board = _dashboard_impl("30d", db, _request(1, 1), db.get(User, 1))
     assert board["gross_profit"] == board["today_profit"] == _totals(db)["gross_profit"] == 2800
+
+
+def test_a_return_at_the_very_moment_of_the_dashboard_counts(db, monkeypatch):
+    sale = _sale(db)
+    _refund(db, sale, [{"item_id": 1, "quantity": 2}])
+    moment = max(row.created_at for model in (Sale, StockMovement) for row in db.query(model))
+    monkeypatch.setattr("app.routers.dashboard_router.utcnow", lambda: moment)
+    board = _dashboard_impl("30d", db, _request(1, 1), db.get(User, 1))
+    assert board["gross_profit"] == board["today_profit"] == 2800
 
 
 def test_a_day_is_the_shops_own_day(db):

@@ -16,6 +16,9 @@ export const NAV_SECTIONS = [
       {
         id: "sales", label: "Sales", icon: ScrollText, children: [
           { to: "/sales", label: "Invoices", also: ["/invoice"] },
+          { to: "/quotations", label: "Quotations" },
+          { to: "/instalments", label: "Instalments" },
+          { to: "/trade-ins", label: "Trade-ins", capability: ["trade_ins"] },
           { to: "/reservations", label: "Reservations" },
           { to: "/advances", label: "Advance payments" },
         ],
@@ -77,6 +80,7 @@ export const NAV_SECTIONS = [
           { to: "/inventory/discounts", label: "Discounts" },
           { to: "/inventory/movements", label: "Stock history" },
           { to: "/inventory/stock-take", label: "Stock count" },
+          { to: "/stock-transfers", label: "Branch transfers" },
         ],
       },
       {
@@ -96,6 +100,7 @@ export const NAV_SECTIONS = [
         id: "purchasing", label: "Purchasing", icon: ClipboardList, children: [
           { to: "/purchase", label: "Purchase orders" },
           { to: "/inventory/grn", label: "Goods receiving" },
+          { to: "/supplier-returns", label: "Supplier returns" },
           { to: "/inventory/suppliers", label: "Suppliers" },
           { to: "/inventory/supplier-ledger", label: "Supplier balances" },
         ],

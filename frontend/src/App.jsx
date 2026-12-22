@@ -19,6 +19,11 @@ const InvoiceView = lazy(() => import("./pages/InvoiceView"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Repairs = lazy(() => import("./pages/Repairs"));
 const Sales = lazy(() => import("./pages/Sales"));
+const Quotations = lazy(() => import("./pages/Quotations"));
+const Instalments = lazy(() => import("./pages/Instalments"));
+const TradeIns = lazy(() => import("./pages/TradeIns"));
+const StockTransfers = lazy(() => import("./pages/StockTransfers"));
+const SupplierReturns = lazy(() => import("./pages/SupplierReturns"));
 const ProductReservations = lazy(() => import("./pages/ProductReservations"));
 const Inventory = lazy(() => import("./pages/Inventory"));
 const InventoryModuleLayout = lazy(() => import("./pages/inventory/InventoryModuleLayout"));
@@ -258,6 +263,11 @@ export default function App() {
           <Route path="/repairs/:id" element={<RepairRedirect/>} />
           <Route path="/r/:id" element={<RepairRedirect/>} />
           <Route path="/sales" element={<Sales/>} />
+          <Route path="/quotations" element={<Quotations/>} />
+          <Route path="/instalments" element={<Instalments/>} />
+          <Route path="/trade-ins" element={<TradeIns/>} />
+          <Route path="/stock-transfers" element={<StockTransfers/>} />
+          <Route path="/supplier-returns" element={<SupplierReturns/>} />
           <Route path="/reservations" element={<ProductReservations/>} />
           <Route path="/inventory" element={<Navigate to="/inventory/overview" replace />} />
           <Route path="/inventory/*" element={<InventoryModuleLayout/>}>

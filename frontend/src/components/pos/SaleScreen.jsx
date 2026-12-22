@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   CreditCard,
+  FileText,
   Info,
   Landmark,
   LayoutGrid,
@@ -127,6 +128,7 @@ export default function SaleScreen({
   onSearchEnter,
   onAddManualItem,
   onHold,
+  onQuote,
   credits,
 }) {
   const [editor, setEditor] = useState(null);
@@ -335,6 +337,7 @@ export default function SaleScreen({
             {cart.length > 0 && (
               <div className="flex gap-1.5">
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onHold}><PauseCircle size={15} aria-hidden="true" /> Hold</button>
+                {onQuote && <button type="button" className="btn btn-secondary btn-sm" onClick={onQuote}><FileText size={15} aria-hidden="true" /> Quote</button>}
                 <button type="button" className="btn btn-secondary btn-sm text-rose-700 dark:text-rose-300" onClick={() => { setEditor(null); clearCart(); }}><Trash2 size={15} aria-hidden="true" /> Clear</button>
               </div>
             )}
@@ -448,7 +451,7 @@ export default function SaleScreen({
                   return (
                     <button key={method} type="button" aria-pressed={paymentMethod === method} onClick={() => { setEditor(null); setPaymentMethod(method); }}
                       className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium ${paymentMethod === method ? "bg-indigo-600 text-white" : "text-token-text-secondary hover:bg-surface-ground"}`}>
-                      <Icon size={16} aria-hidden="true" />{method === "Bank Transfer" ? "Transfer" : method === "Mixed" ? "Split" : method}
+                      <Icon size={16} aria-hidden="true" />{method === "Bank Transfer" ? "Transfer" : method === "Mixed" ? "Split" : method === "Credit" ? "Later" : method}
                     </button>
                   );
                 })}
@@ -475,6 +478,12 @@ export default function SaleScreen({
                   {amountButton("Card", "card", cardAmount)}
                   {amountButton("Transfer", "bank_transfer", bankTransferAmount)}
                   {netRemaining > 0 && <p className="flex justify-between text-sm text-amber-800 dark:text-amber-200"><span>Still to split</span><strong className="tabular-nums">{money.format(netRemaining)}</strong></p>}
+                </div>
+              )}
+              {paymentMethod === "Credit" && (
+                <div className="space-y-2">
+                  {amountButton("Part paid now in cash", "cash", cashReceived)}
+                  <p className="flex justify-between text-sm text-amber-800 dark:text-amber-200"><span>Stays on the customer's account</span><strong className="tabular-nums">{money.format(Math.max(0, dueAfterCredits - Number(cashReceived || 0)))}</strong></p>
                 </div>
               )}
               {changeDue > 0 && (

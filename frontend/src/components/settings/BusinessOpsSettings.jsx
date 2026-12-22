@@ -36,6 +36,8 @@ const DEFAULTS = {
     allow_duplicate_phone_numbers: false,
     enable_loyalty_program: true,
     loyalty_rate_lkr_per_point: 1000,
+    loyalty_point_value_lkr: 0,
+    loyalty_min_points: 1,
     show_outstanding_balance_at_pos: true,
   },
   expense_rules: {
@@ -202,8 +204,10 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       icon: Users,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <RowToggle label="Enable Loyalty Program" hint="1 point per LKR 1,000 spent" checked={data.customer_rules.enable_loyalty_program !== false} onChange={(v) => updatePath("customer_rules.enable_loyalty_program", v)} />
-          <NumberField label="Loyalty rate (Spend per 1 Point)" value={data.customer_rules.loyalty_rate_lkr_per_point || 1000} onChange={(v) => updatePath("customer_rules.loyalty_rate_lkr_per_point", v)} suffix="LKR" />
+          <RowToggle label="Loyalty points" hint="Customers collect points when they buy" checked={data.customer_rules.enable_loyalty_program !== false} onChange={(v) => updatePath("customer_rules.enable_loyalty_program", v)} />
+          <NumberField label="Spend for 1 point" value={data.customer_rules.loyalty_rate_lkr_per_point || 1000} onChange={(v) => updatePath("customer_rules.loyalty_rate_lkr_per_point", v)} suffix="LKR" />
+          <NumberField label="Value of 1 point (0: points cannot be used)" value={data.customer_rules.loyalty_point_value_lkr || 0} onChange={(v) => updatePath("customer_rules.loyalty_point_value_lkr", v)} suffix="LKR" />
+          <NumberField label="Fewest points to use at once" value={data.customer_rules.loyalty_min_points || 1} onChange={(v) => updatePath("customer_rules.loyalty_min_points", v)} />
           <RowToggle label="Allow duplicate phone numbers" checked={data.customer_rules.allow_duplicate_phone_numbers} onChange={(v) => updatePath("customer_rules.allow_duplicate_phone_numbers", v)} />
           <RowToggle label="Show outstanding at POS" checked={data.customer_rules.show_outstanding_balance_at_pos} onChange={(v) => updatePath("customer_rules.show_outstanding_balance_at_pos", v)} />
         </div>

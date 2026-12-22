@@ -191,6 +191,8 @@ def test_unpaid_invoice_cannot_pay_out_more_than_was_received(db):
 
 def test_store_credit_refund_leaves_the_drawer_alone(db):
     sale = _sale(db)
+    sale.created_at = utcnow() - timedelta(hours=1)
+    db.commit()
     started = utcnow()
     result = _refund(db, sale, ALL_ITEMS, refund_method="Store Credit")
     credit = db.query(StoreCredit).one()
@@ -219,6 +221,8 @@ def _exchange(db, sale, quantity=1, **extra):
 
 def test_exchange_settles_the_difference_in_one_step(db):
     sale = _sale(db)
+    sale.created_at = utcnow() - timedelta(hours=1)
+    db.commit()
     started = utcnow()
     result = _exchange(db, sale)
     assert (result["refund_amount"], result["new_total"], result["balance_to_pay"]) == (4800, 9000, 4200)

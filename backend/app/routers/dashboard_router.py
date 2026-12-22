@@ -191,7 +191,9 @@ def _dashboard_impl(period: str, db: Session, request: Request, current_user=Non
             bucket["sales"] += float(row.total or 0)
             bucket["units"] += float(row.units or 0)
             bucket["count"] += 1
-    gross_profit_of = gross_profit_between(db, request, history_start, now, branch_scoped=True)
+    # The end is not counted, and a sale or return may carry the same moment as this request.
+    until = now + timedelta(microseconds=1)
+    gross_profit_of = gross_profit_between(db, request, history_start, until, branch_scoped=True)
     for index, bucket in enumerate(daily):
         day_start = local_today - timedelta(days=6 - index)
         bucket["profit"] = gross_profit_of(utc_boundary(day_start), utc_boundary(day_start + timedelta(days=1)))
@@ -256,7 +258,7 @@ def _dashboard_impl(period: str, db: Session, request: Request, current_user=Non
         outstanding_balance = 0
 
     # Gross Profit calculation for period
-    gross_profit = gross_profit_of(utc_boundary(period_start), now)
+    gross_profit = gross_profit_of(utc_boundary(period_start), until)
 
     # Top Selling Products in period
     top_products_q = (
@@ -381,7 +383,7 @@ def _dashboard_impl(period: str, db: Session, request: Request, current_user=Non
     ).scalar() or 0
 
     
-    today_profit = gross_profit_of(today_start, now)
+    today_profit = gross_profit_of(today_start, until)
     today_margin_pct = round((today_profit / today_revenue * 100), 1) if today_revenue > 0 else 0.0
 
     def channel_amount(sale, channel):

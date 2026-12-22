@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings as app_settings
 from app.database import get_db
-from app.auth import get_current_user, get_current_user_optional, require_admin
+from app.auth import get_current_user, get_current_user_optional, platform_admin
 from app.models import User, SaaSPlan, Organization, Branch, POSDevice, Subscription
 from app.services import saas_service
 
@@ -93,7 +93,7 @@ class DeviceHeartbeatRequest(BaseModel):
 @router.get("/overview")
 def get_control_center_overview(
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """Returns platform-level MRR, active orgs, total devices and live telemetry."""
     return saas_service.get_platform_overview(db)
@@ -134,7 +134,7 @@ def list_plans(db: Session = Depends(get_db)):
 def list_all_organizations(
     status: Optional[str] = None,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """List all registered SaaS organizations."""
     orgs = saas_service.list_organizations(db, status=status)
@@ -164,7 +164,7 @@ def list_all_organizations(
 def register_organization(
     payload: CreateOrgRequest,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """Creates a new organization tenant with primary branch and subscription."""
     existing = db.query(Organization).filter(Organization.slug == payload.slug.strip().lower()).first()
@@ -216,7 +216,7 @@ def add_branch(
     org_id: int,
     payload: CreateBranchRequest,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """Add a new branch or warehouse to an organization."""
     existing = db.query(Branch).filter(
@@ -243,7 +243,7 @@ def add_branch(
 def list_pos_devices(
     organization_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """List all registered POS terminals and their activation status."""
     devices = saas_service.list_devices(db, organization_id=organization_id)
@@ -272,7 +272,7 @@ def list_pos_devices(
 def generate_device_license(
     payload: CreateDeviceLicenseRequest,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """Generates an activation token / license key for a new POS terminal."""
     device = saas_service.create_device_license(
@@ -296,7 +296,7 @@ def manage_device_status(
     device_id: int,
     payload: DeviceStatusUpdateRequest,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin)
+    admin: User = Depends(platform_admin)
 ):
     """Admin controls: activate, suspend, revoke, or transfer a POS terminal license."""
     updated = saas_service.update_device_status(db, device_id=device_id, action=payload.action.lower())

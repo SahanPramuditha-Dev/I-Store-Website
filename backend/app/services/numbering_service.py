@@ -24,6 +24,10 @@ SUPPORTED_PREFIXES = {
     "CLM",
     "RSV",
     "ORD",
+    "QUO",
+    "TRF",
+    "SRT",
+    "TRD",
 }
 
 

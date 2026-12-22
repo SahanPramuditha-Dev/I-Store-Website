@@ -1889,7 +1889,7 @@ def list_knowledge_base_articles(
     current_user: User = Depends(get_current_user)
 ):
     """Lists all knowledge base articles with optional category and keyword filters."""
-    from app.services.ai_knowledge_base import seed_default_knowledge_base
+    from app.services.ai_knowledge_base import article_text, seed_default_knowledge_base
     seed_default_knowledge_base(db)
 
     query = db.query(AIKnowledgeBaseArticle)
@@ -1922,7 +1922,7 @@ def list_knowledge_base_articles(
                 "id": a.id,
                 "title": a.title,
                 "category": a.category,
-                "content": a.content,
+                "content": article_text(a),
                 "keywords": a.keywords or "",
                 "priority": a.priority,
                 "version": a.version,

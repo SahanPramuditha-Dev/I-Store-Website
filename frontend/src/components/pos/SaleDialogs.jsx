@@ -112,7 +112,7 @@ const DONE = {
   exchange: ["Exchange saved", "The return and the new invoice are saved together.", "New invoice"],
 };
 
-export function SaleDoneDialog({ sale, open, onClose, onPrint, onSend, onView, autoPrint, onAutoPrint }) {
+export function SaleDoneDialog({ sale, open, onClose, onPrint, onSend, onView, onInstalments, autoPrint, onAutoPrint }) {
   if (!sale) return null;
   const waiting = sale.is_offline || sale.awaiting_confirmation || sale.pendingTransfer;
   const [title, text, totalLabel] = sale.awaiting_confirmation ? ["Checking the sale", "The answer from the server was cut off. Do not take the payment again.", "Total"]
@@ -149,6 +149,12 @@ export function SaleDoneDialog({ sale, open, onClose, onPrint, onSend, onView, a
             <button type="button" className="btn btn-secondary min-h-11" onClick={onPrint}><Printer size={16} aria-hidden="true" /> Print</button>
             <button type="button" className="btn btn-secondary min-h-11" onClick={onSend}><MessageCircle size={16} aria-hidden="true" /> Send</button>
             <button type="button" className="btn btn-secondary min-h-11" onClick={onView}><Eye size={16} aria-hidden="true" /> Open</button>
+          </div>
+        )}
+        {sale.balance_due > 0 && !waiting && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-center text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
+            <strong className="tabular-nums">{amount(sale.balance_due)}</strong> is still owed.
+            <button type="button" className="btn btn-secondary btn-sm ml-2" onClick={onInstalments}>Plan instalments</button>
           </div>
         )}
         <label className="flex items-center justify-center gap-2 text-sm text-token-text-secondary">

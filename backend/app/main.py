@@ -20,6 +20,7 @@ from slowapi.errors import RateLimitExceeded
 from app.core.limiter import limiter
 from sqlalchemy import text
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import IntegrityError
 from app.database import Base, engine
 import app.models  # noqa: F401  # ensure model metadata is registered
 from app.routers.auth_router import router as auth_router
@@ -51,9 +52,11 @@ from app.routers.print_center_router import router as print_center_router
 from app.routers.catalog_router import router as catalog_router
 from app.routers.whatsapp_router import router as whatsapp_router
 from app.routers.shifts_router import router as shifts_router
+from app.routers.sales_desk_router import router as sales_desk_router
+from app.routers.stock_out_router import router as stock_out_router
 from app.routers.sync_router import router as sync_router
 from app.config import settings
-from app.auth import require_admin, require_module_access, require_permission
+from app.auth import platform_only, require_admin, require_module_access, require_permission
 
 from app.utils.api_errors import (
     ApiError,
@@ -352,7 +355,7 @@ app.include_router(invoices_router, dependencies=[Depends(require_module_access(
 app.include_router(payments_router, dependencies=[Depends(require_module_access("pos"))])
 app.include_router(customer_router, dependencies=[Depends(require_module_access("customers"))])
 app.include_router(report_router, dependencies=[Depends(require_module_access("reports"))])
-app.include_router(backup_router, dependencies=[Depends(require_module_access("backup"))])
+app.include_router(backup_router, dependencies=[Depends(require_module_access("backup")), Depends(platform_only)])
 app.include_router(settings_router, dependencies=[Depends(require_module_access("settings"))])
 app.include_router(purchase_router, dependencies=[Depends(require_module_access("suppliers"))])
 app.include_router(expenses_router, dependencies=[Depends(require_module_access("expenses"))])
@@ -371,6 +374,8 @@ from app.routers.private_portal_router import router as private_portal_router
 app.include_router(private_portal_router)
 app.include_router(catalog_router, dependencies=[Depends(require_module_access("inventory"))])
 app.include_router(advance_router)
+app.include_router(sales_desk_router, dependencies=[Depends(require_module_access("pos"))])
+app.include_router(stock_out_router)
 app.include_router(access_router)
 app.include_router(print_center_router)
 app.include_router(whatsapp_router)
@@ -487,6 +492,18 @@ async def global_exception_handler(request: Request, exc: Exception):
         },
         status_code=500,
         headers=headers,
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def duplicate_handler(request: Request, exc: IntegrityError):
+    """A code that must be unique in the whole database can be taken by a store this user cannot see."""
+    if "unique" not in str(exc.orig).lower():
+        return await global_exception_handler(request, exc)
+    return JSONResponse(
+        status_code=409,
+        headers=_cors_error_headers(request),
+        content={"success": False, "error_code": "DUPLICATE", "message": "That name, code or number is already used. Choose another one.", "meta": {}},
     )
 
 

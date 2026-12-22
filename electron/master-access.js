@@ -15,7 +15,7 @@ const { promisify } = require("util");
 const scrypt = promisify(crypto.scrypt);
 
 // Keep MASTER_PUBLIC_KEY_B64 the same as in backend/app/core/license_guard.py.
-const MASTER_PUBLIC_KEY_B64 = "4FThN6/pSmmfbQRMIC9+C7MMBa0QRSJJGow8J8Jlbic=";
+const MASTER_PUBLIC_KEY_B64 = "B4UPEXQRscvMEmOSTd+mxb97DP/L62fesuMai3J9Xt8=";
 const MASTER_KEY_ID = "estore-master-access";
 // The key was made as ISTORE-MASTER-...; the shown name is ESTORE-MASTER-... and both open the terminal.
 const MASTER_PREFIX = /^(?:ESTORE|ISTORE)-MASTER-/;
@@ -37,7 +37,7 @@ const isMasterKey = (key) => MASTER_PREFIX.test(String(key || "").trim().toUpper
 const passPath = (dataRoot) => path.join(dataRoot, "master_access.json");
 
 async function signingKeyFrom(masterKey) {
-  const seed = await scrypt(cleanKey(masterKey), "estore-master-access-v1", 32, { N: 65536, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
+  const seed = await scrypt(cleanKey(masterKey), "estore-master-access-v2", 32, { N: 131072, r: 8, p: 4, maxmem: 256 * 1024 * 1024 });
   return crypto.createPrivateKey({ key: Buffer.concat([PRIVATE_KEY_HEADER, seed]), format: "der", type: "pkcs8" });
 }
 

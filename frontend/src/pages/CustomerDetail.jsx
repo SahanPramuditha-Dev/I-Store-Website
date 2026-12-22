@@ -58,6 +58,7 @@ export default function CustomerDetail() {
   const navigate = useNavigate();
   const { toast, confirm } = useFeedback();
 
+  const { data: loyalty } = useFetch(`/loyalty/${id}`, { staleTime: 0 });
   const { data: customer, setData: setCustomer, loading: cLoading } = useFetch(`/customers/${id}`);
   const { can } = usePermissionsUI();
   const [paying, setPaying] = useState(false);
@@ -176,8 +177,6 @@ export default function CustomerDetail() {
 
     return {
       totalSpent,
-      // Same rule as the customer list: one point for each LKR 1,000 spent.
-      loyaltyPoints: Math.floor(totalSpent / 1000),
       outstandingDebt,
       pendingPayments,
       unappliedAdvance: customerAdvances.reduce((sum, row) => sum + Number(row.remaining_amount || 0), 0),
@@ -369,15 +368,15 @@ export default function CustomerDetail() {
             </div>
 
             {/* Loyalty Points Balance */}
-            <div className="w-full mt-3 p-3 rounded-2xl bg-purple-500/10 dark:bg-purple-950/40 border border-purple-500/25 flex items-center justify-between">
+            {loyalty?.enabled && <div className="w-full mt-3 p-3 rounded-2xl bg-purple-500/10 dark:bg-purple-950/40 border border-purple-500/25 flex items-center justify-between">
               <div>
                 <span className="text-[9px] font-extrabold uppercase tracking-wider text-purple-700 dark:text-purple-300 block">Loyalty Points</span>
-                <span className="text-[10px] text-purple-600 dark:text-purple-400">1 PT per LKR 1,000</span>
+                <span className="text-[10px] text-purple-600 dark:text-purple-400">{loyalty.worth ? `Worth LKR ${loyalty.worth.toLocaleString("en-LK")}` : `1 point for LKR ${loyalty.spend_per_point.toLocaleString("en-LK")}`}</span>
               </div>
               <span className="font-mono font-black text-base text-purple-700 dark:text-purple-300">
-                {stats.loyaltyPoints.toLocaleString()} PTS
+                {loyalty.points.toLocaleString()} PTS
               </span>
-            </div>
+            </div>}
 
             {/* Contact Details List */}
             <div className="w-full mt-4 space-y-2 text-xs border-t border-slate-200 dark:border-white/5 pt-4">

@@ -56,6 +56,8 @@ from app.services.accounting_ledger_service import record_ledger_entry
 from app.services.approval_service import consume_approval_request
 from app.services.numbering_service import next_number
 from app.services.domain_audit_service import assert_accounting_period_open, record_domain_audit
+from app.services.instalment_service import invoices_on_time
+from app.services.loyalty_service import customer_points
 from app.services.money_owed import customer_owes, open_invoice_conditions
 from app.services.settings_policy_service import (
     credit_days,
@@ -412,9 +414,10 @@ def list_invoices(
 
     days_to_pay = credit_days(db)
     late_before = utcnow() - timedelta(days=days_to_pay)
+    on_time = invoices_on_time(db, request)  # an instalment plan that is kept is not overdue
 
     def conditions(name: str) -> list:
-        return [*INVOICE_VIEWS[name](), *([Sale.created_at < late_before] if name == "overdue" else [])]
+        return [*INVOICE_VIEWS[name](), *([Sale.created_at < late_before, Sale.id.notin_(on_time)] if name == "overdue" else [])]
 
     counts = {name: query.filter(*conditions(name)).count() for name in INVOICE_VIEWS}
     query = query.filter(*conditions(view))
@@ -451,7 +454,7 @@ def list_invoices(
                 "balance_due": float(row.balance_due or 0),
                 "due_date": format_iso_utc(row.created_at + timedelta(days=days_to_pay)),
                 "is_overdue": bool(
-                    not row.is_voided and not row.is_return and (row.balance_due or 0) > 0 and row.created_at < late_before
+                    not row.is_voided and not row.is_return and (row.balance_due or 0) > 0 and row.created_at < late_before and row.id not in on_time
                 ),
                 "invoice_status": row.invoice_status,
                 "is_return": bool(row.is_return),
@@ -774,11 +777,11 @@ def pos_customer_available_credits(
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    customer_row = db.query(Customer).filter(Customer.id == int(customer_id), Customer.is_deleted == False).first()  # noqa: E712
+    customer_row = scope_query(db.query(Customer), Customer, request).filter(Customer.id == int(customer_id), Customer.is_deleted.is_(False)).first()
     if not customer_row:
         raise HTTPException(status_code=404, detail="Customer not found")
     rows = (
-        db.query(StoreCredit)
+        scope_query(db.query(StoreCredit), StoreCredit, request)
         .filter(
             StoreCredit.customer_id == int(customer_id),
             StoreCredit.status.in_(["active", "used"]),
@@ -791,6 +794,7 @@ def pos_customer_available_credits(
         "customer_id": int(customer_id),
         "outstanding_balance": round(customer_owes(scope_query(db.query(Sale), Sale, request), int(customer_id)), 2),
         "total_available": round(sum(float(row.remaining_amount or 0) for row in rows), 2),
+        "loyalty": customer_points(db, request, int(customer_id)),
         "rows": [
             {
                 "id": row.id,

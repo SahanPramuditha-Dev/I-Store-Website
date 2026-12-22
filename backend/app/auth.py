@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.config import settings
+from app.core.store_guard import FIRST_STORE, bind_store, unbind_store
 from app.database import get_db
 from app.models import AuthSession, Role, User
 from app.services.security_service import (
@@ -112,6 +113,7 @@ def get_current_user(
     request.state.current_user = user
     request.state.current_org_id = user.organization_id
     request.state.current_branch_id = user.branch_id
+    bind_store(db, user.organization_id)
     return user
 
 
@@ -132,10 +134,19 @@ def get_current_user_optional(
         if username:
             user = db.query(User).filter(User.username == username).first()
             if user and bool(user.is_active) and not bool(user.is_deleted):
+                bind_store(db, user.organization_id)
                 return user
     except Exception:
         pass
     return None
+
+
+def platform_only(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+    """For work on the whole installation, such as a backup file or the list of stores."""
+    if int(user.organization_id or FIRST_STORE) != FIRST_STORE:
+        raise HTTPException(status_code=403, detail="Only the main store can do this, because it covers every store in this database.")
+    unbind_store(db)
+    return user
 
 
 def require_admin(user: User = Depends(get_current_user)):
@@ -144,6 +155,10 @@ def require_admin(user: User = Depends(get_current_user)):
         return user
     if role != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
+    return user
+
+
+def platform_admin(user: User = Depends(require_admin), _: User = Depends(platform_only)) -> User:
     return user
 
 

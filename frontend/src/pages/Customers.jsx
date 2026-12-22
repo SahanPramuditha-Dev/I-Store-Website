@@ -142,7 +142,6 @@ export default function Customers() {
 
   const pagedCustomers = useMemo(() => (directory?.items || []).map((customer) => ({
     ...customer,
-    loyalty_points: Math.floor(customer.total_spent / 1000),
     last_visit: customer.last_visit ? new Date(customer.last_visit) : null,
     warranty_items: Number(customer.active_warranty_count || 0),
   })), [directory]);

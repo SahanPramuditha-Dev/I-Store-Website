@@ -11,8 +11,10 @@ from app.models import StockMovement
 SOLD = ("SALE_OUT", "SALE", "OUT", "EXCHANGE_OUT")
 USED_IN_REPAIRS = ("REPAIR_PART_USED", "REPAIR_CONSUME")
 BACK_FROM_REPAIRS = ("REPAIR_PART_RETURNED",)
-RECEIVED = ("IN", "PURCHASE", "GRN", "GRN_CANCEL")
+RECEIVED = ("IN", "PURCHASE", "GRN", "GRN_CANCEL", "SUPPLIER_RETURN")
 OPENING = "OPENING_STOCK"
+# Recorded for the history only: these goods were never on the shelf.
+OFF_SHELF = ("RETURN_DAMAGED", "SUPPLIER_RETURN_DAMAGED")
 
 
 def summarise(movements) -> dict[str, int]:
@@ -28,7 +30,7 @@ def summarise(movements) -> dict[str, int]:
             totals["used_repairs"] -= abs(quantity)
         elif kind in RECEIVED:
             totals["purchased"] += quantity
-        elif kind != "RETURN_DAMAGED":  # a damaged return never goes back on the shelf
+        elif kind not in OFF_SHELF:
             totals["adjustments"] += quantity
     return totals
 
@@ -41,7 +43,7 @@ def expected_stock(db: Session) -> dict[int, int]:
     started = {item_id for (item_id,) in db.query(StockMovement.item_id).filter(StockMovement.movement_type == OPENING)}
     totals: dict[int, int] = defaultdict(int)
     rows = db.query(StockMovement.item_id, func.sum(StockMovement.quantity)).filter(
-        StockMovement.movement_type != "RETURN_DAMAGED"
+        StockMovement.movement_type.notin_(OFF_SHELF)
     ).group_by(StockMovement.item_id)
     for item_id, quantity in rows:
         if item_id in started:

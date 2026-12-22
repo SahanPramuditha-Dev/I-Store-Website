@@ -22,6 +22,7 @@ from app.models import (
     User,
     WarrantyRecord,
 )
+from app.services.loyalty_service import customer_points, loyalty_rules, points_left, points_used
 from app.services.advance_service import calc_advance_remaining
 from app.services.money_owed import open_invoice_conditions
 from app.services.settings_policy_service import duplicate_phones_allowed
@@ -356,7 +357,7 @@ def customer_directory(
         "name": func.lower(Customer.name),
         "phone": Customer.phone,
         "total_spent": spent,
-        "loyalty_points": func.floor(spent / 1000),
+        "loyalty_points": spent,
         "outstanding_balance": balance,
         "repairs_count": repair_count,
         "last_visit": last,
@@ -372,10 +373,12 @@ def customer_directory(
         WarrantyRecord.customer_id.in_(customer_ids),
         func.lower(func.trim(WarrantyRecord.status)) == "active",
     ).group_by(WarrantyRecord.customer_id).all()) if customer_ids else {}
+    rules, used = loyalty_rules(db), points_used(db, request, customer_ids)
     items = [
         {
             **_serialize_customer(customer, warranties.get(customer.id, 0)),
             "total_spent": float(total_spent),
+            "loyalty_points": points_left(total_spent, used.get(customer.id, 0), rules),
             "outstanding_balance": float(outstanding_balance),
             "repairs_count": count,
             "sales_count": sale_count or 0,
@@ -548,6 +551,7 @@ def customer_history(request: Request, customer_id: int, db: Session = Depends(g
     unapplied_advances = sum(calc_advance_remaining(row) for row in advances)
     refunded_advances = sum(float(row.refunded_amount or 0) for row in advances)
     return {
+        "loyalty": customer_points(db, request, customer_id),
         "customer": {
             "id": customer.id,
             "name": customer.name,
