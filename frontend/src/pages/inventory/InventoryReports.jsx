@@ -6,6 +6,7 @@ import { ActionMenu, Button, KpiCard, SegmentedControl, StatusBadge } from "../.
 import { AppCard, StickyTable } from "../../components/MuiPrimitives";
 import { ChartCard, HorizontalBarList } from "../../components/charts/ChartPrimitives";
 import { CHART_THEME, formatLkr } from "../../config/chartTheme";
+import { useShopRules } from "../../hooks/useShopRules";
 import { isUsed } from "../../lib/stockMovements";
 
 const money = (n) => formatLkr(n);
@@ -13,8 +14,9 @@ const money = (n) => formatLkr(n);
 export default function InventoryReports() {
   const { data: items } = useFetch("/inventory");
   const { data: moves } = useFetch("/inventory/movements");
+  const { slow_stock_days: slowDays } = useShopRules();
   const [period, setPeriod] = useState("90");
-  const { data: analyticsRaw } = useFetch(`/inventory/reports/analytics?period_days=${period}&dead_days=${period}`);
+  const { data: analyticsRaw } = useFetch(`/inventory/reports/analytics?period_days=${period}&dead_days=${slowDays}`);
 
   const rows = Array.isArray(items) ? items : [];
   const movements = Array.isArray(moves) ? moves : [];

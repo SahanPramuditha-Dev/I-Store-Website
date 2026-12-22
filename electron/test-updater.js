@@ -6,7 +6,7 @@ app.whenReady().then(async () => {
   autoUpdater.setFeedURL({
     provider: 'github',
     owner: 'SahanPramuditha-Dev',
-    repo: 'I-Store-Website'
+    repo: 'E-Store-Releases'
   });
 
   try {

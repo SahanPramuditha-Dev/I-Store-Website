@@ -1,5 +1,6 @@
 import { DropdownPanel } from "../components/Dropdown";
 import { useFetch } from "../hooks/useFetch";
+import { useShopRules } from "../hooks/useShopRules";
 import { EmptyState, ErrorState, KpiCard, SectionCard, SegmentedControl, Table, Badge, Button } from "../components/UI";
 import {
   BadgeDollarSign,
@@ -70,9 +71,10 @@ export default function Dashboard({ insights = false }) {
   const [sendingZReport, setSendingZReport] = useState(false);
   const [searchParams] = useSearchParams();
   const { hash } = useLocation();
+  const { dashboard_range: usualRange } = useShopRules();
   const [salesRange, setSalesRange] = useState(() => {
     const requested = searchParams.get("range");
-    return ["today", "7d", "30d", "12m"].includes(requested) ? requested : "7d";
+    return ["today", "7d", "30d", "12m"].includes(requested) ? requested : usualRange;
   });
 
   const [breakdownView, setBreakdownView] = useState("mix");

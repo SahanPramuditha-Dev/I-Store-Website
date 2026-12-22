@@ -769,6 +769,7 @@ def pos_barcode_lookup(
 
 @router.get('/customer/{customer_id}/available-credits', dependencies=[Depends(require_permission("pos.view"))])
 def pos_customer_available_credits(
+    request: Request,
     customer_id: int,
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
@@ -788,6 +789,7 @@ def pos_customer_available_credits(
     )
     return {
         "customer_id": int(customer_id),
+        "outstanding_balance": round(customer_owes(scope_query(db.query(Sale), Sale, request), int(customer_id)), 2),
         "total_available": round(sum(float(row.remaining_amount or 0) for row in rows), 2),
         "rows": [
             {

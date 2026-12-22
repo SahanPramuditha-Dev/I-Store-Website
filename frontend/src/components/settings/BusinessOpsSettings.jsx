@@ -12,63 +12,34 @@ const DEFAULTS = {
     credit_days: 30,
     allow_selling_below_cost: false,
     require_customer_above: 10000,
-    auto_apply_loyalty_discount: false,
-    walk_in_customer_default_name: "Walk-in Customer",
     default_payment_method: "Cash",
     allow_split_payments: true,
-    enable_rounding: true,
-    rounding_rule: "Nearest 1.00",
   },
   discount_rules: {
     max_discount_cashier_percent: 10,
     max_discount_manager_percent: 25,
     max_discount_admin_percent: 100,
-    require_reason_above_percent: 10,
-    require_approval_above_percent: 15,
     allow_freebie_invoice: false,
-    discount_applies_to: { products: true, repairs: true, spare_parts: false },
   },
   inventory_rules: {
     low_stock_threshold_default: 5,
-    auto_generate_sku: true,
-    sku_prefix: "IST-",
-    sku_format: "IST-####",
-    track_imei_for_phones: true,
     allow_negative_stock: false,
-    warn_before_zero_stock: true,
     dead_stock_definition_days: 60,
-    auto_reorder_suggestion: true,
   },
   repair_rules: {
-    default_warranty_days: 30,
     sla_target_standard_hours: 24,
     sla_target_urgent_hours: 4,
-    auto_assign_technician: false,
     require_advance_payment: false,
     minimum_advance_percent: 0,
-    allow_repair_without_customer: true,
-    auto_increment_job_numbers: true,
-    job_number_prefix: "JOB-",
-    job_number_format: "JOB-YYYYMMDD-###",
-    require_device_condition_photos: true,
   },
   customer_rules: {
-    auto_register_walk_in_customers: false,
-    require_phone_for_new_customer: true,
     allow_duplicate_phone_numbers: false,
     enable_loyalty_program: true,
     loyalty_rate_lkr_per_point: 1000,
-    auto_apply_loyalty_discount: false,
-    customer_id_format: "CUS-####",
-    dormant_customer_threshold_days: 90,
-    allow_customer_blacklisting: true,
     show_outstanding_balance_at_pos: true,
   },
   expense_rules: {
     require_receipt_reference_above: 1000,
-    approval_required_above: 10000,
-    who_approves_expenses: "Manager",
-    petty_cash_limit: 5000,
     expense_categories: [
       "Rent",
       "Salary",
@@ -147,15 +118,9 @@ function validate(data) {
   const maxCashier = Number(data?.discount_rules?.max_discount_cashier_percent || 0);
   const maxManager = Number(data?.discount_rules?.max_discount_manager_percent || 0);
   const maxAdmin = Number(data?.discount_rules?.max_discount_admin_percent || 0);
-  const approvalAt = Number(data?.discount_rules?.require_approval_above_percent || 0);
-  const reasonAt = Number(data?.discount_rules?.require_reason_above_percent || 0);
-  const receiptRef = Number(data?.expense_rules?.require_receipt_reference_above || 0);
-  const expenseApproval = Number(data?.expense_rules?.approval_required_above || 0);
 
   if (maxCashier > maxManager) errors.push("Cashier max discount cannot exceed manager max discount.");
   if (maxManager > maxAdmin) errors.push("Manager max discount cannot exceed admin/owner max discount.");
-  if (approvalAt < reasonAt) errors.push("Approval threshold should be greater than or equal to reason threshold.");
-  if (expenseApproval < receiptRef) errors.push("Expense approval threshold should be greater than receipt-reference threshold.");
   if (Number(data?.inventory_rules?.low_stock_threshold_default || 0) < 0) errors.push("Low stock threshold must be non-negative.");
   if (Number(data?.return_refund_rules?.return_period_days || 0) < 0) errors.push("Return period must be non-negative.");
   if (Number(data?.return_refund_rules?.refund_approval_threshold || 0) < 0) errors.push("Refund approval threshold must be non-negative.");
@@ -166,54 +131,6 @@ function validate(data) {
 }
 
 export default function BusinessOpsSettings({ sectionValue, onSectionChange, onSaveSection, saving, toast, confirm }) {
-  const kpis = useMemo(() => {
-    const d = sectionValue || {};
-    return [
-      {
-        title: "Credit Sales",
-        value: d?.sales_pos_rules?.allow_credit_sales ? "Enabled" : "Disabled",
-        tone: d?.sales_pos_rules?.allow_credit_sales ? "green" : "amber",
-        icon: <CreditCard size={16} />,
-      },
-      {
-        title: "Cashier Max Discount",
-        value: `${Number(d?.discount_rules?.max_discount_cashier_percent || 0)}%`,
-        tone: "indigo",
-        icon: <Percent size={16} />,
-      },
-      {
-        title: "Low Stock Threshold",
-        value: String(Number(d?.inventory_rules?.low_stock_threshold_default || 0)),
-        tone: "amber",
-        icon: <Boxes size={16} />,
-      },
-      {
-        title: "Default Repair Warranty",
-        value: `${Number(d?.repair_rules?.default_warranty_days || 0)} days`,
-        tone: "sky",
-        icon: <Wrench size={16} />,
-      },
-      {
-        title: "Phone Required",
-        value: d?.customer_rules?.require_phone_for_new_customer ? "Yes" : "No",
-        tone: d?.customer_rules?.require_phone_for_new_customer ? "green" : "red",
-        icon: <Users size={16} />,
-      },
-      {
-        title: "Expense Approval",
-        value: `LKR ${Number(d?.expense_rules?.approval_required_above || 0).toLocaleString("en-LK")}`,
-        tone: "violet",
-        icon: <ReceiptText size={16} />,
-      },
-      {
-        title: "Return Period",
-        value: `${Number(d?.return_refund_rules?.return_period_days || 0)} days`,
-        tone: "amber",
-        icon: <BriefcaseBusiness size={16} />,
-      },
-    ];
-  }, [sectionValue]);
-
   const sections = [
     {
       id: "sales",
@@ -221,33 +138,21 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       icon: CreditCard,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1.5 md:col-span-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Payment method chosen first at the till</span>
+            <Select value={data.sales_pos_rules.default_payment_method || "Cash"} onChange={(e) => updatePath("sales_pos_rules.default_payment_method", e.target.value)}>
+              <option>Cash</option>
+              <option>Card</option>
+              <option>Bank Transfer</option>
+            </Select>
+          </label>
           <RowToggle label="Allow credit sales" checked={data.sales_pos_rules.allow_credit_sales} onChange={(v) => updatePath("sales_pos_rules.allow_credit_sales", v)} />
           <RowToggle label="Allow split payments" checked={data.sales_pos_rules.allow_split_payments} onChange={(v) => updatePath("sales_pos_rules.allow_split_payments", v)} />
-          <RowToggle label="Enable rounding" checked={data.sales_pos_rules.enable_rounding} onChange={(v) => updatePath("sales_pos_rules.enable_rounding", v)} />
           <RowToggle label="Allow selling below cost price" checked={data.sales_pos_rules.allow_selling_below_cost} onChange={(v) => updatePath("sales_pos_rules.allow_selling_below_cost", v)} />
           <NumberField label="Most a customer may owe" value={data.sales_pos_rules.default_credit_limit} onChange={(v) => updatePath("sales_pos_rules.default_credit_limit", v)} suffix="LKR" />
           <NumberField label="Most a customer may owe when a manager sells" value={data.sales_pos_rules.max_credit_override} onChange={(v) => updatePath("sales_pos_rules.max_credit_override", v)} suffix="LKR" />
           <NumberField label="Days to pay an invoice" value={data.sales_pos_rules.credit_days} onChange={(v) => updatePath("sales_pos_rules.credit_days", v)} suffix="days" />
           <NumberField label="Require customer above" value={data.sales_pos_rules.require_customer_above} onChange={(v) => updatePath("sales_pos_rules.require_customer_above", v)} suffix="LKR" />
-          <TextField label="Walk-in customer default name" value={data.sales_pos_rules.walk_in_customer_default_name} onChange={(v) => updatePath("sales_pos_rules.walk_in_customer_default_name", v)} />
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Default payment method</span>
-            <Select value={data.sales_pos_rules.default_payment_method || "Cash"} onChange={(e) => updatePath("sales_pos_rules.default_payment_method", e.target.value)}>
-              <option>Cash</option>
-              <option>Card</option>
-              <option>Bank Transfer</option>
-              <option>Credit</option>
-            </Select>
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Rounding rule</span>
-            <Select value={data.sales_pos_rules.rounding_rule || "Nearest 1.00"} onChange={(e) => updatePath("sales_pos_rules.rounding_rule", e.target.value)}>
-              <option>Nearest 1.00</option>
-              <option>Nearest 0.50</option>
-              <option>Nearest 0.10</option>
-              <option>No rounding</option>
-            </Select>
-          </label>
           <div className="md:col-span-2"><CardPaymentSettings /></div>
           <div className="md:col-span-2"><ReceivingAccounts /></div>
         </div>
@@ -262,14 +167,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
           <NumberField label="Max discount (cashier)" value={data.discount_rules.max_discount_cashier_percent} onChange={(v) => updatePath("discount_rules.max_discount_cashier_percent", v)} suffix="%" />
           <NumberField label="Max discount (manager)" value={data.discount_rules.max_discount_manager_percent} onChange={(v) => updatePath("discount_rules.max_discount_manager_percent", v)} suffix="%" />
           <NumberField label="Max discount (admin/owner)" value={data.discount_rules.max_discount_admin_percent} onChange={(v) => updatePath("discount_rules.max_discount_admin_percent", v)} suffix="%" />
-          <NumberField label="Require reason above" value={data.discount_rules.require_reason_above_percent} onChange={(v) => updatePath("discount_rules.require_reason_above_percent", v)} suffix="%" />
-          <NumberField label="Require approval above" value={data.discount_rules.require_approval_above_percent} onChange={(v) => updatePath("discount_rules.require_approval_above_percent", v)} suffix="%" />
           <RowToggle label="Allow freebie invoice (0 total)" checked={data.discount_rules.allow_freebie_invoice} onChange={(v) => updatePath("discount_rules.allow_freebie_invoice", v)} />
-          <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-2">
-            <RowToggle label="Discount on Products" checked={data.discount_rules.discount_applies_to.products} onChange={(v) => updatePath("discount_rules.discount_applies_to.products", v)} />
-            <RowToggle label="Discount on Repairs" checked={data.discount_rules.discount_applies_to.repairs} onChange={(v) => updatePath("discount_rules.discount_applies_to.repairs", v)} />
-            <RowToggle label="Discount on Spare Parts" checked={data.discount_rules.discount_applies_to.spare_parts} onChange={(v) => updatePath("discount_rules.discount_applies_to.spare_parts", v)} />
-          </div>
         </div>
       ),
     },
@@ -279,15 +177,9 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       icon: Boxes,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <NumberField label="Low stock threshold (default)" value={data.inventory_rules.low_stock_threshold_default} onChange={(v) => updatePath("inventory_rules.low_stock_threshold_default", v)} />
-          <RowToggle label="Auto-generate SKU" checked={data.inventory_rules.auto_generate_sku} onChange={(v) => updatePath("inventory_rules.auto_generate_sku", v)} />
-          <TextField label="SKU prefix" value={data.inventory_rules.sku_prefix} onChange={(v) => updatePath("inventory_rules.sku_prefix", v)} />
-          <TextField label="SKU format" value={data.inventory_rules.sku_format} onChange={(v) => updatePath("inventory_rules.sku_format", v)} />
-          <RowToggle label="Track IMEI for phones" checked={data.inventory_rules.track_imei_for_phones} onChange={(v) => updatePath("inventory_rules.track_imei_for_phones", v)} />
+          <NumberField label="Low stock alert for new products" value={data.inventory_rules.low_stock_threshold_default} onChange={(v) => updatePath("inventory_rules.low_stock_threshold_default", v)} />
           <RowToggle label="Allow negative stock" checked={data.inventory_rules.allow_negative_stock} onChange={(v) => updatePath("inventory_rules.allow_negative_stock", v)} />
-          <RowToggle label="Warn before zero stock" checked={data.inventory_rules.warn_before_zero_stock} onChange={(v) => updatePath("inventory_rules.warn_before_zero_stock", v)} />
-          <NumberField label="Dead stock definition (days)" value={data.inventory_rules.dead_stock_definition_days} onChange={(v) => updatePath("inventory_rules.dead_stock_definition_days", v)} />
-          <RowToggle label="Auto-reorder suggestion" checked={data.inventory_rules.auto_reorder_suggestion} onChange={(v) => updatePath("inventory_rules.auto_reorder_suggestion", v)} />
+          <NumberField label="Days without a sale before stock counts as slow" value={data.inventory_rules.dead_stock_definition_days} onChange={(v) => updatePath("inventory_rules.dead_stock_definition_days", v)} />
         </div>
       ),
     },
@@ -297,17 +189,10 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       icon: Wrench,
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <NumberField label="Default warranty period" value={data.repair_rules.default_warranty_days} onChange={(v) => updatePath("repair_rules.default_warranty_days", v)} suffix="days" />
           <NumberField label="SLA target (standard)" value={data.repair_rules.sla_target_standard_hours} onChange={(v) => updatePath("repair_rules.sla_target_standard_hours", v)} suffix="hrs" />
           <NumberField label="SLA target (urgent)" value={data.repair_rules.sla_target_urgent_hours} onChange={(v) => updatePath("repair_rules.sla_target_urgent_hours", v)} suffix="hrs" />
-          <RowToggle label="Auto-assign technician" checked={data.repair_rules.auto_assign_technician} onChange={(v) => updatePath("repair_rules.auto_assign_technician", v)} />
           <RowToggle label="Require advance payment" checked={data.repair_rules.require_advance_payment} onChange={(v) => updatePath("repair_rules.require_advance_payment", v)} />
           <NumberField label="Minimum advance %" value={data.repair_rules.minimum_advance_percent} onChange={(v) => updatePath("repair_rules.minimum_advance_percent", v)} suffix="%" />
-          <RowToggle label="Allow repair without customer" checked={data.repair_rules.allow_repair_without_customer} onChange={(v) => updatePath("repair_rules.allow_repair_without_customer", v)} />
-          <RowToggle label="Auto-increment job numbers" checked={data.repair_rules.auto_increment_job_numbers} onChange={(v) => updatePath("repair_rules.auto_increment_job_numbers", v)} />
-          <TextField label="Job number prefix" value={data.repair_rules.job_number_prefix} onChange={(v) => updatePath("repair_rules.job_number_prefix", v)} />
-          <TextField label="Job number format" value={data.repair_rules.job_number_format} onChange={(v) => updatePath("repair_rules.job_number_format", v)} />
-          <RowToggle label="Require device condition photos" checked={data.repair_rules.require_device_condition_photos} onChange={(v) => updatePath("repair_rules.require_device_condition_photos", v)} />
         </div>
       ),
     },
@@ -318,14 +203,8 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       render: ({ data, updatePath }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <RowToggle label="Enable Loyalty Program" hint="1 point per LKR 1,000 spent" checked={data.customer_rules.enable_loyalty_program !== false} onChange={(v) => updatePath("customer_rules.enable_loyalty_program", v)} />
-          <RowToggle label="Auto-apply loyalty discount at checkout" hint="Automatically deducts points without cashier manual entry" checked={data.customer_rules.auto_apply_loyalty_discount} onChange={(v) => updatePath("customer_rules.auto_apply_loyalty_discount", v)} />
           <NumberField label="Loyalty rate (Spend per 1 Point)" value={data.customer_rules.loyalty_rate_lkr_per_point || 1000} onChange={(v) => updatePath("customer_rules.loyalty_rate_lkr_per_point", v)} suffix="LKR" />
-          <RowToggle label="Auto-register walk-ins" checked={data.customer_rules.auto_register_walk_in_customers} onChange={(v) => updatePath("customer_rules.auto_register_walk_in_customers", v)} />
-          <RowToggle label="Require phone for new customer" checked={data.customer_rules.require_phone_for_new_customer} onChange={(v) => updatePath("customer_rules.require_phone_for_new_customer", v)} />
           <RowToggle label="Allow duplicate phone numbers" checked={data.customer_rules.allow_duplicate_phone_numbers} onChange={(v) => updatePath("customer_rules.allow_duplicate_phone_numbers", v)} />
-          <TextField label="Customer ID format" value={data.customer_rules.customer_id_format} onChange={(v) => updatePath("customer_rules.customer_id_format", v)} />
-          <NumberField label="Dormant threshold (days)" value={data.customer_rules.dormant_customer_threshold_days} onChange={(v) => updatePath("customer_rules.dormant_customer_threshold_days", v)} />
-          <RowToggle label="Allow customer blacklisting" checked={data.customer_rules.allow_customer_blacklisting} onChange={(v) => updatePath("customer_rules.allow_customer_blacklisting", v)} />
           <RowToggle label="Show outstanding at POS" checked={data.customer_rules.show_outstanding_balance_at_pos} onChange={(v) => updatePath("customer_rules.show_outstanding_balance_at_pos", v)} />
         </div>
       ),
@@ -337,17 +216,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       render: ({ data, updatePath, updateMany }) => (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <NumberField label="Require receipt reference above" value={data.expense_rules.require_receipt_reference_above} onChange={(v) => updatePath("expense_rules.require_receipt_reference_above", v)} suffix="LKR" />
-            <NumberField label="Approval required above" value={data.expense_rules.approval_required_above} onChange={(v) => updatePath("expense_rules.approval_required_above", v)} suffix="LKR" />
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Who approves expenses</span>
-              <Select value={data.expense_rules.who_approves_expenses || "Manager"} onChange={(e) => updatePath("expense_rules.who_approves_expenses", e.target.value)}>
-                <option>Manager</option>
-                <option>Admin</option>
-                <option>Owner</option>
-              </Select>
-            </label>
-            <NumberField label="Petty cash limit" value={data.expense_rules.petty_cash_limit} onChange={(v) => updatePath("expense_rules.petty_cash_limit", v)} suffix="LKR" />
+            <NumberField label="Ask for a receipt number or photo above (0 = never)" value={data.expense_rules.require_receipt_reference_above} onChange={(v) => updatePath("expense_rules.require_receipt_reference_above", v)} suffix="LKR" />
           </div>
           <SectionCard
             title="Expense Categories"
@@ -522,7 +391,7 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
   return (
     <SettingsSectionShell
       title="Business Ops"
-      subtitle="Operational rules for POS, discounts, inventory, repairs, customers, and expenses."
+      subtitle="Rules for POS, discounts, inventory, repairs, customers, and expenses."
       sectionValue={sectionValue}
       defaults={DEFAULTS}
       onSectionChange={onSectionChange}
@@ -531,7 +400,6 @@ export default function BusinessOpsSettings({ sectionValue, onSectionChange, onS
       toast={toast}
       confirm={confirm}
       sections={sections}
-      kpis={kpis}
       validate={validate}
     />
   );

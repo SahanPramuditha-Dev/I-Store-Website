@@ -194,7 +194,7 @@ def verify_customer_otp(
         return False, "Verification storage is unavailable.", None
     record = (db.query(CustomerPortalOtp).filter(CustomerPortalOtp.phone == clean_phone,
               CustomerPortalOtp.store_id == store_id, CustomerPortalOtp.consumed_at.is_(None))
-              .order_by(CustomerPortalOtp.created_at.desc()).first())
+              .order_by(CustomerPortalOtp.created_at.desc(), CustomerPortalOtp.id.desc()).first())
 
     if not record:
         return False, "No active verification code found. Please request a new code.", None

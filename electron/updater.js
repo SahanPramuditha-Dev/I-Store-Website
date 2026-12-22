@@ -189,7 +189,7 @@ function initAutoUpdater(win, options = {}) {
   autoUpdater.setFeedURL({
     provider: "github",
     owner: "SahanPramuditha-Dev",
-    repo: "I-Store-Website",
+    repo: "E-Store-Releases",
   });
   // Never trigger another installer without an explicit user action. This
   // avoids an update download being mistaken for a second setup prompt after

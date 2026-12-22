@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.services.advance_service import calc_advance_remaining
 from app.services.money_owed import open_invoice_conditions
+from app.services.settings_policy_service import duplicate_phones_allowed
 from app.schemas import CustomerIn
 from app.utils.time import utcnow, format_iso_utc
 from app.utils.whatsapp_helper import log_and_send_whatsapp, normalize_sri_lankan_phone
@@ -242,16 +243,18 @@ def customer_picker(
 @router.post('', dependencies=[Depends(require_permission("customers.create"))])
 def create_customer(request: Request, payload: CustomerIn, background_tasks: BackgroundTasks, db: Session = Depends(get_db), current_user=Depends(get_current_user), check_phone: bool = False):
     data = _validate_customer_payload(payload)
-    if check_phone:
+    if check_phone or not duplicate_phones_allowed(db):
         stored_phone, variants = _customer_phone_lookup(data["phone"])
-        if not variants:
+        if check_phone and not variants:
             raise HTTPException(status_code=400, detail="Customer phone is invalid")
         matches = scope_query(db.query(Customer), Customer, request).filter(
             Customer.is_deleted.is_(False), stored_phone.in_(variants)
-        ).order_by(Customer.id).all()
+        ).order_by(Customer.id).all() if variants else []
         if matches:
             if not has_permission(db, current_user, "customers.view"):
                 raise HTTPException(status_code=409, detail="A customer already uses this phone number.")
+            if not check_phone:
+                raise HTTPException(status_code=409, detail=f"{matches[0].name} already uses this phone number. Pick that customer, or allow shared numbers in Settings > Business Operations.")
             raise HTTPException(status_code=409, detail={
                 "code": "customer_phone_match",
                 "customers": [{"id": row.id, "name": row.name, "phone": row.phone} for row in matches],

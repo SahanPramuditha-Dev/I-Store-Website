@@ -28,27 +28,7 @@ const DEFAULTS = {
     cashier: false,
     technician: false,
   },
-  sms_notifications: {
-    sms_gateway: "",
-    api_key: "",
-    sender_name: "E Store",
-    send_job_received: true,
-    send_job_completed: true,
-    send_job_delivered: true,
-    send_invoice_created: false,
-    send_outstanding_payment_reminder: true,
-    send_promotional_messages: false,
-    template_job_received: "Dear {customer}, your {device} has been received. Job ID: {job_id}.",
-    template_job_completed: "Dear {customer}, your repair is complete. Balance: LKR {balance}.",
-  },
-  alert_thresholds_summary: [
-    { alert: "Low stock", trigger_value: "Below 5 units", notify: "Manager+" },
-    { alert: "Overdue payment", trigger_value: "After 7 days", notify: "Manager+" },
-    { alert: "Large transaction", trigger_value: "Above LKR 100,000", notify: "Admin+" },
-    { alert: "Large discount", trigger_value: "Above 15%", notify: "Manager+" },
-    { alert: "Failed logins", trigger_value: "After 3 attempts", notify: "Admin+" },
-    { alert: "Budget overspend", trigger_value: "Above 100%", notify: "Manager+" },
-  ],
+
 };
 
 const ALERT_ROWS = [
@@ -105,21 +85,6 @@ function Toggle({ label, checked, onChange, hint }) {
 }
 
 export default function NotificationsSettingsPanel({ sectionValue, onSectionChange, onSaveSection, saving, toast, confirm }) {
-  const kpis = useMemo(() => {
-    const d = sectionValue || {};
-    const alerts = d?.in_app_notifications || {};
-    const enabledCount = ALERT_ROWS.filter(([key]) => alerts?.[key]?.enabled).length;
-    const recipientsCount = Object.values(d?.notification_recipients || {}).filter(Boolean).length;
-    return [
-      { title: "Enabled Alerts", value: String(enabledCount), tone: "indigo", icon: <Bell size={16} /> },
-      { title: "Recipients Enabled", value: String(recipientsCount), tone: "green", icon: <Users size={16} /> },
-      { title: "SMS Gateway", value: d?.sms_notifications?.sms_gateway || "Not set", tone: "amber", icon: <MessageSquare size={16} /> },
-      { title: "Low Stock Trigger", value: `${Number(alerts?.low_stock_alert?.threshold || 0)} units`, tone: "sky", icon: <AlertTriangle size={16} /> },
-      { title: "Cash Reminder", value: alerts?.cash_reconciliation_reminder?.time || "-", tone: "violet", icon: <Clock3 size={16} /> },
-      { title: "Goal Threshold", value: `${Number(alerts?.goal_behind_target_alert?.threshold_percent || 0)}%`, tone: "amber", icon: <Percent size={16} /> },
-    ];
-  }, [sectionValue]);
-
   const sections = [
     {
       id: "in_app",
@@ -188,82 +153,6 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
         </div>
       ),
     },
-    {
-      id: "sms",
-      label: "SMS Notifications",
-      icon: MessageSquare,
-      render: ({ data, updatePath }) => (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">SMS Gateway</span>
-              <Select value={data.sms_notifications.sms_gateway || ""} onChange={(e) => updatePath("sms_notifications.sms_gateway", e.target.value)}>
-                <option value="">Select provider</option>
-                <option>Dialog</option>
-                <option>Mobitel</option>
-                <option>Twilio</option>
-              </Select>
-            </label>
-            <LabeledInput label="API Key" value={data.sms_notifications.api_key} onChange={(v) => updatePath("sms_notifications.api_key", v)} />
-            <LabeledInput label="Sender Name" value={data.sms_notifications.sender_name} onChange={(v) => updatePath("sms_notifications.sender_name", v)} />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <Toggle label="Send: job received" checked={data.sms_notifications.send_job_received} onChange={(v) => updatePath("sms_notifications.send_job_received", v)} />
-            <Toggle label="Send: job completed" checked={data.sms_notifications.send_job_completed} onChange={(v) => updatePath("sms_notifications.send_job_completed", v)} />
-            <Toggle label="Send: job delivered" checked={data.sms_notifications.send_job_delivered} onChange={(v) => updatePath("sms_notifications.send_job_delivered", v)} />
-            <Toggle label="Send: invoice created" checked={data.sms_notifications.send_invoice_created} onChange={(v) => updatePath("sms_notifications.send_invoice_created", v)} />
-            <Toggle
-              label="Send: outstanding reminder"
-              checked={data.sms_notifications.send_outstanding_payment_reminder}
-              onChange={(v) => updatePath("sms_notifications.send_outstanding_payment_reminder", v)}
-            />
-            <Toggle label="Send: promotional messages" checked={data.sms_notifications.send_promotional_messages} onChange={(v) => updatePath("sms_notifications.send_promotional_messages", v)} />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Template: Job Received</span>
-              <textarea className="field min-h-[120px]" value={data.sms_notifications.template_job_received || ""} onChange={(e) => updatePath("sms_notifications.template_job_received", e.target.value)} />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Template: Job Completed</span>
-              <textarea className="field min-h-[120px]" value={data.sms_notifications.template_job_completed || ""} onChange={(e) => updatePath("sms_notifications.template_job_completed", e.target.value)} />
-            </label>
-          </div>
-          <div className="flex justify-end">
-            <Button size="sm" variant="secondary" onClick={() => toast("Test SMS template prepared. Configure gateway to send.", "info")}>
-              <Send size={13} /> Send Test SMS
-            </Button>
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "thresholds",
-      label: "Thresholds Summary",
-      icon: AlertTriangle,
-      render: ({ data }) => (
-        <div className="overflow-x-auto rounded-xl border border-token-border-subtle dark:border-white/10 bg-surface-ground dark:bg-black/20">
-          <Table className="text-xs">
-            <thead>
-              <tr>
-                <th>Alert</th>
-                <th>Trigger Value</th>
-                <th>Notify</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data.alert_thresholds_summary || []).map((row, idx) => (
-                <tr key={`${row.alert}-${idx}`}>
-                  <td>{row.alert}</td>
-                  <td>{row.trigger_value}</td>
-                  <td>{row.notify}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-      ),
-    },
   ];
 
   const sidePreview = ({ data }) => (
@@ -282,7 +171,7 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
   return (
     <SettingsSectionShell
       title="Notifications & Alerts"
-      subtitle="In-app alerts, recipients, SMS templates, and alert threshold governance."
+      subtitle="Which alerts you get, when, and who sees them."
       sectionValue={sectionValue}
       defaults={DEFAULTS}
       onSectionChange={onSectionChange}
@@ -291,7 +180,6 @@ export default function NotificationsSettingsPanel({ sectionValue, onSectionChan
       toast={toast}
       confirm={confirm}
       sections={sections}
-      kpis={kpis}
       validate={validate}
       sidePreview={sidePreview}
     />

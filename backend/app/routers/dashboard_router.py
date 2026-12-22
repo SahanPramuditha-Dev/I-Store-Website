@@ -21,6 +21,7 @@ from app.constants import (
 )
 from app.models import AppSetting, Sale, RepairTicket, InventoryItem, ActivityLog, Customer, SaleItem, InvoicePayment, RefundPayment
 from app.services.profit_service import gross_profit_between
+from app.services.settings_policy_service import slow_stock_days
 from app.utils.time import business_zone as store_zone, format_iso_utc, utcnow
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -402,16 +403,17 @@ def _dashboard_impl(period: str, db: Session, request: Request, current_user=Non
     out_of_stock_count = sum(1 for i in all_inventory if (i.quantity or 0) <= 0)
     low_stock_count = sum(1 for i in all_inventory if 0 < (i.quantity or 0) <= (i.low_stock_threshold if i.low_stock_threshold is not None else 5))
 
-    # Dead stock calculation (> 90 days without sale)
-    ninety_days_ago = now - timedelta(days=90)
+    # Slow stock: no sale for the days set in Settings
+    slow_days = slow_stock_days(db)
+    slow_since = now - timedelta(days=slow_days)
     recent_sold_item_ids_q = db.query(SaleItem.item_id)\
         .join(Sale, Sale.id == SaleItem.sale_id)\
-        .filter(*valid_sales_filter, Sale.created_at >= ninety_days_ago, SaleItem.item_id.isnot(None))
+        .filter(*valid_sales_filter, Sale.created_at >= slow_since, SaleItem.item_id.isnot(None))
     recent_sold_item_ids = set(r[0] for r in scope_query(recent_sold_item_ids_q, Sale, request, branch_scoped=True).all())
 
     dead_stock_items = [
         i for i in all_inventory 
-        if i.id not in recent_sold_item_ids and (i.quantity or 0) > 0 and i.created_at and i.created_at <= ninety_days_ago
+        if i.id not in recent_sold_item_ids and (i.quantity or 0) > 0 and i.created_at and i.created_at <= slow_since
     ]
     dead_stock_value = sum((float(i.cost_price or 0) * (i.quantity or 0)) for i in dead_stock_items)
 
@@ -429,7 +431,7 @@ def _dashboard_impl(period: str, db: Session, request: Request, current_user=Non
         .group_by(SaleItem.item_id)
     )
     velocity = {row[0]: float(row[1] or 0) / 90 for row in scope_query(
-        velocity_query.filter(Sale.created_at >= ninety_days_ago), Sale, request, branch_scoped=True
+        velocity_query.filter(Sale.created_at >= now - timedelta(days=90)), Sale, request, branch_scoped=True
     ).all()}
     for item in all_inventory:
         quantity = max(float(item.quantity or 0), 0)

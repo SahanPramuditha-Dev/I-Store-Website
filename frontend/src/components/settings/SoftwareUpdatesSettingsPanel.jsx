@@ -331,7 +331,7 @@ export default function SoftwareUpdatesSettingsPanel({ toast }) {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Update Server URL</span>
-                <span className="text-xs font-mono text-cyan-700 dark:text-cyan-400">github.com/SahanPramuditha-Dev/I-Store-Website</span>
+                <span className="text-xs font-mono text-cyan-700 dark:text-cyan-400">github.com/SahanPramuditha-Dev/E-Store-Releases</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Backup before every update</span>

@@ -42,14 +42,14 @@ const TABS = [
   { id: "store_profile", label: "Store details", group: "Core", description: "Business identity, branches, contact details, and document branding.", icon: Store },
   { id: "access_control", label: "Staff accounts", group: "Security", description: "Staff accounts, permissions, sessions, and security policies.", icon: Users },
   { id: "business_ops", label: "Selling and stock rules", group: "Operations", description: "Rules for POS, discounts, inventory, customers, and expenses.", icon: BriefcaseBusiness },
-  { id: "financial_settings", label: "Money and tax", group: "Finance", description: "Currency, taxes, payments, cash operations, and commissions.", icon: Coins },
-  { id: "repair_settings", label: "Repairs", group: "Operations", description: "Repair workflow, status rules, service catalogs, and terms.", icon: Wrench },
+  { id: "financial_settings", label: "Money and tax", group: "Finance", description: "Tax, payment methods, advances, the cash drawer and date style.", icon: Coins },
+  { id: "repair_settings", label: "Repairs", group: "Operations", description: "Common issues, device brands and job card terms.", icon: Wrench },
   { id: "customer_portal", label: "Customer portal", group: "Online", description: "Customer-facing portal, loyalty, cloud vault, and communication settings.", icon: Globe },
   { id: "invoice_receipt_design", label: "Invoices and receipts", group: "Documents", description: "Templates and live previews for invoices, job cards, and labels.", icon: Receipt },
-  { id: "notifications_alerts", label: "Notifications", group: "System", description: "In-app alerts, recipients, templates, and notification thresholds.", icon: Bell },
-  { id: "appearance_display", label: "Appearance", group: "System", description: "Theme, layout density, visual preferences, and formatting.", icon: Palette },
+  { id: "notifications_alerts", label: "Notifications", group: "System", description: "Which alerts you get, when, and who sees them.", icon: Bell },
+  { id: "appearance_display", label: "Appearance", group: "System", description: "What the dashboard and the till show, and how dates are written.", icon: Palette },
   { id: "backup_data", label: "Backup settings", group: "System", description: "Backups, restore safeguards, exports, and controlled cleanup.", icon: HardDriveDownload },
-  { id: "system_apis", label: "Devices and connections", group: "System", description: "Workstation connections, printers, scanners, integrations, and APIs.", icon: SettingsIcon },
+  { id: "system_apis", label: "Devices and connections", group: "System", description: "System status, WhatsApp, the AI assistant and your license.", icon: SettingsIcon },
   { id: "software_updates", label: "Software updates", group: "System", description: "Installed version, update history, and workstation diagnostics.", icon: SettingsIcon },
 ];
 
@@ -613,9 +613,8 @@ export default function Settings() {
     return [
       { id: "store_profile", label: "Store identity", hint: "Name and primary contact", done: Boolean(shopName && (contact.primary_phone || contact.email_address)) },
       { id: "access_control", label: "Staff access", hint: "At least one active staff account", done: employees.length > 0 },
-      { id: "financial_settings", label: "Payments", hint: "Currency and payment settings", done: Boolean(financial?.currency?.currency_code || financial?.currency_settings?.currency_code || financial?.payment_methods?.length) },
+      { id: "financial_settings", label: "Payments", hint: "Currency and payment settings", done: Boolean(financial.currency_locale?.currency && Object.values(financial.payment_methods || {}).some((value) => value === true)) },
       { id: "backup_data", label: "Backups", hint: "Automatic backups enabled", done: Boolean(state?.backup_data?.auto_backup?.enable_automatic_backup) },
-      { id: "system_apis", label: "Workstation", hint: "Printer and device connections", done: Boolean(state?.system_apis?.printer_settings?.default_printer || state?.system_apis?.printers?.default_printer) },
     ];
   }, [employees.length, state]);
   const completedSetupItems = setupChecklist.filter((item) => item.done).length;

@@ -49,6 +49,8 @@ jobs:
 
       - name: Validate release version and updater tests
         shell: pwsh
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           $electronVersion = (Get-Content electron/package.json | ConvertFrom-Json).version
           $frontendVersion = (Get-Content frontend/package.json | ConvertFrom-Json).version
@@ -57,6 +59,9 @@ jobs:
           }
           if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF_NAME -ne "v$electronVersion") {
             throw "Release tag must match v$electronVersion."
+          }
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and -not $env:RELEASES_TOKEN) {
+            throw "Add the RELEASES_TOKEN secret first. Shops download updates from the E-Store-Releases repository, and this build could not publish there."
           }
           node electron/test-install-lifecycle.js
           node electron/scripts/test-update-rollback.js
@@ -284,3 +289,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${{ github.ref_name }}" --draft=false --latest
+
+      # Shops download from this public repository, which holds installers only. The copy above stays with the code.
+      - name: Publish to the download repository
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          DOWNLOADS: SahanPramuditha-Dev/E-Store-Releases
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $names = @("E-Store-Setup-$version.exe", "E-Store-Setup-$version.exe.blockmap", "latest.yml", "SHA256SUMS.txt")
+          $assets = $names | ForEach-Object { "dist-electron/$_" }
+          gh release create "${{ github.ref_name }}" @assets --repo $env:DOWNLOADS --draft --title "E Store $version" --notes "E Store desktop update."
+          if ($LASTEXITCODE -ne 0) { throw "Could not upload to the download repository." }
+          $download = Join-Path $env:RUNNER_TEMP "estore-public-$version"
+          gh release download "${{ github.ref_name }}" --repo $env:DOWNLOADS --dir $download
+          if ($LASTEXITCODE -ne 0) { throw "Could not read back the uploaded files." }
+          foreach ($name in $names) {
+            if ((Get-FileHash "dist-electron/$name").Hash -ne (Get-FileHash (Join-Path $download $name)).Hash) {
+              throw "Uploaded file differs from the verified build: $name"
+            }
+          }
+          gh release edit "${{ github.ref_name }}" --repo $env:DOWNLOADS --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw "Could not publish in the download repository." }

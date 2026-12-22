@@ -6,6 +6,7 @@ import api, { API_BASE_URL } from "../lib/api";
 import { isApprovalRequiredError, runWithApproval } from "../lib/approvalFlow";
 import { openPrintCenter } from "../lib/printCenter";
 import { useCachedQuery } from "../hooks/useCachedQuery";
+import { useShopRules } from "../hooks/useShopRules";
 import { apiService } from "../lib/apiService";
 import { AppTableEmptyRow, AppTableHead, AppTableShell, Badge, Button, ErrorState, KpiCard, Loading, Select, SearchableSelect, StatusBadge } from "../components/UI";
 import AppDrawer from "../components/layout/AppDrawer";
@@ -241,6 +242,7 @@ export default function Inventory() {
   const [adjustModal, setAdjustModal] = useState(null);
   const [serialModal, setSerialModal] = useState(null);
 
+  const { low_stock_default: lowStockDefault } = useShopRules();
   const [form, setForm] = useState({
     master_product_id: "",
     selected_variant_id: "",
@@ -321,7 +323,7 @@ export default function Inventory() {
   const resetProductForm = () => {
     setEditingProductId(null);
     setShowMoreDetails(false);
-    setForm({ ...emptyProductForm });
+    setForm({ ...emptyProductForm, low_stock_threshold: lowStockDefault });
   };
 
   useEffect(() => {
@@ -571,7 +573,7 @@ export default function Inventory() {
         sale_price: Number(formData.sale_price || 0),
         wholesale_price: Number(formData.wholesale_price || 0),
         min_allowed_price: Number(formData.min_allowed_price || 0),
-        low_stock_threshold: Number(formData.low_stock_threshold || 5),
+        low_stock_threshold: Number(formData.low_stock_threshold ?? lowStockDefault),
       };
       if (editingProductId) {
         const r = await api.put(`/inventory/${editingProductId}`, payload);
@@ -1017,7 +1019,7 @@ export default function Inventory() {
                       sale_price: item.sale_price || 0,
                       wholesale_price: item.wholesale_price || 0,
                       min_allowed_price: item.min_allowed_price || 0,
-                      low_stock_threshold: item.low_stock_threshold || 5,
+                      low_stock_threshold: item.low_stock_threshold ?? 5,
                       barcode: item.barcode || "",
                       supplier_id: item.supplier_id ? String(item.supplier_id) : "",
                       has_serials: Boolean(item.has_serials),

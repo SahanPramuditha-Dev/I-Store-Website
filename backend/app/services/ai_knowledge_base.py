@@ -76,7 +76,7 @@ DEFAULT_KB_ARTICLES = [
             "1. Diagnostic Check: Initial hardware and software inspection is completely free of charge upon device intake.\n"
             "2. Quotation & Approval: We provide a clear estimate before any repair work begins. No unexpected charges.\n"
             "3. Turnaround Times: Display and battery replacements are typically completed in 1 to 3 hours (same-day service). Motherboard chip-level repairs take 24-48 hours.\n"
-            "4. Repair Warranty: All parts replaced by E Store come with an exclusive 90-day parts and labor warranty."
+            "4. Repair Warranty: The warranty for each repair is written on its job card or invoice."
         )
     },
     {

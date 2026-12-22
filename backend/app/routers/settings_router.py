@@ -38,6 +38,7 @@ from app.services.security_service import (
     validate_pin,
 )
 from app.services.capability_service import resolve_license_limits
+from app.services.settings_policy_service import slow_stock_days
 from app.services.shop_details import OLD_EXAMPLES
 from app.core.tenant_guard import scope_query, stamp_tenant
 
@@ -371,6 +372,7 @@ DEFAULT_SETTINGS_STATE = {
         },
         "tax_configuration": {
             "enable_tax_on_sales": True,
+            "charge_at_till": False,
             "tax_name": "VAT",
             "tax_rate_percent": 0,
             "tax_mode": "Exclusive",
@@ -1250,6 +1252,47 @@ def get_settings_state(db: Session = Depends(get_db), _=Depends(get_current_user
     state = _hydrate_state_from_legacy(state, db)
     state["access_control"] = _build_access_control_state_from_security(db, state.get("access_control", {}))
     return {**state, "_header": _build_header_kpis(db, state)}
+
+
+# Older versions saved "Today" for every shop without using it, so it counts as no choice.
+DASHBOARD_RANGES = {"Today": "7d", "Today only": "today", "Last 7 days": "7d", "This Week": "7d", "Last 30 days": "30d", "This Month": "30d", "Last 12 months": "12m"}
+
+
+@router.get("/shop-rules")
+def get_shop_rules(db: Session = Depends(get_db), _=Depends(get_current_user)):
+    """The choices from Settings that the till, stock, repair and expense screens follow, for every signed-in user."""
+    state = _ensure_settings_state(db)
+    business, money, look = state["business_ops"], state["financial_settings"], state["appearance_display"]
+    tax = money["tax_configuration"]
+    methods = {name: bool(money["payment_methods"].get(name, True)) for name in ("cash", "card", "bank_transfer")}
+    if not any(methods.values()):
+        methods["cash"] = True
+    names = {"cash": "Cash", "card": "Card", "bank_transfer": "Bank Transfer"}
+    offered = [names[name] for name, on in methods.items() if on]
+    chosen = business["sales_pos_rules"].get("default_payment_method")
+    return {
+        "payment_methods": methods,
+        "split_payments": bool(business["sales_pos_rules"].get("allow_split_payments", True)),
+        "default_payment_method": chosen if chosen in offered else offered[0],
+        "opening_float": float(money["cash_drawer"].get("opening_float_amount") or 0),
+        "tax": {
+            "charge_at_till": bool(tax.get("charge_at_till")),
+            "name": str(tax.get("tax_name") or "Tax"),
+            "rate_percent": float(tax.get("tax_rate_percent") or 0),
+            "products": bool(tax["apply_tax_to"].get("products", True)),
+            "repairs": bool(tax["apply_tax_to"].get("repairs", True)),
+        },
+        "low_stock_default": int(business["inventory_rules"].get("low_stock_threshold_default") or 0),
+        "slow_stock_days": slow_stock_days(db),
+        "receipt_reference_above": float(business["expense_rules"].get("require_receipt_reference_above") or 0),
+        "expense_categories": [row for row in business["expense_rules"].get("expense_categories", []) if str(row).strip()],
+        "repair_categories": [row for row in state["repair_settings"].get("repair_categories", []) if str(row).strip()],
+        "device_brands": [row for row in state["repair_settings"].get("device_brands", []) if str(row).strip()],
+        "dashboard_range": DASHBOARD_RANGES.get(look["dashboard_display"].get("default_date_range_on_load"), "7d"),
+        "show_product_images": bool(look["pos_display"].get("show_product_images_in_pos", True)),
+        "show_stock": bool(look["pos_display"].get("show_stock_qty_in_pos", True)),
+        "show_customer_balance": bool(look["pos_display"].get("show_customer_balance_at_checkout", True)),
+    }
 
 
 @router.put("/state", dependencies=[Depends(require_permission("settings.edit"))])

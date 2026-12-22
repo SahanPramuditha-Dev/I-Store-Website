@@ -2,19 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CheckCircle2, Filter, Plus, ReceiptText, Search, Trash2, Wallet, XCircle } from "lucide-react";
 import { useFetch } from "../hooks/useFetch";
+import { useShopRules } from "../hooks/useShopRules";
 import api from "../lib/api";
 import { runWithApproval } from "../lib/approvalFlow";
 import { Badge, Button, EmptyState, KpiCard, PageHeader, SectionCard, Select, SensitiveActionIndicators, Table, WorkstationNotice } from "../components/UI";
 import AppModal from "../components/layout/AppModal";
 import { useFeedback } from "../components/FeedbackProvider";
-
-const EXPENSE_CATEGORIES = [
-  "Rent",
-  "Salary",
-  "Utilities",
-  "Tools & Equipment",
-  "Miscellaneous",
-];
 
 function money(value) {
   return `LKR ${Math.round(Number(value || 0)).toLocaleString("en-LK")}`;
@@ -45,6 +38,7 @@ function emptyForm() {
 
 export default function Expenses() {
   const { toast, confirm, prompt } = useFeedback();
+  const { expense_categories: savedCategories, receipt_reference_above: receiptAbove } = useShopRules();
   const { data: expensesRaw, setData: setExpensesRaw, loading } = useFetch("/expenses");
   const { data: summaryRaw, setData: setSummaryRaw } = useFetch("/expenses/summary");
   const { data: suppliersRaw } = useFetch("/inventory/suppliers");
@@ -61,6 +55,7 @@ export default function Expenses() {
   const [form, setForm] = useState(emptyForm());
 
   const expenses = Array.isArray(expensesRaw) ? expensesRaw : [];
+  const categories = [...new Set([...savedCategories, ...expenses.map((row) => row.category).filter(Boolean), form.category].filter(Boolean))];
   const summary = summaryRaw || {};
   const suppliers = Array.isArray(suppliersRaw) ? suppliersRaw : [];
 
@@ -94,9 +89,12 @@ export default function Expenses() {
     });
   }, [categoryFilter, expenses, query, statusFilter]);
 
+  const needsReference = receiptAbove > 0 && Number(form.amount || 0) > receiptAbove;
+
   const submit = async () => {
     if (!String(form.category || "").trim()) return toast("Category is required", "warning");
     if (Number(form.amount || 0) <= 0) return toast("Amount must be greater than zero", "warning");
+    if (needsReference && !form.reference_no.trim()) return toast(`Enter the receipt number. Settings ask for one above ${money(receiptAbove)}.`, "warning");
     try {
       await api.post("/expenses", {
         ...form,
@@ -190,7 +188,7 @@ export default function Expenses() {
           </Select>
           <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="field !py-2 !px-3 !text-xs">
             <option value="all">All Categories</option>
-            {EXPENSE_CATEGORIES.map((category) => (
+            {categories.map((category) => (
               <option key={category} value={category}>{category}</option>
             ))}
           </Select>
@@ -277,13 +275,13 @@ export default function Expenses() {
       >
         <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-2">
           <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="field !py-2.5 !px-3 !text-sm">
-            {EXPENSE_CATEGORIES.map((category) => (
+            {categories.map((category) => (
               <option key={category} value={category}>{category}</option>
             ))}
           </Select>
           <input type="number" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="field !py-2.5 !px-3 !text-sm" placeholder="Amount" />
           <input value={form.vendor_name} onChange={(e) => setForm({ ...form, vendor_name: e.target.value })} className="field !py-2.5 !px-3 !text-sm" placeholder="Vendor Name (optional)" />
-          <input value={form.reference_no} onChange={(e) => setForm({ ...form, reference_no: e.target.value })} className="field !py-2.5 !px-3 !text-sm" placeholder="Reference No" />
+          <input value={form.reference_no} onChange={(e) => setForm({ ...form, reference_no: e.target.value })} className="field !py-2.5 !px-3 !text-sm" placeholder={needsReference ? "Receipt number (required)" : "Receipt number"} aria-required={needsReference} />
           <Select value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })} className="field !py-2.5 !px-3 !text-sm">
             <option value="">No Linked Supplier</option>
             {suppliers.map((supplier) => (

@@ -65,6 +65,10 @@ export default function TouchPOSTerminal({
   updateDiscountValue,
   discountError,
   taxAmount,
+  taxLabel,
+  paymentMethods,
+  showImages,
+  showStock,
   grandTotal,
   dueAfterCredits,
   appliedAdvanceTotal,
@@ -120,7 +124,6 @@ export default function TouchPOSTerminal({
   const validEntry = editingQuantity
     ? Boolean(editedItem && Number(draftValue) >= 1 && Number.isFinite(Number(draftValue)))
     : draftValue === "" || (Number.isFinite(Number(draftValue)) && Number(draftValue) >= 0);
-  const paymentMethods = ["Cash", "Card", "Bank Transfer", "Mixed"];
   const allPaymentMethods = paymentMethods.includes(paymentMethod)
     ? paymentMethods
     : [...paymentMethods, paymentMethod];
@@ -409,7 +412,7 @@ export default function TouchPOSTerminal({
                     {filteredInventory.map((prod) => {
                       const inCartCount = cart.find((c) => c.item_id === prod.id)?.quantity || 0;
                       const stockVal = prod.quantity ?? prod.stock_qty ?? prod.stock;
-                      const hasStockNum = stockVal !== undefined && stockVal !== null && Number.isFinite(Number(stockVal));
+                      const hasStockNum = showStock && stockVal !== undefined && stockVal !== null && Number.isFinite(Number(stockVal));
                       const stockNum = Number(stockVal);
                       return (
                         <div key={prod.id} className="relative flex gap-1">
@@ -421,7 +424,7 @@ export default function TouchPOSTerminal({
                           <div className="flex min-w-0 items-center gap-3">
                             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800">
                               <ProductImage
-                                imageUrl={prod.image_url}
+                                imageUrl={showImages ? prod.image_url : ""}
                                 className="size-full rounded-lg object-contain"
                                 fallback={<Tag size={15} aria-hidden="true" className="text-slate-500 dark:text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-300" />}
                               />
@@ -476,7 +479,7 @@ export default function TouchPOSTerminal({
                     {filteredInventory.map((prod) => {
                       const inCartCount = cart.find((c) => c.item_id === prod.id)?.quantity || 0;
                       const stockVal = prod.quantity ?? prod.stock_qty ?? prod.stock;
-                      const hasStockNum = stockVal !== undefined && stockVal !== null && Number.isFinite(Number(stockVal));
+                      const hasStockNum = showStock && stockVal !== undefined && stockVal !== null && Number.isFinite(Number(stockVal));
                       const stockNum = Number(stockVal);
                       return (
                         <div key={prod.id} className="relative flex gap-1">
@@ -494,7 +497,7 @@ export default function TouchPOSTerminal({
                           <div className="flex items-start justify-between gap-1">
                             <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-slate-100 group-hover:bg-indigo-100 dark:bg-slate-800 dark:group-hover:bg-indigo-600/30">
                               <ProductImage
-                                imageUrl={prod.image_url}
+                                imageUrl={showImages ? prod.image_url : ""}
                                 className="size-full rounded-lg object-contain"
                                 fallback={<Tag size={16} aria-hidden="true" className="text-slate-500 dark:text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-300" />}
                               />
@@ -762,7 +765,7 @@ export default function TouchPOSTerminal({
                 )}
                 {taxAmount > 0 && (
                   <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
-                    <dt>Tax</dt>
+                    <dt>{taxLabel}</dt>
                     <dd className="font-semibold tabular-nums">{money.format(taxAmount)}</dd>
                   </div>
                 )}

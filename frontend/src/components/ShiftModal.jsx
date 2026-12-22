@@ -9,6 +9,7 @@ import { Button, Input } from "./UI";
 import api from "../lib/api";
 import { useFeedback } from "./FeedbackProvider";
 import { openPrintCenter } from "../lib/printCenter";
+import { useShopRules } from "../hooks/useShopRules";
 
 const DENOMINATIONS = [
   { label: "LKR 5,000", value: 5000 },
@@ -28,7 +29,9 @@ export function ShiftModal({ open, onClose, currentShift, onShiftUpdated, branch
   const [activeTab, setActiveTab] = useState("close"); // 'close' | 'movement' | 'x_report'
 
   // Open shift state
-  const [openingFloat, setOpeningFloat] = useState("10000");
+  const { opening_float: usualFloat } = useShopRules();
+  const [typedFloat, setOpeningFloat] = useState(null);
+  const openingFloat = typedFloat ?? String(usualFloat);
   const [shiftName, setShiftName] = useState("Main Register");
   const [openNotes, setOpenNotes] = useState("");
   const [showOpenDenoms, setShowOpenDenoms] = useState(false);

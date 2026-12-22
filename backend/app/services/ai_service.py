@@ -25,6 +25,7 @@ from app.models import (
 )
 from app.core.tenant_guard import get_tenant_context, scope_query
 from app.services.profit_service import profit_report
+from app.services.settings_policy_service import slow_stock_days
 from app.utils.time import business_zone, local_day_start, utcnow
 
 # Gemini AI Service - Live store integration with auto model fallback
@@ -133,8 +134,8 @@ def get_store_context(db: Session, request: Request, user_role: str = "admin", u
             for item in critical_items
         ]
 
-        # 5. Dead stock calculation (items with no movement in 60+ days)
-        dead_stock_threshold = today_start - timedelta(days=60)
+        # 5. Dead stock calculation (no movement for the days set in Settings)
+        dead_stock_threshold = today_start - timedelta(days=slow_stock_days(db))
         moved_recently = db.query(StockMovement.item_id).filter(
             StockMovement.created_at >= dead_stock_threshold, StockMovement.item_id.isnot(None)
         )

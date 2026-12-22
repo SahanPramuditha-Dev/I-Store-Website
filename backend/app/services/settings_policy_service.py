@@ -25,6 +25,20 @@ def _read_state(db: Session) -> dict[str, Any]:
         return {}
 
 
+def slow_stock_days(db: Session) -> int:
+    """Days without a sale before stock counts as slow, from Settings > Business Operations."""
+    rules = (_read_state(db).get("business_ops") or {}).get("inventory_rules") or {}
+    try:
+        return max(1, min(int(rules.get("dead_stock_definition_days") or 90), 3650))
+    except (TypeError, ValueError):
+        return 90
+
+
+def duplicate_phones_allowed(db: Session) -> bool:
+    rules = (_read_state(db).get("business_ops") or {}).get("customer_rules") or {}
+    return bool(rules.get("allow_duplicate_phone_numbers", False))
+
+
 def _get_role_discount_limit(discount_rules: dict[str, Any], role_name: str) -> float:
     role = canonical_role_name(role_name)
     if role == "owner":

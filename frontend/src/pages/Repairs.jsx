@@ -13,6 +13,7 @@ import RepairKanban from "../components/RepairKanban";
 import AppModal from "../components/layout/AppModal";
 import PortalRequestReview, { usePortalRequests } from "../components/PortalRequestReview";
 import { usePermissionUI } from "../hooks/usePermissionUI";
+import { useShopRules } from "../hooks/useShopRules";
 import { MenuItem } from "@mui/material";
 import {
   CheckCircle2, Loader2, Wrench, LayoutGrid, List, Search,
@@ -132,6 +133,7 @@ const isLate = (repair) => Boolean(repair.estimated_completion) && Date.parse(re
   && !["completed", "delivered", "cancelled"].includes(normalizeStatus(repair.status));
 
 export default function Repairs() {
+  const { repair_categories: repairCategories, device_brands: deviceBrands } = useShopRules();
   const navigate = useNavigate();
   const location = useLocation();
   const dashboardRepairIds = location.state?.dashboardRepairIds;
@@ -2379,7 +2381,8 @@ export default function Repairs() {
               )}
               <div className="space-y-2">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Device Model</p>
-                <Input ref={deviceModelRef} placeholder="e.g. iPhone 15 Pro" value={form.device_model} onChange={e => setForm({...form, device_model: e.target.value})} />
+                <Input ref={deviceModelRef} list="repair-device-brands" placeholder="e.g. iPhone 15 Pro" value={form.device_model} onChange={e => setForm({...form, device_model: e.target.value})} />
+                <datalist id="repair-device-brands">{deviceBrands.map((name) => <option key={name} value={`${name} `} />)}</datalist>
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -2479,6 +2482,21 @@ export default function Repairs() {
                     {diagnosingAI ? "Diagnosing..." : "Suggest possible causes"}
                   </button>
                 </div>
+                {repairCategories.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5" aria-label="Common issues">
+                    {repairCategories.map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => setForm({ ...form, issue: form.issue.trim() ? `${form.issue.trim()}, ${name}` : name })}
+                        disabled={form.issue.includes(name)}
+                        className="rounded-full border border-token-border-subtle bg-surface-ground px-3 py-1.5 text-xs font-semibold text-token-text-secondary hover:border-indigo-400 hover:text-token-text-primary disabled:opacity-50"
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <textarea 
                   aria-label="Reported issue"
                   className="min-h-24 w-full rounded-xl border border-token-border-subtle bg-surface-input p-3 text-sm text-token-text-primary placeholder:text-token-text-muted focus:outline-none focus:ring-2 focus:ring-indigo-500"

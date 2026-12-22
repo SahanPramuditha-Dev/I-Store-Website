@@ -348,6 +348,8 @@ export default function Layout() {
         setShowNotifications(false);
         return;
       }
+      // The till has its own keys: F2 search, F3 customer, F4 cash, Ctrl+R repair, Ctrl+I invoice.
+      if (location.pathname === "/pos") return;
       if (key === "F2") {
         event.preventDefault();
         navigateIfAllowed("/pos");
@@ -369,7 +371,7 @@ export default function Layout() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigateIfAllowed, hasCapability, hasEntitlement]);
+  }, [navigateIfAllowed, hasCapability, hasEntitlement, location.pathname]);
 
   const isMobileShell = viewportWidth < 760;
   const autoCompactSidebar = viewportWidth < 1600;

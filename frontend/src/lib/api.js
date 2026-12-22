@@ -100,7 +100,7 @@ api.interceptors.response.use(
     // The server sends its reason as "message". Many screens look for "detail", so give it both names.
     // A crash or a failed form check has no reason worth showing, so those keep the screen's own words.
     const body = error?.response?.data;
-    if (body && typeof body.message === 'string' && body.detail === undefined && error.response.status < 500 && code !== 'VALIDATION_FAILED') {
+    if (body && typeof body.message === 'string' && body.detail === undefined && error.response.status < 500 && body.message !== 'Request validation failed') {
       body.detail = body.message;
     }
     if (typeof code === 'string' && code.trim()) {

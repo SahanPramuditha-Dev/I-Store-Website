@@ -20,6 +20,7 @@ import ProductImage from "../components/pos/ProductImage";
 import { useCapabilities } from "../context/CapabilityContext";
 import { syncQueue, offlineStorage, generateOfflineInvoiceNo, checkoutScope, checkoutTerminal, makeCheckoutReference, trackCheckout, getWorkstationSales } from "../lib/syncQueue";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
+import { saleTax, useShopRules } from "../hooks/useShopRules";
 import { readPosStorage, writePosStorage, readProductCache, writeProductCache, canUseProductCache } from "../lib/posStorage.js";
 import { hasPermission } from "../lib/rbac";
 
@@ -180,13 +181,18 @@ function Cashier({ storageScope }) {
     };
   }, []);
 
-  const [paymentMethod, setPaymentMethod] = useState(savedDraft.paymentMethod ?? "Cash");
+  const shopRules = useShopRules();
+  const tillMethods = [["cash", "Cash"], ["card", "Card"], ["bank_transfer", "Bank Transfer"]]
+    .filter(([key]) => shopRules.payment_methods[key]).map(([, name]) => name);
+  if (shopRules.split_payments && tillMethods.length > 1) tillMethods.push("Mixed");
+  const [chosenMethod, setPaymentMethod] = useState(savedDraft.paymentMethod ?? null);
+  const paymentMethod = chosenMethod ?? shopRules.default_payment_method;
+  const [customerOwes, setCustomerOwes] = useState(0);
   const [customerId, setCustomerId] = useState(savedDraft.customerId ?? "");
   
   const [discountMode, setDiscountMode] = useState(savedDraft.discountMode ?? "amount");
   const [discountValue, setDiscountValue] = useState(savedDraft.discountValue ?? 0);
   const [discountError, setDiscountError] = useState("");
-  const [taxAmount, setTaxAmount] = useState(savedDraft.taxAmount ?? 0);
   
   const [paid, setPaid] = useState(savedDraft.paid ?? true);
   const [autoPrint, setAutoPrint] = useState(() => localStorage.getItem("pos_auto_print") === "true");
@@ -307,6 +313,7 @@ function Cashier({ storageScope }) {
     return Math.max(0, Math.min(subtotal, val));
   }, [discountMode, discountValue, subtotal]);
 
+  const taxAmount = saleTax(shopRules.tax, cart, subtotal, discountAmount);
   const grandTotal = useMemo(() => {
     const t = subtotal - discountAmount + Number(taxAmount || 0);
     return Math.max(0, t);
@@ -693,6 +700,7 @@ function Cashier({ storageScope }) {
       setSelectedAdvanceMap({});
       setAvailableCredits([]);
       setSelectedCreditMap({});
+      setCustomerOwes(0);
       return;
     }
     let active = true;
@@ -722,6 +730,7 @@ function Cashier({ storageScope }) {
         if (!active) return;
         const rows = Array.isArray(data?.rows) ? data.rows : [];
         setAvailableCredits(rows);
+        setCustomerOwes(Number(data?.outstanding_balance || 0));
         setSelectedCreditMap((prev) => {
           const next = {};
           rows.forEach((row) => {
@@ -734,6 +743,7 @@ function Cashier({ storageScope }) {
         if (!active) return;
         setAvailableCredits([]);
         setSelectedCreditMap({});
+        setCustomerOwes(0);
       });
     return () => {
       active = false;
@@ -951,13 +961,13 @@ function Cashier({ storageScope }) {
     checkoutReference.current ||= makeCheckoutReference();
     const saved = writePosStorage(draftKey, {
       checkoutReference: checkoutReference.current,
-      cart, customerId, paymentMethod, mode, discountMode, discountValue, taxAmount,
+      cart, customerId, paymentMethod, mode, discountMode, discountValue,
       paid, cashReceived, cardAmount, bankTransferAmount, paymentReference,
       repairTicketNo, reservationNo, selectedAdvanceMap, selectedCreditMap, draftLabel,
     });
     setPendingSync(!saved);
   }, [draftKey, checkoutSubmitting, cart, customerId, paymentMethod, mode, discountMode,
-    discountValue, taxAmount, paid, cashReceived, cardAmount, bankTransferAmount,
+    discountValue, paid, cashReceived, cardAmount, bankTransferAmount,
     paymentReference, repairTicketNo, reservationNo, selectedAdvanceMap, selectedCreditMap, draftLabel]);
 
   const tryAddByCode = async (e) => {
@@ -1212,7 +1222,7 @@ function Cashier({ storageScope }) {
     writePosStorage(draftKey, null);
     setCart([]);
     setDiscountValue(0);
-    setTaxAmount(0);
+    setPaymentMethod(null);
     setPaid(true);
     setCashReceived("");
     setCardAmount("");
@@ -1234,7 +1244,6 @@ function Cashier({ storageScope }) {
       mode,
       discountMode,
       discountValue,
-      taxAmount,
       cashReceived,
       cardAmount,
       paymentReference,
@@ -1282,7 +1291,6 @@ function Cashier({ storageScope }) {
     setMode(found.mode || "sale");
     setDiscountMode(found.discountMode || "amount");
     setDiscountValue(found.discountValue || 0);
-    setTaxAmount(found.taxAmount || 0);
     setCashReceived(found.cashReceived || "");
     setCardAmount(found.cardAmount || "");
     setPaymentReference(found.paymentReference || "");
@@ -1436,6 +1444,7 @@ function Cashier({ storageScope }) {
   };
 
   const customerPickerTrigger = (
+    <div className="min-w-0 flex-1">
     <button
       type="button"
       onClick={() => setCustomerPickerOpen(true)}
@@ -1446,6 +1455,10 @@ function Cashier({ storageScope }) {
       <span className="truncate">{customerId ? (customersFetch.data || []).find((customer) => String(customer.id) === customerId)?.name || `Customer #${customerId}` : "Walk-in customer"}</span>
       <kbd className="text-token-text-muted">F3</kbd>
     </button>
+      {shopRules.show_customer_balance && customerId && customerOwes > 0 && (
+        <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-300">Already owes LKR {customerOwes.toLocaleString("en-LK", { minimumFractionDigits: 2 })}</p>
+      )}
+    </div>
   );
 
   const createCustomerQuick = async (event) => {
@@ -2271,6 +2284,10 @@ function Cashier({ storageScope }) {
           updateDiscountValue={updateDiscountValue}
           discountError={discountError}
           taxAmount={taxAmount}
+          taxLabel={`${shopRules.tax.name} ${shopRules.tax.rate_percent}%`}
+          paymentMethods={tillMethods}
+          showImages={shopRules.show_product_images}
+          showStock={shopRules.show_stock}
           grandTotal={grandTotal}
           dueAfterCredits={dueAfterCredits}
           appliedAdvanceTotal={appliedAdvanceTotal}
@@ -2796,7 +2813,7 @@ function Cashier({ storageScope }) {
                   </div>
                 )}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {["Cash", "Card", "Bank Transfer", "Store Credit", "Mixed"].map(m => (
+                  {[...new Set([...tillMethods, "Store Credit", paymentMethod])].map(m => (
                     <button 
                       key={m}
                       onClick={() => setPaymentMethod(m)}
@@ -3113,7 +3130,7 @@ function Cashier({ storageScope }) {
 
                   {Number(taxAmount || 0) > 0 && (
                     <div className="flex items-center justify-between text-xs text-sky-600 dark:text-sky-400 font-semibold">
-                      <span>Tax</span>
+                      <span>{shopRules.tax.name} {shopRules.tax.rate_percent}%</span>
                       <span>+ LKR {Number(taxAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                     </div>
                   )}
@@ -3156,7 +3173,7 @@ function Cashier({ storageScope }) {
                         { id: "Bank Transfer", label: "Bank", icon: Landmark, key: "F6" },
                         { id: "Store Credit", label: "Credit", icon: Wallet, key: "F7" },
                         { id: "Mixed", label: "Mixed", icon: Layers, key: "F8" },
-                      ].map((item) => {
+                      ].filter((item) => item.id === "Store Credit" || item.id === paymentMethod || tillMethods.includes(item.id)).map((item) => {
                         const IconComponent = item.icon;
                         const isActive = paymentMethod === item.id;
                         return (
