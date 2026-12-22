@@ -3,9 +3,11 @@ import { MessageSquare, Copy, Check, Send, Loader2, XCircle } from "lucide-react
 import { Button } from "./UI";
 import { useFeedback } from "./FeedbackProvider";
 import api from "../lib/api";
+import { useStoreProfile } from "../hooks/useStoreProfile";
 
 export function ReceiptShareModal({ invoice, isOpen, onClose }) {
   const { toast } = useFeedback();
+  const { identity: shop } = useStoreProfile();
   const [copied, setCopied]               = useState(false);
   const [sending, setSending]             = useState(false);
   const [phoneNumber, setPhoneNumber]     = useState(invoice?.customer_phone || "");
@@ -34,16 +36,25 @@ export function ReceiptShareModal({ invoice, isOpen, onClose }) {
   if (!isOpen || !invoice) return null;
 
   const invoiceNo   = invoice.invoice_number || invoice.invoice_no || `INV-${invoice.id || '0001'}`;
-  const custName    = invoice.customer_name || invoice.customer || "Valued Customer";
+  const custName    = invoice.customer_name || invoice.customer || "there";
   const totalAmt    = Number(invoice.total_amount || invoice.grand_total || invoice.total || 0);
-  const subtotalAmt = Number(invoice.subtotal || totalAmt);
-  const discountAmt = Number(invoice.discount_amount || invoice.discount || 0);
   const paidAmt     = Number(invoice.amount_paid ?? totalAmt);
   const balAmt      = Number(invoice.balance_due || 0);
-  const payMethod   = String(invoice.payment_method || "Cash");
-  const dateStr     = new Date(invoice.created_at || Date.now()).toLocaleString();
+  const amount      = (value) => `LKR ${value.toLocaleString("en-LK", { minimumFractionDigits: 2 })}`;
 
-  const textMessage = `🧾 *OFFICIAL DIGITAL RECEIPT*\n━━━━━━━━━━━━━━━━━━━━\n👋 Hello *${custName}*,\n\nThank you for shopping with *E Store*! Your transaction has been confirmed:\n\n📋 *Invoice No:* #${invoiceNo}\n📅 *Date:* ${dateStr}\n💳 *Payment Method:* ${payMethod}\n\n💰 *Payment Breakdown:*\n• Subtotal: LKR ${subtotalAmt.toLocaleString()}\n• Discount: LKR ${discountAmt.toLocaleString()}\n• *Grand Total: LKR ${totalAmt.toLocaleString()}*\n• Amount Paid: LKR ${paidAmt.toLocaleString()}\n• *Balance Due: LKR ${balAmt.toLocaleString()}*${portalLink ? `\n\n📄 *View Digital Bill:*\n${portalLink}` : ""}\n━━━━━━━━━━━━━━━━━━━━\n_Thank you for choosing E Store! Have a wonderful day!_`;
+  // Shop details come from Settings. A detail that is not filled in leaves its line out.
+  const textMessage = [
+    /^walk-?in/i.test(custName) ? "Hello," : `Hello ${custName},`,
+    `Thank you for shopping${shop.shopName ? ` at *${shop.shopName}*` : " with us"}.`,
+    "",
+    `Invoice: *${invoiceNo}*`,
+    `Date: ${new Date(invoice.created_at || Date.now()).toLocaleString()}`,
+    `Total: *${amount(totalAmt)}*`,
+    `Paid: ${amount(paidAmt)}${invoice.payment_method ? ` (${String(invoice.payment_method).replaceAll("_", " ")})` : ""}`,
+    balAmt > 0 ? `Balance to pay: *${amount(balAmt)}*` : null,
+    portalLink ? `\nSee your invoice: ${portalLink}` : null,
+    shop.phone ? `\nQuestions? Call ${shop.phone}` : null,
+  ].filter((line) => line !== null).join("\n");
 
   // Normalize phone: 0771234567 → 94771234567
   const normalizePhone = (raw) => {

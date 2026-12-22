@@ -134,6 +134,8 @@ jobs:
         run: |
           cd electron
           npm ci
+          # Electron no longer downloads its program file during npm ci; the PDF check needs it.
+          npx install-electron --no
 
       - name: Install WhatsApp Service Dependencies
         run: |
