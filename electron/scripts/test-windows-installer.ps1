@@ -28,13 +28,26 @@ $value = [guid]::NewGuid().ToString()
 
 function Find-Installation {
     Get-ChildItem -LiteralPath $uninstallRoot -ErrorAction SilentlyContinue |
-        Get-ItemProperty | Where-Object { $_.DisplayName -eq 'E Store' }
+        Get-ItemProperty | Where-Object { $_.DisplayName -match '^E Store( \d+\.\d+\.\d+)?$' }
 }
 
 function Invoke-Setup($Executable, $Arguments) {
     $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru
-    if (-not $process.WaitForExit(180000)) { throw "Timed out running $Executable" }
+    $null = $process.Handle # Keeps the exit code readable after the process ends.
+    if (-not $process.WaitForExit(600000)) { throw "Timed out running $Executable" }
     if ($process.ExitCode -ne 0) { throw "$Executable exited with code $($process.ExitCode)." }
+}
+
+function Invoke-Uninstall($Executable) {
+    Invoke-Setup $Executable '/S /currentuser'
+    # The uninstaller continues from a temporary copy after this process ends.
+    $deadline = (Get-Date).AddMinutes(5)
+    while ((Find-Installation) -or (Test-Path -LiteralPath $application)) {
+        if ((Get-Date) -gt $deadline) {
+            throw 'Uninstall left the application or its Windows registry entry.'
+        }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 function Confirm-Data {
@@ -46,8 +59,9 @@ function Confirm-Data {
     }
 }
 
-if ((Find-Installation) -or (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $backup)) {
-    throw 'The lifecycle test requires an unused Windows profile.'
+$existing = @(Find-Installation | ForEach-Object { $_.DisplayName }) + @($data, $backup | Where-Object { Test-Path -LiteralPath $_ })
+if ($existing) {
+    throw "The lifecycle test requires an unused Windows profile. Found: $($existing -join ', ')"
 }
 
 Invoke-Setup $initialInstaller '/S /currentuser'
@@ -74,14 +88,11 @@ Rename-Item -LiteralPath $data -NewName 'iStore.setup-backup'
 Invoke-Setup $installerPath '/S /currentuser'
 Confirm-Data
 
-Invoke-Setup $uninstaller '/S /currentuser'
-if ((Find-Installation) -or (Test-Path -LiteralPath $application)) {
-    throw 'Uninstall left the application or its Windows registry entry.'
-}
+Invoke-Uninstall $uninstaller
 Confirm-Data
 
 Invoke-Setup $installerPath '/S /currentuser'
 Confirm-Data
-Invoke-Setup $uninstaller '/S /currentuser'
+Invoke-Uninstall $uninstaller
 Confirm-Data
 Write-Output 'Windows installer lifecycle passed.'
