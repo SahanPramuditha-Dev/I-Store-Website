@@ -34,11 +34,10 @@ ESTORE_PUBLIC_KEY_B64 = os.getenv("ESTORE_PUBLIC_KEY_B64", "")
 LICENSE_CACHE_FILE = os.getenv("LICENSE_CACHE_FILE", "database/license_cache.json")
 ALLOW_DEV_LICENSE_BYPASS = os.getenv("ALLOW_DEV_LICENSE_BYPASS", "false").lower() in ("true", "1", "yes")
 
-# The owner's master key opens one terminal for up to 7 days (see electron/master-access.js, which makes the signed pass).
+# The owner's master key activates one terminal permanently (see electron/master-access.js, which makes the signed pass).
 # Only the public half is here, so the source does not reveal the master key.
 MASTER_PUBLIC_KEY_B64 = "B4UPEXQRscvMEmOSTd+mxb97DP/L62fesuMai3J9Xt8="
 MASTER_KEY_ID = "estore-master-access"
-MASTER_PASS_DAYS = 7
 
 # Open endpoints exempted from license enforcement
 EXEMPT_ROUTES = {
@@ -153,27 +152,29 @@ def _resolve_license_cache_path() -> Path:
 
 
 def _verify_master_pass(token: Dict[str, Any]) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
-    refused = (False, "The 7-day unlock has ended or belongs to another machine", None)
+    refused = (False, "The master key activation has ended or belongs to another machine", None)
     try:
         payload = token["payload"]
         load_public_key_from_b64(MASTER_PUBLIC_KEY_B64).verify(base64.b64decode(token["signature"]), canonicalize_bytes(payload))
         start = datetime.fromisoformat(payload["issued_at"].replace("Z", "+00:00"))
-        end = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
+        # A permanent pass has no end. Passes made by 1.1.131 still end on their own date.
+        expires_at = payload["expires_at"]
+        end = datetime.fromisoformat(expires_at.replace("Z", "+00:00")) if expires_at is not None else None
         machine = os.getenv("ESTORE_MACHINE_FINGERPRINT", "")
         now = datetime.now(timezone.utc)
         if (
             not machine or payload.get("machine_fingerprint") != machine
-            or end - start > timedelta(days=MASTER_PASS_DAYS)
-            or not start - timedelta(minutes=5) <= now < end
+            or now < start - timedelta(minutes=5)
+            or (end is not None and now >= end)
         ):
             return refused
-        return True, f"Unlocked with the master key until {payload['expires_at']}", payload
+        return True, f"Activated with the master key until {expires_at}" if end else "Activated permanently with the master key", payload
     except (InvalidSignature, KeyError, TypeError, ValueError, AttributeError):
         return refused
 
 
 def get_cached_license() -> Optional[Dict[str, Any]]:
-    """The license on this machine, or a valid 7-day unlock when that license is missing or no longer valid."""
+    """The license on this machine, or a valid master key pass when that license is missing or no longer valid."""
     license_token = _read_license_file()
     if license_token and verify_license_token(license_token)[0]:
         return license_token

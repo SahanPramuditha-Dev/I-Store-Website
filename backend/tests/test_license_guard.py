@@ -197,7 +197,7 @@ def test_legacy_electron_cache_is_unwrapped_and_migrated(tmp_path, monkeypatch):
     assert "token" not in json.loads(cache_path.read_text(encoding="utf-8"))
 
 
-def test_master_unlock_opens_one_machine_for_seven_days(tmp_path, monkeypatch):
+def test_master_key_activates_one_machine_permanently(tmp_path, monkeypatch):
     from app.core import license_guard
 
     priv, _pub, pub_b64 = _generate_ed25519_keypair()
@@ -206,7 +206,7 @@ def test_master_unlock_opens_one_machine_for_seven_days(tmp_path, monkeypatch):
     def install(**changes):
         payload = {
             "license_id": "MASTER-ACCESS", "key_id": license_guard.MASTER_KEY_ID, "tenant_code": "SHOP-A", "machine_fingerprint": "pc-1",
-            "entitlements": ["all"], "issued_at": now.isoformat(), "expires_at": (now + timedelta(days=7)).isoformat(), "grace_period_days": 0,
+            "entitlements": ["all"], "issued_at": now.isoformat(), "expires_at": None, "grace_period_days": 0,
             **changes,
         }
         (tmp_path / "master_access.json").write_text(json.dumps(_sign_token(payload, priv)), encoding="utf-8")
@@ -221,7 +221,8 @@ def test_master_unlock_opens_one_machine_for_seven_days(tmp_path, monkeypatch):
     token = install()
     assert verify_license_token(token)[0] is True
     assert install(machine_fingerprint="pc-2") is None
-    assert install(expires_at=(now + timedelta(days=8)).isoformat()) is None
+    assert install(issued_at=(now - timedelta(days=3650)).isoformat()) is not None  # still active years later
+    assert install(expires_at=(now + timedelta(days=1)).isoformat()) is not None  # 7-day pass from 1.1.131
     assert install(issued_at=(now - timedelta(days=7)).isoformat(), expires_at=now.isoformat()) is None
     assert install(issued_at=(now + timedelta(days=1)).isoformat()) is None
 

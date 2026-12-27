@@ -145,13 +145,13 @@ async function unlockWithMasterKey(masterKey) {
       masterKey, machine: getHardwareFingerprint(), license: currentShop(), dataRoot: path.dirname(resolveLicenseStorePath()),
     });
     if (!pass) return { success: false, error: "That master key is not right." };
-    return { success: true, temporary: true, message: "Unlocked for 7 days.", expires_at: pass.payload.expires_at };
+    return { success: true, message: "Activated permanently.", expires_at: null };
   } catch (error) {
     return { success: false, error: `The terminal could not be unlocked. (${error.message})` };
   }
 }
 
-/** The normal license always comes first. The 7-day pass only matters while the terminal would be locked. */
+/** The normal license always comes first. The master key pass only matters while the terminal would be locked. */
 async function verifyOrHeartbeatLicense() {
   const license = await checkLicense();
   if (license.status === "ACTIVATED") return license;

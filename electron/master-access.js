@@ -1,5 +1,5 @@
 /**
- * master-access.js - opens any terminal for 7 days with the owner's master key.
+ * master-access.js - activates any terminal permanently with the owner's master key.
  *
  * The master key itself is never stored here. A private signing key is worked out from what is typed, and only the
  * matching public key is in the code, so reading the source does not reveal it. The result is a signed pass for this
@@ -20,8 +20,6 @@ const MASTER_KEY_ID = "estore-master-access";
 // The key was made as ISTORE-MASTER-...; the shown name is ESTORE-MASTER-... and both open the terminal.
 const MASTER_PREFIX = /^(?:ESTORE|ISTORE)-MASTER-/;
 const cleanKey = (key) => String(key || "").trim().toUpperCase().replace(/^ESTORE-/, "ISTORE-");
-const PASS_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SLACK_MS = 5 * 60 * 1000;
 const PRIVATE_KEY_HEADER = Buffer.from("302e020100300506032b657004220420", "hex");
 
@@ -54,9 +52,10 @@ function readPass(dataRoot, machine, { now = Date.now(), trustedKey = MASTER_PUB
     });
     if (!crypto.verify(null, Buffer.from(canonicalize(payload), "utf8"), publicKey, Buffer.from(pass.signature, "base64"))) return null;
     const from = Date.parse(payload.issued_at);
-    const until = Date.parse(payload.expires_at);
+    // A permanent pass has no end. Passes made by 1.1.131 still end on their own date.
+    const until = payload.expires_at === null ? Infinity : Date.parse(payload.expires_at);
     const good = payload.key_id === MASTER_KEY_ID && payload.machine_fingerprint === machine
-      && until - from <= PASS_DAYS * DAY_MS && now >= from - CLOCK_SLACK_MS && now < until;
+      && now >= from - CLOCK_SLACK_MS && now < until;
     return good ? pass : null;
   } catch (_error) {
     return null;
@@ -77,7 +76,7 @@ async function createPass({ masterKey, machine, license, dataRoot, now = Date.no
     machine_fingerprint: machine,
     issued_at: new Date(now).toISOString(),
     starts_at: new Date(now).toISOString(),
-    expires_at: new Date(now + PASS_DAYS * DAY_MS).toISOString(),
+    expires_at: null,
     grace_period_days: 0,
   };
   const signature = crypto.sign(null, Buffer.from(canonicalize(payload), "utf8"), privateKey).toString("base64");

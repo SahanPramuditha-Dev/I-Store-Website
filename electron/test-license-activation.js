@@ -48,16 +48,22 @@ async function testMasterKey() {
   assert.ok(await master.createPass({ ...options, masterKey: "ESTORE-MASTER-TEST-TEST-TEST" }), "the E Store spelling opens it too");
   assert.equal(read("pc-1", now + 6.9 * day).payload.tenant_code, "SHOP-A");
   assert.deepEqual(read("pc-1", now).payload.entitlements, ["core_pos"]);
-  assert.equal(read("pc-1", now + 7 * day), null, "it ends after 7 days");
+  assert.ok(read("pc-1", now + 36500 * day), "it never ends");
   assert.equal(read("pc-2", now), null, "it cannot be copied to another machine");
   assert.equal(read("pc-1", now - day), null, "turning the clock back before the unlock does not work");
   assert.equal(master.readPass(dataRoot, "pc-1", { now }), null, "another signer is not trusted");
 
   const file = path.join(dataRoot, "master_access.json");
   const edited = JSON.parse(realFs.readFileSync(file, "utf8"));
-  edited.payload.expires_at = "2030-01-01T00:00:00.000Z";
+  edited.payload.machine_fingerprint = "pc-2";
   realFs.writeFileSync(file, JSON.stringify(edited));
-  assert.equal(read("pc-1", now + 8 * day), null, "an edited pass is refused");
+  assert.equal(read("pc-2", now), null, "an edited pass is refused");
+
+  const old = { ...edited.payload, machine_fingerprint: "pc-1", expires_at: new Date(now + 7 * day).toISOString() };
+  const signature = require("crypto").sign(null, Buffer.from(master.canonicalize(old), "utf8"), await master.signingKeyFrom(masterKey));
+  realFs.writeFileSync(file, JSON.stringify({ payload: old, signature: signature.toString("base64") }));
+  assert.ok(read("pc-1", now + 6 * day));
+  assert.equal(read("pc-1", now + 7 * day), null, "a 7-day pass from 1.1.131 still ends");
   realFs.rmSync(dataRoot, { recursive: true });
 }
 
