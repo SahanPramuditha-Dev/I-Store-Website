@@ -1,7 +1,7 @@
 import { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { SearchableSelect } from "./Dropdown";
-import { Boxes, AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Inbox, Info } from "lucide-react";
 import { isOwnerOrAdmin } from "../lib/rbac";
 
 export function PageTitle({ title, subtitle, action, className = "" }) {
@@ -188,22 +188,20 @@ export function KpiCard({
   return (
     <div className={`app-kpi-card kpi kpi-${cardTones.get(tone) || "sky"} ${className}`}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{title}</p>
-          <p
-            className="mt-1.5 min-w-0 break-words text-xl font-bold tracking-tight tabular-nums leading-tight text-slate-900 dark:text-white xl:text-2xl"
-            title={typeof value === "string" || typeof value === "number" ? String(value) : undefined}
-          >
-            {value}
-          </p>
-          {hint && <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
-        </div>
+        <p className="min-w-0 text-xs font-medium text-slate-500 dark:text-slate-400">{title}</p>
         {icon && (
           <div className="kpi-icon shrink-0" aria-hidden="true">
             {icon}
           </div>
         )}
       </div>
+      <p
+        className="min-w-0 break-words text-xl font-bold tracking-tight tabular-nums leading-tight text-slate-900 dark:text-white xl:text-2xl"
+        title={typeof value === "string" || typeof value === "number" ? String(value) : undefined}
+      >
+        {value}
+      </p>
+      {hint && <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
     </div>
   );
 }
@@ -675,13 +673,13 @@ export function EmptyState({
   icon = null,
 }) {
   return (
-    <div className={cx("app-empty-state rounded-xl border border-dashed border-slate-200 bg-slate-50/70 dark:border-white/[0.08] dark:bg-white/[0.02] px-6 text-center transition-colors", compact ? "py-5" : "py-8", className)}>
-      <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-surface-elevated text-slate-500 dark:text-slate-400">
-        {icon || <Boxes size={20} className="text-slate-500 dark:text-slate-400" aria-hidden="true" />}
+    <div className={cx("app-empty-state es-empty", compact ? "py-5" : "py-8", className)}>
+      <div className="es-empty-icon">
+        {icon || <Inbox size={20} aria-hidden="true" />}
       </div>
-      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</p>
-      {text ? <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">{text}</p> : null}
-      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+      <p className="es-empty-title">{title}</p>
+      {text ? <p className="es-empty-text">{text}</p> : null}
+      {action ? <div className="mt-3 flex justify-center">{action}</div> : null}
     </div>
   );
 }

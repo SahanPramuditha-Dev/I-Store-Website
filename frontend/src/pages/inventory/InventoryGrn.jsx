@@ -349,7 +349,7 @@ export default function InventoryGrn() {
                         <td className="px-3 py-2 text-center">
                           <button
                             onClick={() => removeLine(index)}
-                            className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs font-bold text-rose-800 dark:text-rose-300 hover:bg-rose-500/20"
+                            aria-label="Remove row" className="inline-grid size-9 place-items-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs font-bold text-rose-800 dark:text-rose-300 hover:bg-rose-500/20"
                           >
                             <X size={13} aria-hidden="true" />
                           </button>

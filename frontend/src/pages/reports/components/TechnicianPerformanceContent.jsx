@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { AlertTriangle, ClipboardList, TrendingUp, UserCog } from "lucide-react";
-import { KpiCard, SectionCard, Table } from "../../../components/UI";
+import { AppTableEmptyRow, KpiCard, SectionCard, Table } from "../../../components/UI";
 
 const money = (value) => `LKR ${Math.round(Number(value || 0)).toLocaleString("en-LK")}`;
 
@@ -29,11 +29,7 @@ function SimpleTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="text-slate-500 dark:text-slate-400 py-6">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>

@@ -23,18 +23,18 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
 const PIE_COLORS = ["var(--chart-3)", "var(--chart-4)", "#ef4444"];
-const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
 const SUB_REPORT_TABS = [
   { key: "summary", label: "Supplier Summary" },
   { key: "history", label: "Purchase History" },
@@ -166,11 +166,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -1094,23 +1090,23 @@ export default function SupplierReportsContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-6" title="Purchase Volume by Supplier" subtitle="Bar chart">
+        <SectionCard className="xl:col-span-6" title="Purchase Volume by Supplier" subtitle="Value bought in the period">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={supplierSummaryRows.slice(0, 12)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="supplier" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="totalPurchased" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Supplier Payment Status" subtitle="Doughnut (Paid / Partial / Pending)">
+        <SectionCard className="xl:col-span-6" title="Supplier Payment Status" subtitle="Paid, part paid and pending">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={paymentStatusDistributionRows} dataKey="value" nameKey="name" innerRadius={58} outerRadius={90} stroke="none">
                   {paymentStatusDistributionRows.map((row, index) => (
@@ -1119,28 +1115,28 @@ export default function SupplierReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Monthly Purchase Trend" subtitle="Line chart">
+        <SectionCard className="xl:col-span-6" title="Monthly Purchase Trend" subtitle="Value bought each month">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={monthlyPurchaseTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} />
                 <Tooltip formatter={(value) => money(value)} />
                 <Line type="monotone" dataKey="purchaseValue" stroke="var(--chart-2)" strokeWidth={2.5} dot={false} />
                 <Line type="monotone" dataKey="paidValue" stroke="var(--chart-3)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Product Sourcing Distribution" subtitle="Supplier share of sourced quantity">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={sourcingDistributionRows.slice(0, 10)} dataKey="qty" nameKey="supplier" innerRadius={55} outerRadius={90} stroke="none">
                   {sourcingDistributionRows.slice(0, 10).map((row, index) => (
@@ -1149,7 +1145,7 @@ export default function SupplierReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => Number(value || 0).toLocaleString()} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

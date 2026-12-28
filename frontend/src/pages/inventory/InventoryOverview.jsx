@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowRight, Boxes, ClipboardCheck, Layers, PackagePlus, TrendingUp, Truck } from "lucide-react";
 import { useFetch } from "../../hooks/useFetch";
 import { Button, KpiCard, SegmentedControl } from "../../components/UI";
-import {
+import { ChartFrame,
   ChartCard,
   ChartLegend,
   ChartTooltip,
@@ -192,7 +192,7 @@ export default function InventoryOverview() {
             }
           >
             <div className="h-56 min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
+              <ChartFrame legend={false}>
                 <BarChart data={chart} margin={{ top: 6, left: -12, right: 8, bottom: 0 }}>
                   <CartesianGrid {...CHART_GRID_PROPS} />
                   <XAxis dataKey="day" {...CHART_XAXIS_PROPS} minTickGap={20} />
@@ -204,7 +204,7 @@ export default function InventoryOverview() {
                   <Bar dataKey="incoming" name="Stock in" fill={CHART_THEME.success} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
                   <Bar dataKey="outgoing" name="Stock out" fill={CHART_THEME.primary} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
                 </BarChart>
-              </ResponsiveContainer>
+              </ChartFrame>
             </div>
           </ChartCard>
         </div>

@@ -586,7 +586,7 @@ html.dark .pos-workspace button:disabled {
 }
 
 /* When page actions occupy the top bar on mid-width screens, collapse search to an icon button */
-@media (max-width: 1439px) {
+@media (max-width: 1699px) {
   .dashboard-topbar:has(.workspace-topbar-slot:not(:empty)) .dashboard-search-trigger {
     width: 40px !important;
     height: 40px;

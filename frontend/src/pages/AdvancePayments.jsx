@@ -138,7 +138,7 @@ export default function AdvancePayments() {
           <div className="grid shrink-0 grid-cols-1 gap-2 border-b border-slate-200 dark:border-white/10 p-3 md:grid-cols-[minmax(220px,1fr)_160px_170px_160px]">
             <label className="relative">
               <Search size={14} className="absolute left-3 top-3 text-slate-500" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search receipt, customer, repair, reservation..." className="pl-9" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search receipt, customer, repair, reservation..." className="!pl-9" />
             </label>
             <Select value={status} onChange={(e) => setStatus(e.target.value)} size="sm">
               <option value="all">All statuses</option>

@@ -21,19 +21,19 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 import { openPrintCenter } from "../../../lib/printCenter";
 import { parseUtcIso, parseLocalDate } from "../../../lib/dateParser";
 
 const MONEY_LOCALE = "en-LK";
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const HOUR_LABEL = new Intl.DateTimeFormat("en-US", { hour: "numeric" });
-const PIE_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
+const PIE_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
 const SUB_REPORT_TABS = [
   { key: "daily", label: "Daily Report" },
   { key: "weekly", label: "Weekly Report" },
@@ -158,11 +158,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -735,11 +731,11 @@ export default function SalesReportsContent({
                   }));
                   return (
                     <div className="w-24 h-8">
-                      <ResponsiveContainer width="100%" height="100%">
+                      <ChartFrame>
                         <LineChart data={trendRows}>
                           <Line type="monotone" dataKey="qty" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
                         </LineChart>
-                      </ResponsiveContainer>
+                      </ChartFrame>
                     </div>
                   );
                 },
@@ -908,12 +904,8 @@ export default function SalesReportsContent({
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
         <KpiCard title="Total Sales Amount" value={money(analytics.salesAmount)} icon={<DollarSign size={18} />} />
-        <div className="space-y-1">
-          <KpiCard title="Number of Invoices" value={analytics.invoiceCount.toLocaleString()} icon={<Receipt size={18} />} tone="indigo" />
-          <Button size="sm" variant="ghost" onClick={() => document.getElementById("sales-invoice-summary")?.focus()}>
-            View matching invoices
-          </Button>
-        </div>
+        <KpiCard title="Number of Invoices" value={analytics.invoiceCount.toLocaleString()} icon={<Receipt size={18} />} tone="indigo"
+          hint={<button type="button" className="es-link" onClick={() => document.getElementById("sales-invoice-summary")?.focus()}>View matching invoices</button>} />
         <KpiCard title="Average Invoice Value" value={money(analytics.avgInvoiceValue)} icon={<BarChart3 size={18} />} tone="sky" />
         <KpiCard title="Discount Amount Given" value={money(analytics.discountTotal)} icon={<Tag size={18} />} tone="amber" />
         <KpiCard title="Total Tax Collected" value={money(analytics.taxTotal)} icon={<ShoppingCart size={18} />} tone="green" />
@@ -937,23 +929,23 @@ export default function SalesReportsContent({
       </SectionCard>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-8" title="Daily Sales Bar Chart" subtitle="Per day in selected range">
+        <SectionCard className="xl:col-span-8" title="Daily Sales" subtitle="Each day in the period">
           <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.dailyChartRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} />
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="total" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-4" title="Revenue Share by Category">
           <div className="h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <PieChart>
                 <Pie data={analytics.categoryPie} dataKey="value" nameKey="name" innerRadius={52} outerRadius={85} stroke="none">
                   {analytics.categoryPie.map((entry, index) => (
@@ -962,7 +954,7 @@ export default function SalesReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
           <div className="space-y-1.5">
             {analytics.categoryPie.slice(0, 5).map((row, index) => (
@@ -979,33 +971,33 @@ export default function SalesReportsContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-6" title="Cashier Performance Bar Chart" subtitle="Revenue per cashier">
+        <SectionCard className="xl:col-span-6" title="Cashier Performance" subtitle="Revenue per cashier">
           <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.cashierRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="cashier" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} />
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="revenue" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Payment Method Trend" subtitle="Cash vs Card vs Credit over time">
           <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <AreaChart data={analytics.dailyChartRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={72} />
                 <Tooltip formatter={(value) => money(value)} />
                 <Area type="monotone" dataKey="cash" stackId="payment" stroke="var(--chart-3)" fill="rgba(34,197,94,0.3)" />
                 <Area type="monotone" dataKey="card" stackId="payment" stroke="var(--chart-1)" fill="rgba(56,189,248,0.28)" />
                 <Area type="monotone" dataKey="credit" stackId="payment" stroke="var(--chart-4)" fill="rgba(245,158,11,0.25)" />
               </AreaChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

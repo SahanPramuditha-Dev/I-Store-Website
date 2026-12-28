@@ -19,12 +19,12 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 
 const MONEY_LOCALE = "en-LK";
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -196,11 +196,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -700,7 +696,7 @@ export default function ExpenseReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-4" title="Expense Breakdown Pie">
           <div className="h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <PieChart>
                 <Pie
                   data={CATEGORY_KEYS.map((key) => ({ name: key, value: Number(analytics.categoryTotals[key] || 0) }))}
@@ -716,7 +712,7 @@ export default function ExpenseReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
           <div className="space-y-1.5">
             {CATEGORY_KEYS.map((key) => (
@@ -733,7 +729,7 @@ export default function ExpenseReportsContent({
 
         <SectionCard className="xl:col-span-8" title="Monthly Expense Trend">
           <div className="h-[320px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={analytics.monthlyRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -742,12 +738,12 @@ export default function ExpenseReportsContent({
                   tickLine={false}
                   axisLine={false}
                   width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                 
                 />
                 <Tooltip formatter={(value) => money(value)} />
                 <Line type="monotone" dataKey="expenses" stroke="var(--chart-4)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>
@@ -755,7 +751,7 @@ export default function ExpenseReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-7" title="Category Comparison Bar">
           <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.monthlyRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -764,7 +760,7 @@ export default function ExpenseReportsContent({
                   tickLine={false}
                   axisLine={false}
                   width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                 
                 />
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="Rent" fill={CATEGORY_COLORS.Rent} radius={[6, 6, 0, 0]} />
@@ -772,13 +768,13 @@ export default function ExpenseReportsContent({
                 <Bar dataKey="Utilities" fill={CATEGORY_COLORS.Utilities} radius={[6, 6, 0, 0]} />
                 <Bar dataKey="Misc" fill={CATEGORY_COLORS.Misc} radius={[6, 6, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-5" title="Expense vs Revenue Overlay">
           <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={analytics.monthlyRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -787,13 +783,13 @@ export default function ExpenseReportsContent({
                   tickLine={false}
                   axisLine={false}
                   width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                 
                 />
                 <Tooltip formatter={(value) => money(value)} />
                 <Line type="monotone" dataKey="expenses" stroke="var(--chart-4)" strokeWidth={2.5} dot={false} />
                 <Line type="monotone" dataKey="revenue" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

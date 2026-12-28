@@ -19,12 +19,12 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 import { isReturned, isUsed, movementLabel, stockChange } from "../../../lib/stockMovements";
 
 const MONEY_LOCALE = "en-LK";
@@ -33,7 +33,7 @@ const REORDER_LEAD_DAYS = 14;
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
 const STATUS_PIE_COLORS = ["var(--chart-3)", "var(--chart-4)", "#ef4444"];
-const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
 const SUB_REPORT_TABS = [
   { key: "valuation", label: "Valuation Report" },
   { key: "low-stock", label: "Low Stock Report" },
@@ -128,11 +128,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -1340,22 +1336,22 @@ export default function InventoryReportsContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-8" title="Inventory Value by Category" subtitle="Bar chart">
+        <SectionCard className="xl:col-span-8" title="Inventory Value by Category" subtitle="Stock at cost">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={categoryValueChartRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="category" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="value" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
-        <SectionCard className="xl:col-span-4" title="Stock Status Distribution" subtitle="Doughnut">
+        <SectionCard className="xl:col-span-4" title="Stock Status Distribution" subtitle="Products by stock level">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <PieChart>
                 <Pie data={stockStatusDistribution} dataKey="value" nameKey="name" innerRadius={60} outerRadius={90} stroke="none">
                   {stockStatusDistribution.map((entry, index) => (
@@ -1364,7 +1360,7 @@ export default function InventoryReportsContent({
                 </Pie>
                 <Tooltip />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
           <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
             {stockStatusDistribution.map((row, index) => (
@@ -1379,22 +1375,22 @@ export default function InventoryReportsContent({
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Top 10 Fast-Moving Items" subtitle="Horizontal bar">
+        <SectionCard className="xl:col-span-6" title="Top 10 Fast-Moving Items" subtitle="Units moved out in the period">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart layout="vertical" data={fastMovingRows.slice(0, 10)} margin={{ left: 24, right: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="product" width={135} tick={{ fill: "#cbd5e1", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value, name) => (name === "sold_qty" ? Number(value || 0).toLocaleString() : value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="sold_qty" fill="#14b8a6" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="sold_qty" fill="var(--chart-3)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
-        <SectionCard className="xl:col-span-6" title="Inventory Turnover Trend" subtitle="Line chart (monthly)">
+        <SectionCard className="xl:col-span-6" title="Inventory Turnover Trend" subtitle="Each month">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={turnoverTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -1409,13 +1405,13 @@ export default function InventoryReportsContent({
                 />
                 <Line type="monotone" dataKey="turnover_ratio" stroke="var(--chart-2)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Supplier Stock Distribution" subtitle="Pie">
+        <SectionCard className="xl:col-span-6" title="Supplier Stock Distribution" subtitle="Stock held from each supplier">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={supplierDistributionRows} dataKey="value" nameKey="supplier" innerRadius={55} outerRadius={90} stroke="none">
                   {supplierDistributionRows.map((entry, index) => (
@@ -1424,12 +1420,12 @@ export default function InventoryReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
-        <SectionCard className="xl:col-span-6" title="Spare Parts Usage Rate" subtitle="Bar (repair parts)">
+        <SectionCard className="xl:col-span-6" title="Spare Parts Usage Rate" subtitle="Parts used in repairs">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={sparePartsUsageRows.slice(0, 10)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="part" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -1437,7 +1433,7 @@ export default function InventoryReportsContent({
                 <Tooltip formatter={(value) => Number(value || 0).toLocaleString()} />
                 <Bar dataKey="qty" fill="var(--chart-4)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

@@ -219,7 +219,8 @@ export function Select({
   const resolvedSize = size || inferSizeFromClassName(className);
   const normalizedClassName = className
     .split(" ")
-    .filter((token) => token && token !== "field")
+    // Padding, border and fill belong to the box inside; on the outer wrapper they shrink the control.
+    .filter((token) => token && !/^(field|!?(p[xytrbl]?-|rounded|border|bg-).*)$/.test(token))
     .join(" ");
 
   const resolvedPaperProps = PaperProps || paperProps || MenuProps?.PaperProps || menuProps?.PaperProps;
@@ -334,7 +335,7 @@ export function AppSelect({
       size={sizeConfig.formControlSize}
       fullWidth={fullWidth}
       disabled={disabled}
-      className={className}
+      className={`app-select ${className}`}
       sx={{ minWidth, maxWidth, verticalAlign: "middle", ...sx }}
     >
       <MuiSelect

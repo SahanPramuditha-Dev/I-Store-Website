@@ -587,7 +587,7 @@ export default function Backup() {
       <div className="min-h-0 pr-1">
         <div className="grid grid-cols-12 gap-4 2xl:gap-6">
           {/* TAB: Local Backup History */}
-          <div className={`${activeSection === "history" ? "col-span-12 2xl:col-span-8" : "hidden"}`}>
+          <div className={`${activeSection === "history" ? "col-span-12" : "hidden"}`}>
             <div className="bg-white dark:bg-slate-900/60 backdrop-blur-md border border-slate-200 dark:border-white/10 rounded-2xl overflow-hidden shadow-2xl">
               <div className="p-5 border-b border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-black/20 flex items-center justify-between">
                 <h2 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400 flex items-center gap-2">
@@ -703,7 +703,7 @@ export default function Backup() {
           </div>
 
           {/* Quick Snapshot Card (Side panel in history) */}
-          <div className={`${activeSection === "history" ? "col-span-12 xl:col-span-4" : activeSection === "restore" ? "col-span-12" : "hidden"} space-y-4`}>
+          <div className={`${activeSection === "history" ? "col-span-12" : activeSection === "restore" ? "col-span-12" : "hidden"} space-y-4`}>
             <SectionCard title="Instant Online Snapshot" subtitle="Zero-downtime SQLite Online Backup API" className={`${activeSection === "history" ? "" : "hidden"} bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-2xl shadow-sm`}>
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs">

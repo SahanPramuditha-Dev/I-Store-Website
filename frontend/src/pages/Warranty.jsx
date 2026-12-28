@@ -30,12 +30,11 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { ChartGradientDefs, ChartTooltip } from "../components/charts/ChartPrimitives";
+import { ChartFrame, ChartGradientDefs, ChartTooltip } from "../components/charts/ChartPrimitives";
 import { CHART_CURSOR_LINE, CHART_THEME } from "../config/chartTheme";
 
 import usePageTab from "../hooks/usePageTab";
@@ -1583,7 +1582,7 @@ export default function Warranty() {
                       <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Claim Trend</p>
                       {(reports?.claim_trend || []).length > 0 ? (
                         <div className={isCompactHeight ? "h-24" : "h-28"}>
-                          <ResponsiveContainer width="100%" height="100%">
+                          <ChartFrame>
                             <AreaChart data={reports?.claim_trend || []} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
                               <ChartGradientDefs
                                 gradients={[
@@ -1594,7 +1593,7 @@ export default function Warranty() {
                               <Area type="monotone" dataKey="total_claims" name="Total claims" stroke={CHART_THEME.primary} fill="url(#warrantyClaimGrad)" strokeWidth={2} dot={false} isAnimationActive={false} />
                               <Area type="monotone" dataKey="approved" name="Approved" stroke={CHART_THEME.success} fill="none" strokeWidth={1.75} dot={false} isAnimationActive={false} />
                             </AreaChart>
-                          </ResponsiveContainer>
+                          </ChartFrame>
                         </div>
                       ) : (
                         <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-slate-200 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400">
@@ -2062,7 +2061,7 @@ export default function Warranty() {
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                 <SectionCard title="Warranty Status Distribution" className="!p-3">
                   <div className={isCompactHeight ? "h-52" : "h-64"}>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ChartFrame>
                       <PieChart>
                         <Pie data={recordsByStatusChart} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} stroke="none">
                           {recordsByStatusChart.map((entry, index) => (
@@ -2071,13 +2070,13 @@ export default function Warranty() {
                         </Pie>
                         <Tooltip />
                       </PieChart>
-                    </ResponsiveContainer>
+                    </ChartFrame>
                   </div>
                 </SectionCard>
 
                 <SectionCard title="Claim Status Distribution" className="!p-3">
                   <div className={isCompactHeight ? "h-52" : "h-64"}>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ChartFrame>
                       <BarChart data={claimsByStatusChart}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,.2)" />
                         <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 11 }} />
@@ -2085,13 +2084,13 @@ export default function Warranty() {
                         <Tooltip />
                         <Bar dataKey="value" radius={[8, 8, 0, 0]} fill="#6366f1" />
                       </BarChart>
-                    </ResponsiveContainer>
+                    </ChartFrame>
                   </div>
                 </SectionCard>
 
                 <SectionCard title="Claim Trend (Monthly)" className="xl:col-span-2 !p-3">
                   <div className={isCompactHeight ? "h-56" : "h-64"}>
-                    <ResponsiveContainer width="100%" height="100%">
+                    <ChartFrame>
                       <LineChart data={reports?.claim_trend || []}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,.2)" />
                         <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} />
@@ -2101,7 +2100,7 @@ export default function Warranty() {
                         <Line type="monotone" dataKey="approved" stroke="#38bdf8" strokeWidth={2.2} dot={false} />
                         <Line type="monotone" dataKey="rejected" stroke="#ef4444" strokeWidth={2.2} dot={false} />
                       </LineChart>
-                    </ResponsiveContainer>
+                    </ChartFrame>
                   </div>
                 </SectionCard>
               </div>

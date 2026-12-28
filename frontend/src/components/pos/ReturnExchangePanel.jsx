@@ -297,7 +297,7 @@ export default function ReturnExchangePanel({ initialInvoice = "", onComplete })
 
       {!sale && !lookupError && (
         <div className="es-return-empty">
-          <RotateCcw size={26} aria-hidden="true" />
+          <span className="es-empty-icon"><RotateCcw size={22} aria-hidden="true" /></span>
           <strong>Find a sale to start a return</strong>
           <p>Scan the receipt or search by phone number. You can return several items at once.</p>
         </div>

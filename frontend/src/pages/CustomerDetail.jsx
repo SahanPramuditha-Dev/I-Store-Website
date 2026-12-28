@@ -309,19 +309,19 @@ export default function CustomerDetail() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => navigate(`/pos?customer_id=${customer.id}`)}
-            className="px-3.5 py-2 rounded-xl text-xs font-black bg-cyan-600 hover:bg-cyan-500 text-white transition-all flex items-center gap-1.5 shadow-lg shadow-cyan-950/40 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl text-xs font-black bg-cyan-700 hover:bg-cyan-800 text-white transition-all flex items-center gap-1.5 shadow-lg shadow-cyan-950/40 cursor-pointer"
           >
             <ShoppingCart size={14} /> + New POS Sale
           </button>
           <button
             onClick={() => navigate(`/repairs?customer_id=${customer.id}`)}
-            className="px-3.5 py-2 rounded-xl text-xs font-black bg-amber-600 hover:bg-amber-500 text-white transition-all flex items-center gap-1.5 shadow-lg shadow-amber-950/40 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl text-xs font-black bg-amber-700 hover:bg-amber-800 text-white transition-all flex items-center gap-1.5 shadow-lg shadow-amber-950/40 cursor-pointer"
           >
             <Wrench size={14} /> + New Repair
           </button>
           <button
             onClick={() => setShowWaModal(true)}
-            className="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 transition-all flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <MessageSquare size={14} /> WhatsApp
           </button>
@@ -470,7 +470,7 @@ export default function CustomerDetail() {
               onClick={() => setActiveTab("sales")}
               className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 border ${
                 activeTab === "sales"
-                  ? "bg-cyan-600 border-cyan-500/50 text-white shadow-[0_0_20px_rgba(6,182,212,0.3)]"
+                  ? "bg-cyan-700 border-cyan-600/50 text-white shadow-[0_0_20px_rgba(6,182,212,0.3)]"
                   : "bg-surface-ground dark:bg-white/5 border-transparent text-token-text-secondary dark:text-slate-400 hover:text-token-text-primary hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >
@@ -481,7 +481,7 @@ export default function CustomerDetail() {
               onClick={() => setActiveTab("repairs")}
               className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 border ${
                 activeTab === "repairs"
-                  ? "bg-amber-600 border-amber-500/50 text-white shadow-[0_0_20px_rgba(245,158,11,0.3)]"
+                  ? "bg-amber-700 border-amber-600/50 text-white shadow-[0_0_20px_rgba(245,158,11,0.3)]"
                   : "bg-surface-ground dark:bg-white/5 border-transparent text-token-text-secondary dark:text-slate-400 hover:text-token-text-primary hover:bg-slate-200 dark:hover:bg-white/10"
               }`}
             >

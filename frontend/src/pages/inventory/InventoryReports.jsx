@@ -241,7 +241,7 @@ export default function InventoryReports() {
               { key: "name", label: "Product", render: (row) => <span className="font-medium text-slate-900 dark:text-slate-100">{row.name}</span> },
               { key: "sku", label: "SKU", render: (row) => <span className="font-mono text-slate-500 dark:text-slate-400">{row.sku || "-"}</span> },
               { key: "quantity", label: "Qty", render: (row) => <span className="tabular-nums text-slate-900 dark:text-slate-100">{Number(row.quantity || 0).toLocaleString()}</span> },
-              { key: "stock_value", label: "Value", render: (row) => <span className="font-semibold tabular-nums text-rose-600 dark:text-rose-300">{money(row.stock_value)}</span> },
+              { key: "stock_value", label: "Value", render: (row) => <span className="whitespace-nowrap font-semibold tabular-nums text-rose-600 dark:text-rose-300">{money(row.stock_value)}</span> },
               { key: "days_since_outbound", label: "Days", render: (row) => <span className="tabular-nums text-slate-500 dark:text-slate-400">{row.days_since_outbound ?? "Never"}</span> },
             ]}
           />

@@ -10,13 +10,13 @@ import {
   Line,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Scatter,
   ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
 import {
   BarChart3,
   Calculator,
@@ -34,7 +34,7 @@ import api from "../../../lib/api";
 import { toLocalIsoDate } from "../../../lib/dateParser";
 import { groupDays, marginOf, monthOf, sumDays } from "../../../lib/profit";
 import AppModal from "../../../components/layout/AppModal";
-import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { AppTableEmptyRow, Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short" });
@@ -161,11 +161,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -531,7 +527,7 @@ export default function ProfitLossReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-8" title="Revenue vs Expenses" subtitle="Both in LKR on one scale">
           <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <ComposedChart data={analytics.revenueExpenseRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -541,7 +537,7 @@ export default function ProfitLossReportsContent({
                   tickLine={false}
                   axisLine={false}
                   width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                 
                 />
                 <Tooltip formatter={(value) => money(value)} />
                 <Line yAxisId="left" type="monotone" dataKey="revenue" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
@@ -558,13 +554,13 @@ export default function ProfitLossReportsContent({
                   />
                 )}
               </ComposedChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-4" title="Expense Breakdown">
           <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <PieChart>
                 <Pie data={analytics.expensePie} dataKey="value" nameKey="name" innerRadius={55} outerRadius={88} stroke="none">
                   {analytics.expensePie.map((entry, index) => (
@@ -573,7 +569,7 @@ export default function ProfitLossReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
           <div className="space-y-1.5">
             {analytics.expensePie.map((row, index) => (
@@ -592,7 +588,7 @@ export default function ProfitLossReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-6" title="Gross vs Net Profit" subtitle="Monthly side-by-side comparison">
           <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.grossNetRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -601,19 +597,19 @@ export default function ProfitLossReportsContent({
                   tickLine={false}
                   axisLine={false}
                   width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                 
                 />
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="gross" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="net" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Profit Trend" subtitle="12-month rolling area">
           <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <AreaChart data={analytics.rollingRows.map((row) => ({ month: row.monthLabel, net: row.netProfit || 0 }))}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="month" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -622,19 +618,19 @@ export default function ProfitLossReportsContent({
                   tickLine={false}
                   axisLine={false}
                   width={72}
-                  tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                 
                 />
                 <Tooltip formatter={(value) => money(value)} />
                 <Area type="monotone" dataKey="net" stroke="var(--chart-1)" fill="rgba(56,189,248,0.25)" strokeWidth={2.5} />
               </AreaChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>
 
       <SectionCard title="Product Margin Distribution" subtitle="Revenue vs margin%">
         <div className="h-[320px]">
-          <ResponsiveContainer width="100%" height="100%">
+          <ChartFrame>
             <ScatterChart margin={{ left: 20, right: 20 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.08)" />
               <XAxis
@@ -642,7 +638,7 @@ export default function ProfitLossReportsContent({
                 dataKey="revenue"
                 name="Revenue"
                 tick={{ fill: "#94a3b8", fontSize: 11 }}
-                tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+               
               />
               <YAxis type="number" dataKey="marginPct" name="Margin %" tick={{ fill: "#94a3b8", fontSize: 11 }} />
               <Tooltip
@@ -653,7 +649,7 @@ export default function ProfitLossReportsContent({
               />
               <Scatter data={analytics.marginDistributionRows} fill="var(--chart-2)" />
             </ScatterChart>
-          </ResponsiveContainer>
+          </ChartFrame>
         </div>
       </SectionCard>
 

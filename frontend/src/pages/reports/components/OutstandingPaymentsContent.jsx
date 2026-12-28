@@ -17,12 +17,12 @@ import {
   Cell,
   Line,
   LineChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select, SuggestionDropdown } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select, SuggestionDropdown } from "../../../components/UI";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
@@ -147,11 +147,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -1041,14 +1037,10 @@ export default function OutstandingPaymentsContent({
       </SectionCard>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
-        <div className="space-y-1">
-          <KpiCard title="Total Outstanding (Sales)" value={money(totalOutstandingSales)} icon={<WalletCards size={18} />} />
-          <Button size="sm" variant="ghost" onClick={() => showOutstandingRows("sales")}>View outstanding invoices</Button>
-        </div>
-        <div className="space-y-1">
-          <KpiCard title="Total Outstanding (Repairs)" value={money(totalOutstandingRepairs)} icon={<HandCoins size={18} />} tone="indigo" />
-          <Button size="sm" variant="ghost" onClick={() => showOutstandingRows("repairs")}>View outstanding repair jobs</Button>
-        </div>
+        <KpiCard title="Total Outstanding (Sales)" value={money(totalOutstandingSales)} icon={<WalletCards size={18} />}
+          hint={<button type="button" className="es-link" onClick={() => showOutstandingRows("sales")}>View invoices</button>} />
+        <KpiCard title="Total Outstanding (Repairs)" value={money(totalOutstandingRepairs)} icon={<HandCoins size={18} />} tone="indigo"
+          hint={<button type="button" className="es-link" onClick={() => showOutstandingRows("repairs")}>View repair jobs</button>} />
         <KpiCard title="Total Outstanding (All)" value={money(totalOutstandingAll)} icon={<AlertTriangle size={18} />} tone="amber" />
         <KpiCard title="Customers with Overdue Balances" value={customersWithOverdueBalances.toLocaleString()} icon={<ShieldAlert size={18} />} tone="red" />
         <KpiCard title="Oldest Unpaid Invoice (days)" value={oldestUnpaidInvoiceDays.toLocaleString()} icon={<Timer size={18} />} tone="violet" />
@@ -1058,11 +1050,11 @@ export default function OutstandingPaymentsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-6" title="Aging Buckets Bar" subtitle="0-30 / 31-60 / 61-90 / 90+ days">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={agingBucketRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="bucket" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={86} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={86} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="total" radius={[8, 8, 0, 0]}>
                   {agingBucketRows.map((row, index) => (
@@ -1070,13 +1062,13 @@ export default function OutstandingPaymentsContent({
                   ))}
                 </Bar>
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Outstanding by Customer" subtitle="Top 10 balances">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart layout="vertical" data={customerOutstandingChartRows} margin={{ left: 20, right: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -1084,13 +1076,13 @@ export default function OutstandingPaymentsContent({
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="balance" fill="var(--chart-1)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Collection Rate Trend" subtitle="% collected per month">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={collectionRateTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -1098,22 +1090,22 @@ export default function OutstandingPaymentsContent({
                 <Tooltip formatter={(value) => `${Number(value || 0).toFixed(1)}%`} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Line type="monotone" dataKey="rate" stroke="var(--chart-3)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Sales vs Repair Outstanding" subtitle="Stacked by aging bucket">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={salesVsRepairOutstandingRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="bucket" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={86} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={86} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="sales" stackId="outstanding" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="repairs" stackId="outstanding" fill="var(--chart-4)" radius={[6, 6, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

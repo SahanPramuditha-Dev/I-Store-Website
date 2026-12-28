@@ -22,18 +22,18 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 import { parseUtcIso, parseLocalDate } from "../../../lib/dateParser";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const BAR_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "var(--chart-3)"];
+const BAR_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
 const SUB_REPORT_TABS = [
   { key: "summary", label: "Customer Summary" },
   { key: "segmentation", label: "Segmentation & Churn" },
@@ -179,11 +179,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -927,9 +923,9 @@ export default function CustomerReportsContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-6" title="New vs Returning Customers" subtitle="Bar chart (monthly)">
+        <SectionCard className="xl:col-span-6" title="New vs Returning Customers" subtitle="Customers each month">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={monthlyNewReturningRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -938,13 +934,13 @@ export default function CustomerReportsContent({
                 <Bar dataKey="newCount" fill="var(--chart-3)" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="returningCount" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Revenue by Customer Segment" subtitle="Top 10% vs Rest">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={revenueSegmentRows} dataKey="value" nameKey="segment" innerRadius={55} outerRadius={90} stroke="none">
                   {revenueSegmentRows.map((row, index) => (
@@ -953,13 +949,13 @@ export default function CustomerReportsContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Customer Acquisition Trend" subtitle="Line chart (new per month)">
+        <SectionCard className="xl:col-span-6" title="Customer Acquisition Trend" subtitle="New customers each month">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={acquisitionTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -967,13 +963,13 @@ export default function CustomerReportsContent({
                 <Tooltip />
                 <Line type="monotone" dataKey="newCount" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Top 10 Customers by Revenue" subtitle="Horizontal bar">
+        <SectionCard className="xl:col-span-6" title="Top 10 Customers by Revenue" subtitle="Total spent in the period">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart layout="vertical" data={topCustomerRevenueRows} margin={{ left: 20, right: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -981,21 +977,21 @@ export default function CustomerReportsContent({
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="revenue" fill="var(--chart-4)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-12" title="Purchase Frequency Distribution" subtitle="Histogram">
+        <SectionCard className="xl:col-span-12" title="Purchase Frequency Distribution" subtitle="How many times customers bought">
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={purchaseFrequencyRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="bucket" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#14b8a6" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="count" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

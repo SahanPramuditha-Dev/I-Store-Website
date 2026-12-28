@@ -18,12 +18,12 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
@@ -121,11 +121,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -925,7 +921,7 @@ export default function RefundsReturnsContent({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
         <SectionCard title="Refund Reasons Distribution">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={refundReasonDonutRows} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} stroke="none">
                   {refundReasonDonutRows.map((entry, index) => (
@@ -934,13 +930,13 @@ export default function RefundsReturnsContent({
                 </Pie>
                 <Tooltip />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Refund Trend (Monthly)">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={refundTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="label" stroke="#94a3b8" />
@@ -949,13 +945,13 @@ export default function RefundsReturnsContent({
                 <Line type="monotone" dataKey="refundValue" stroke="#ef4444" strokeWidth={2.5} dot={false} />
                 <Line type="monotone" dataKey="refundCount" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Product Refund Rate (Top 10)">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={productRefundRateChartRows} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis type="number" stroke="#94a3b8" />
@@ -963,13 +959,13 @@ export default function RefundsReturnsContent({
                 <Tooltip formatter={(value, name) => (name === "refundRatePct" ? `${value}%` : money(value))} />
                 <Bar dataKey="refundRatePct" fill="var(--chart-4)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Refund Value vs Sales Revenue">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={refundVsSalesRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="label" stroke="#94a3b8" />
@@ -978,7 +974,7 @@ export default function RefundsReturnsContent({
                 <Line type="monotone" dataKey="salesRevenue" stroke="var(--chart-3)" strokeWidth={2.5} dot={false} />
                 <Line type="monotone" dataKey="refundValue" stroke="#ef4444" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

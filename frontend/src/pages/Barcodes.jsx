@@ -38,7 +38,7 @@ import usePageTab from "../hooks/usePageTab";
 import api from "../lib/api";
 import { printHtmlDocument } from "../lib/printBridge";
 import { useFeedback } from "../components/FeedbackProvider";
-import { Badge, Button, KpiCard, PageHeader, SectionCard, Select, Table } from "../components/UI";
+import { AppTableEmptyRow, Badge, Button, KpiCard, PageHeader, SectionCard, Select, Table } from "../components/UI";
 import { downloadCsv, formatLabel, openPrintView } from "../lib/tableUtils";
 
 const TABS = ["dashboard", "products", "repairs", "spares", "assets", "designer", "queue", "history", "scanner"];
@@ -1641,11 +1641,7 @@ export default function Barcodes() {
                     </thead>
                     <tbody>
                       {(dashboard?.recent_print_jobs || []).length === 0 && (
-                        <tr>
-                          <td colSpan={8} className="py-5 text-center text-slate-500">
-                            No print jobs yet.
-                          </td>
-                        </tr>
+                        <AppTableEmptyRow colSpan={8} title="No print jobs yet" />
                       )}
                       {(dashboard?.recent_print_jobs || []).map((row) => (
                         <tr key={row.id}>
@@ -1727,7 +1723,7 @@ export default function Barcodes() {
                     </thead>
                     <tbody>
                       {products.length === 0 && (
-                        <tr><td colSpan={11} className="py-5 text-center text-slate-500">No product rows found.</td></tr>
+                        <AppTableEmptyRow colSpan={11} title="No product rows found" />
                       )}
                       {products.map((row) => (
                         <tr key={row.id} onClick={() => setPreviewTabSource({ tab: "products", row })} className="cursor-pointer">
@@ -1805,7 +1801,7 @@ export default function Barcodes() {
                   </thead>
                   <tbody>
                     {repairs.length === 0 && (
-                      <tr><td colSpan={10} className="py-5 text-center text-slate-500">No repair jobs found.</td></tr>
+                      <AppTableEmptyRow colSpan={10} title="No repair jobs found" />
                     )}
                     {repairs.map((row) => (
                       <tr key={row.id} onClick={() => setPreviewTabSource({ tab: "repairs", row })} className="cursor-pointer">
@@ -1872,7 +1868,7 @@ export default function Barcodes() {
                   </thead>
                   <tbody>
                     {spares.length === 0 && (
-                      <tr><td colSpan={10} className="py-5 text-center text-slate-500">No spare parts found.</td></tr>
+                      <AppTableEmptyRow colSpan={10} title="No spare parts found" />
                     )}
                     {spares.map((row) => (
                       <tr key={row.id} onClick={() => setPreviewTabSource({ tab: "spares", row })} className="cursor-pointer">
@@ -1930,7 +1926,7 @@ export default function Barcodes() {
                     </thead>
                     <tbody>
                       {assets.length === 0 && (
-                        <tr><td colSpan={8} className="py-5 text-center text-slate-500">No asset rows found.</td></tr>
+                        <AppTableEmptyRow colSpan={8} title="No asset rows found" />
                       )}
                       {assets.map((row) => (
                         <tr key={row.id} onClick={() => setPreviewTabSource({ tab: "assets", row })} className="cursor-pointer">
@@ -2129,7 +2125,7 @@ export default function Barcodes() {
                     </thead>
                     <tbody>
                       {queueRows.length === 0 && (
-                        <tr><td colSpan={11} className="py-5 text-center text-slate-500">Queue is empty.</td></tr>
+                        <AppTableEmptyRow colSpan={11} title="Queue is empty" />
                       )}
                       {queueRows.map((row) => (
                         <tr key={row.id} onClick={() => setPreviewTabSource({ tab: row.label_type === "Repair Job" ? "repairs" : row.label_type === "Spare Part" ? "spares" : row.label_type === "Asset" ? "assets" : "products", row: row.metadata || null })} className="cursor-pointer">
@@ -2266,7 +2262,7 @@ export default function Barcodes() {
                         </thead>
                         <tbody>
                           {multiScanRows.length === 0 && (
-                            <tr><td colSpan={3} className="py-5 text-center text-slate-500">No scanned rows yet.</td></tr>
+                            <AppTableEmptyRow colSpan={3} title="No scanned rows yet" />
                           )}
                           {multiScanRows.map((row, idx) => (
                             <tr key={`${row.item_type}-${row.id}-${idx}`}>
@@ -2296,7 +2292,7 @@ export default function Barcodes() {
                     </thead>
                     <tbody>
                       {scanHistory.length === 0 && (
-                        <tr><td colSpan={5} className="py-5 text-center text-slate-500">No scanner history found.</td></tr>
+                        <AppTableEmptyRow colSpan={5} title="No scanner history found" />
                       )}
                       {scanHistory.map((row) => (
                         <tr key={row.id}>
@@ -2368,7 +2364,7 @@ export default function Barcodes() {
                     </thead>
                     <tbody>
                       {(historyState?.rows || []).length === 0 && (
-                        <tr><td colSpan={10} className="py-5 text-center text-slate-500">No history rows found.</td></tr>
+                        <AppTableEmptyRow colSpan={10} title="No history rows found" />
                       )}
                       {(historyState?.rows || []).map((row) => (
                         <tr key={row.id}>

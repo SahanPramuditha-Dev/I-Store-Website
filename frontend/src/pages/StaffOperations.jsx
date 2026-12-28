@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AppTableShell, Badge, Button, Input, PageHeader, Select, Table } from "../components/UI";
+import { AppTableShell, Badge, Button, EmptyState, Input, PageHeader, Select, Table } from "../components/UI";
 import api from "../lib/api";
 import { getAuthValue, hasPermission } from "../lib/rbac";
 import { getWorkstationSales, lastWorkstationSaleSync, syncQueue } from "../lib/syncQueue";
@@ -26,7 +26,7 @@ function Records({ title, subtitle, query, children, page, setPage, rowCount }) 
       {query.isPending && <p role="status">Loading records…</p>}
       {query.isError && <p role="alert">Could not load records. Refresh to try again.</p>}
       {children}
-      {query.isSuccess && rowCount === 0 && <p>No records match these filters.</p>}
+      {query.isSuccess && rowCount === 0 && <EmptyState title="No records match these filters" text="Change the filters above to see more." />}
       <div className="flex items-center gap-3">
         <Button variant="secondary" disabled={page === 0 || query.isFetching} onClick={() => setPage(page - 1)}>Previous</Button>
         <span>Page {page + 1}</span>

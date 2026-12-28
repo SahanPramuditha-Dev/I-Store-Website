@@ -19,17 +19,17 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 import { openPrintCenter } from "../../../lib/printCenter";
 
 const MONEY_LOCALE = "en-LK";
 const DAY_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const PIE_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "#f97316", "#a78bfa", "#14b8a6"];
+const PIE_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
 const TAB_KEYS = [
   { key: "technician", label: "By Technician" },
   { key: "status", label: "By Status" },
@@ -128,11 +128,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -874,24 +870,25 @@ export default function RepairReportsContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-4" title="Repair Status Distribution" subtitle="Completed / Pending / Delayed">
+        <SectionCard className="xl:col-span-4" title="Repair Status Distribution" subtitle="Delayed jobs are also counted under their status">
           <div className="h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={analytics.statusDistribution} dataKey="value" nameKey="name" innerRadius={60} outerRadius={92} stroke="none">
-                  {analytics.statusDistribution.map((entry, index) => (
-                    <Cell key={entry.name} fill={PIE_COLORS[index % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
+            <ChartFrame>
+              <BarChart layout="vertical" data={analytics.statusDistribution}>
+                <CartesianGrid />
+                <XAxis type="number" />
+                <YAxis type="category" dataKey="name" width={80} />
                 <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+                <Bar dataKey="value" name="Jobs">
+                  {["var(--chart-3)", "var(--chart-1)", "var(--chart-4)"].map((color) => <Cell key={color} fill={color} />)}
+                </Bar>
+              </BarChart>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-8" title="Technician Workload" subtitle="Jobs per technician">
           <div className="h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.technicianRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="technician" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -899,7 +896,7 @@ export default function RepairReportsContent({
                 <Tooltip />
                 <Bar dataKey="jobs" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>
@@ -907,7 +904,7 @@ export default function RepairReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-7" title="Repair Volume Trend" subtitle="Jobs over selected timeline">
           <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={analytics.volumeTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -915,21 +912,21 @@ export default function RepairReportsContent({
                 <Tooltip />
                 <Line type="monotone" dataKey="jobs" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-5" title="Most Common Issues" subtitle="Top 10 issues">
           <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart layout="vertical" data={analytics.issueRows} margin={{ left: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="issue" width={120} tick={{ fill: "#cbd5e1", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#14b8a6" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="count" fill="var(--chart-3)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>
@@ -937,7 +934,7 @@ export default function RepairReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
         <SectionCard className="xl:col-span-4" title="Most Repaired Brands">
           <div className="h-[250px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={analytics.brandRows} dataKey="count" nameKey="brand" innerRadius={54} outerRadius={88} stroke="none">
                   {analytics.brandRows.map((entry, index) => (
@@ -946,14 +943,14 @@ export default function RepairReportsContent({
                 </Pie>
                 <Tooltip />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-12" title="Weekly median repair turnaround" subtitle="Delivered jobs with a recorded duration · weeks grouped by delivery date in UTC">
           {analytics.weeklyTurnaround.length ? <>
             <div className="h-56 min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
+              <ChartFrame>
                 <LineChart data={analytics.weeklyTurnaround} accessibilityLayer>
                   <CartesianGrid stroke="var(--border-default)" strokeDasharray="4 4" vertical={false} />
                   <XAxis dataKey="week" minTickGap={15} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
@@ -961,7 +958,7 @@ export default function RepairReportsContent({
                   <Tooltip formatter={(value) => [`${Number(value).toFixed(1)} h`, "Median"]} />
                   <Line type="linear" dataKey="hours" stroke="var(--chart-2)" strokeWidth={2.5} isAnimationActive={false} />
                 </LineChart>
-              </ResponsiveContainer>
+              </ChartFrame>
             </div>
             <details className="text-xs"><summary className="cursor-pointer">View weekly figures</summary>
               <ul className="space-y-1">{analytics.weeklyTurnaround.map(({ week, count, hours }) => <li key={week}>{week} · {hours.toFixed(1)} h median · {count} {count === 1 ? "job" : "jobs"}</li>)}</ul>
@@ -971,7 +968,7 @@ export default function RepairReportsContent({
 
         <SectionCard className="xl:col-span-4" title="Turnaround Time Distribution">
           <div className="h-[250px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.turnaroundBins}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="bucket" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -979,13 +976,13 @@ export default function RepairReportsContent({
                 <Tooltip />
                 <Bar dataKey="count" fill="var(--chart-4)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-4" title="Revenue by Repair Type">
           <div className="h-[250px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={analytics.repairTypeRows}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.08)" />
                 <XAxis dataKey="repairType" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -993,7 +990,7 @@ export default function RepairReportsContent({
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="revenue" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

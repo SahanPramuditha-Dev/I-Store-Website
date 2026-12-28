@@ -8,7 +8,7 @@ import {
   TrendingUp,
   UserCog,
 } from "lucide-react";
-import { Badge, Button, KpiCard, SectionCard, Table } from "../../components/UI";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table } from "../../components/UI";
 import { downloadCsv, downloadPdf } from "../../lib/tableUtils";
 import { REPORT_SECTION_MAP } from "./reportsConfig";
 
@@ -79,11 +79,7 @@ function SimpleTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="text-slate-500 dark:text-slate-400 py-6">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>

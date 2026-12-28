@@ -15,12 +15,12 @@ import {
   Legend,
   Line,
   LineChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
@@ -158,11 +158,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -1207,7 +1203,7 @@ export default function TaxFinancialReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
         <SectionCard title="Tax Collected Trend (Monthly)">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={taxTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="label" stroke="#94a3b8" />
@@ -1217,13 +1213,13 @@ export default function TaxFinancialReportsContent({
                 <Line type="monotone" dataKey="totalTax" name="Tax Collected" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
                 <Line type="monotone" dataKey="serviceCharge" name="Service Charge" stroke="var(--chart-4)" strokeWidth={2.2} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Payment Method Analysis">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={paymentMethodAnalysisRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="method" stroke="#94a3b8" />
@@ -1231,13 +1227,13 @@ export default function TaxFinancialReportsContent({
                 <Tooltip formatter={(value) => money(value)} />
                 <Bar dataKey="total" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Revenue Reconciliation (Gross vs Net)">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={revenueReconciliationRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="label" stroke="#94a3b8" />
@@ -1247,24 +1243,24 @@ export default function TaxFinancialReportsContent({
                 <Bar dataKey="gross" name="Gross" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="net" name="Net" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Daily Gross, Expenses, and Net">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={dailySummaryChartRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="day" stroke="#94a3b8" />
                 <YAxis stroke="#94a3b8" />
                 <Tooltip formatter={(value) => money(value)} />
                 <Legend />
-                <Bar dataKey="gross" name="Gross" fill="#14b8a6" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="expenses" name="Expenses" fill="#f97316" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="net" name="Net" fill="var(--chart-2)" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="gross" name="Gross" fill="var(--chart-3)" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="expenses" name="Expenses" fill="var(--chart-4)" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="net" name="Net" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

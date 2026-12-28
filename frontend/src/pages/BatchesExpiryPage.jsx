@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { useFeedback } from '../components/FeedbackProvider';
 import { useCapabilities } from '../context/CapabilityContext';
 import PageContainer from '../components/layout/PageContainer';
-import { PageHeader, Badge, Button, KpiCard } from '../components/UI';
+import { AppTableEmptyRow, PageHeader, Badge, Button, KpiCard } from '../components/UI';
 
 export default function BatchesExpiryPage() {
   const { toast, confirm } = useFeedback();
@@ -186,11 +186,7 @@ export default function BatchesExpiryPage() {
                   );
                 })}
                 {filteredItems.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
-                      No batch items match the selected filter.
-                    </td>
-                  </tr>
+                  <AppTableEmptyRow colSpan={7} title="No batches match this filter" text="Batches with expiry dates appear here when stock is received." />
                 )}
               </tbody>
             </table>

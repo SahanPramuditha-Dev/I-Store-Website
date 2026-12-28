@@ -1,3 +1,4 @@
+import { EmptyState } from "./UI";
 import { Card, CardContent, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from "@mui/material";
 
 export function AppCard({ title, actions = null, children, sx = {}, contentSx = {} }) {
@@ -31,7 +32,7 @@ export function StickyTable({
   rowKey = "id",
   maxHeight = 560,
   fillHeight = false,
-  emptyText = "No records",
+  emptyText = "Nothing here yet",
   size = "small",
   containerSx = {},
   tableSx = {},
@@ -81,8 +82,8 @@ export function StickyTable({
         <TableBody>
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={columns.length} sx={{ color: "var(--text-muted)", py: 4, textAlign: "center" }}>
-                {emptyText}
+              <TableCell colSpan={columns.length} sx={{ p: 1.5, border: 0 }}>
+                <EmptyState compact title={emptyText} text="" />
               </TableCell>
             </TableRow>
           )}

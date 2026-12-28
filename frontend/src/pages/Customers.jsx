@@ -418,7 +418,7 @@ export default function Customers() {
                   {visibleColumns.phone && <td className="px-4 py-3 text-token-text-muted">{c.phone}</td>}
                   {visibleColumns.email && <td className="px-4 py-3 text-token-text-muted">{c.email || "-"}</td>}
                   {visibleColumns.address && <td className="max-w-[170px] truncate px-4 py-3 text-token-text-muted">{c.address || "-"}</td>}
-                  {visibleColumns.total_spent && <td className="px-4 py-3 font-bold text-semantic-success-text">LKR {c.total_spent.toLocaleString()}</td>}
+                  {visibleColumns.total_spent && <td className="whitespace-nowrap px-4 py-3 font-bold text-semantic-success-text">LKR {c.total_spent.toLocaleString()}</td>}
                   {visibleColumns.loyalty_points && (
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/25">

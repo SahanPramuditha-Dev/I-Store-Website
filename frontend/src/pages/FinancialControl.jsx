@@ -19,7 +19,7 @@ import { useFeedback } from "../components/FeedbackProvider";
 import { downloadCsv, downloadPdf, formatLabel } from "../lib/tableUtils";
 import { toLocalIsoDate } from "../lib/dateParser";
 import AppDrawer from "../components/layout/AppDrawer";
-import { Badge, Button, Input, KpiCard, PageHeader, SectionCard, Select, Table } from "../components/UI";
+import { AppTableEmptyRow, Badge, Button, Input, KpiCard, PageHeader, SectionCard, Select, Table } from "../components/UI";
 
 const TABS = [
   "overview", "cash", "closing", "transactions", "discounts", "voids",
@@ -255,11 +255,7 @@ function CompactTable({
         </thead>
         <tbody>
           {pageRows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length + 1} className="py-6 text-center text-slate-500">
-                No records found.
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length + 1} title="No records found" />
           )}
           {pageRows.map((row, idx) => {
             const status = row.status_badge || row.status || "Pending Review";
@@ -719,7 +715,7 @@ export default function FinancialControl() {
                 <KpiCard key={kpi.label} title={kpi.label} value={formatCell(kpi.value)} tone={toneFrom(kpi.tone)} />
               ))}
             </div>
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <SectionCard title="Active Flags List">
                 <CompactTable
                   columns={TAB_COLUMNS.overview_active_flags}

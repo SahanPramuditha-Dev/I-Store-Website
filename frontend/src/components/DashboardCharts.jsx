@@ -1,19 +1,16 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BarChart3 } from "lucide-react";
 import {
   Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
   ComposedChart,
-  Line,
+  LabelList,
   Pie,
   PieChart,
   ReferenceLine,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
@@ -21,9 +18,12 @@ import {
 import { Button, SegmentedControl } from "./UI";
 import {
   ChartCard,
+  ChartEmptyState,
+  ChartFrame,
   ChartLegend,
   ChartTooltip,
   HorizontalBarList,
+  ProgressRing,
 } from "./charts/ChartPrimitives";
 import {
   CHART_CURSOR_BAR,
@@ -45,7 +45,6 @@ const RANGE_OPTIONS = [
 
 const money = (value) => formatLkr(value);
 const paymentColors = CHART_THEME.palette;
-const previewRows = [24, 38, 31, 53, 45, 68, 59, 76].map((shape) => ({ shape }));
 
 function AmountTable({ rows }) {
   return (
@@ -73,43 +72,6 @@ function AmountTable({ rows }) {
   );
 }
 
-function ChartPreview({ variant = "trend", children }) {
-  return (
-    <div className="dashboard-chart-preview" data-variant={variant}>
-      <div className="dashboard-chart-preview-plot" aria-hidden="true" inert="">
-        <ResponsiveContainer width="100%" height="100%">
-          {variant === "trend" ? (
-            <AreaChart data={previewRows} margin={{ top: 12, right: 12, bottom: 8, left: 12 }} accessibilityLayer={false}>
-              <CartesianGrid vertical={false} horizontalPoints={[28, 66, 104, 142, 180]} stroke="currentColor" strokeOpacity={0.28} strokeDasharray="3 5" />
-              <Area type="monotone" dataKey="shape" fill="currentColor" fillOpacity={0.1} stroke="currentColor" strokeWidth={2} strokeDasharray="4 4" isAnimationActive={false} />
-            </AreaChart>
-          ) : variant === "donut" ? (
-            <PieChart accessibilityLayer={false}>
-              <Pie
-                data={previewRows.slice(0, 3)}
-                dataKey="shape"
-                innerRadius="54%"
-                outerRadius="76%"
-                paddingAngle={5}
-                fill="currentColor"
-                stroke="none"
-                isAnimationActive={false}
-              />
-            </PieChart>
-          ) : (
-            <BarChart data={previewRows} layout={variant === "ranked" ? "vertical" : "horizontal"} margin={{ top: 10, right: 12, bottom: 8, left: 12 }} accessibilityLayer={false}>
-              {variant === "ranked" && <XAxis type="number" hide />}
-              {variant === "ranked" && <YAxis type="category" hide />}
-              <Bar dataKey="shape" fill="currentColor" radius={4} maxBarSize={14} isAnimationActive={false} />
-            </BarChart>
-          )}
-        </ResponsiveContainer>
-      </div>
-      <div className="dashboard-chart-preview-message">{children}</div>
-    </div>
-  );
-}
-
 export function SalesRange({ range, onRangeChange }) {
   return (
     <SegmentedControl
@@ -130,6 +92,9 @@ function roundUp(value) {
   const step = 10 ** Math.floor(Math.log10(value));
   return ([1.2, 1.6, 2, 2.4, 3.2, 4, 6, 8].find((multiple) => multiple * step >= value) || 10) * step;
 }
+
+/** The part of a sales bar that is profit. A loss leaves the whole bar as sales; the figures table shows it. */
+const profitPart = (row) => Math.min(Math.max(Number(row.profit || 0), 0), Number(row.value || 0));
 
 /** One sentence a shop owner can act on, built from the points on the chart. */
 function salesTakeaway(rows, metric, format, comparison) {
@@ -167,6 +132,12 @@ export function SalesTrend({ data, loading, firstSale, firstSaleAction, reportPa
   const daily = range === "7d" || range === "30d";
   const showTarget = isMoney && daily && target > 0;
   const daysOnTarget = showTarget ? rows.filter((row) => Number(row.value) >= target).length : 0;
+  const best = rows.reduce((top, row) => (Number(row[metric] || 0) > Number(top?.[metric] || 0) ? row : top), null);
+  const rings = [
+    ...(isMoney && total > 0 && sum("profit") >= 0 ? [["Profit margin", sum("profit") / total, CHART_THEME.success]] : []),
+    ...(previousTotal > 0 ? [["Of previous", total / previousTotal, CHART_THEME.primary]] : []),
+    ...(showTarget && rows.length ? [["Days on target", daysOnTarget / rows.length, CHART_THEME.warning]] : []),
+  ];
   const takeaway = hasData ? salesTakeaway(rows, metric, format, comparison) : "";
 
   const facts = [
@@ -217,8 +188,8 @@ export function SalesTrend({ data, loading, firstSale, firstSaleAction, reportPa
       legend={hasData ? (
         <ChartLegend
           items={[
-            { label: metricLabel, color: CHART_THEME.primary },
-            { label: comparison, color: CHART_THEME.primarySoft },
+            { label: isMoney ? "Rest of sales" : metricLabel, color: CHART_THEME.primary },
+            { label: comparison, color: "var(--chart-before)", dashed: true },
             ...(isMoney ? [{ label: "Gross profit", color: CHART_THEME.success }] : []),
             ...(showTarget ? [{ label: `Target ${formatLkr(target)}`, color: "var(--text-primary)", dashed: true }] : []),
           ]}
@@ -261,55 +232,42 @@ export function SalesTrend({ data, loading, firstSale, firstSaleAction, reportPa
     >
       {hasData ? (
         <>
-          <div className="dashboard-trend-plot h-64 min-w-0" role="group" aria-label={`${metricLabel} compared with ${comparison.toLowerCase()}`}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={rows} margin={{ top: 12, right: 8, bottom: 4, left: 0 }} barGap={2} accessibilityLayer>
-                <CartesianGrid {...CHART_GRID_PROPS} />
-                <XAxis dataKey="name" {...CHART_XAXIS_PROPS} minTickGap={18} />
+          <div className="es-sales-plot">
+          {rings.length > 0 && <div className="es-rings">{rings.map(([label, value, color]) => <ProgressRing key={label} label={label} value={value} color={color} />)}</div>}
+          <div className="dashboard-trend-plot h-72 min-w-0" role="group" aria-label={`${metricLabel} compared with ${comparison.toLowerCase()}`}>
+            <ChartFrame legend={false}>
+              <ComposedChart data={rows} margin={{ top: 28, right: 20, bottom: 4, left: 0 }}>
+                <CartesianGrid />
+                <XAxis dataKey="name" />
                 <YAxis
-                  {...CHART_YAXIS_PROPS}
                   tickFormatter={formatCompact}
                   allowDecimals={isMoney}
                   domain={[(low) => Math.min(0, low), (high) => roundUp(showTarget ? Math.max(high, target) : high)]}
                 />
-                <Tooltip cursor={CHART_CURSOR_BAR} content={<ChartTooltip valueFormatter={format} />} />
-                <Bar dataKey={previous} name={comparison} fill={CHART_THEME.primarySoft} radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
-                <Bar dataKey={metric} name={metricLabel} fill={CHART_THEME.primary} radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+                <Tooltip cursor={CHART_CURSOR_BAR} content={<ChartTooltip valueFormatter={format} labelFormatter={(label, items) => `${label}: ${format(items[0]?.payload?.[metric])}`} />} />
                 {isMoney && (
-                  <Line
-                    type="linear"
-                    dataKey="profit"
-                    name="Gross profit"
-                    stroke={CHART_THEME.success}
-                    strokeWidth={2}
-                    dot={rows.length <= 12 ? { r: 4, fill: CHART_THEME.success, stroke: "var(--surface-card)", strokeWidth: 2 } : false}
-                    activeDot={{ r: 5, stroke: "var(--surface-card)", strokeWidth: 2 }}
-                    isAnimationActive={false}
-                  />
+                  <Bar dataKey={(row) => (row[metric] == null ? null : profitPart(row))} name="Gross profit" stackId="sales" fill={CHART_THEME.success} />
                 )}
+                <Bar dataKey={(row) => (row[metric] == null ? null : row[metric] - (isMoney ? profitPart(row) : 0))}
+                  name={isMoney ? "Rest of sales" : "Invoices"} stackId="sales" fill={CHART_THEME.primary}>
+                  <LabelList dataKey={metric} position="top" offset={10} className="es-chart-label is-strong"
+                    formatter={(value) => (value && value === best?.[metric] ? format(value).replaceAll(" ", "\u00a0") : "")} />
+                </Bar>
+                <Area type="monotone" dataKey={previous} name={comparison} stroke="var(--chart-before)" strokeDasharray="5 5" />
                 {showTarget && <ReferenceLine y={target} stroke="var(--text-primary)" strokeDasharray="5 4" strokeWidth={1.5} />}
               </ComposedChart>
-            </ResponsiveContainer>
+            </ChartFrame>
+          </div>
           </div>
           {takeaway && <p className="es-takeaway">{takeaway}</p>}
         </>
       ) : (
-        <ChartPreview>
-          <div className="dashboard-sales-empty">
-            <div className="dashboard-sales-empty-icon">
-              <BarChart3 size={20} aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">{firstSale ? "Ready for your first sale?" : "No sales in this period"}</p>
-              <p className="mt-1 text-xs text-token-text-secondary">
-                {firstSale ? "Complete a sale to see sales and invoice counts here." : "Choose another period to view earlier sales."}
-              </p>
-            </div>
-            {firstSaleAction && (
-              <Button size="sm" variant="secondary" onClick={firstSaleAction.onClick}>{firstSaleAction.label}</Button>
-            )}
-          </div>
-        </ChartPreview>
+        <ChartEmptyState
+          className="min-h-[18rem]"
+          title={firstSale ? "Ready for your first sale?" : "No sales in this period"}
+          text={firstSale ? "Complete a sale to see sales and invoice counts here." : "Choose another period to view earlier sales."}
+          action={firstSaleAction && <Button size="sm" variant="secondary" onClick={firstSaleAction.onClick}>{firstSaleAction.label}</Button>}
+        />
       )}
     </ChartCard>
   );
@@ -330,6 +288,7 @@ export function TopProducts({ products = [], period, comparison = "previous peri
       className="dashboard-product-card min-w-0"
       loading={loading}
       empty={!loading && !rows.length}
+      emptyArt="ranked"
       emptyTitle="No product sales in this period"
       emptyText="Best sellers rank here once sales are recorded."
       emptyAction={emptyAction}
@@ -351,7 +310,7 @@ export function TopProducts({ products = [], period, comparison = "previous peri
               <span className="es-ranked-bar is-before" style={{ width: `${(100 * Math.max(before, 0)) / highest}%` }} aria-hidden="true" />
               <small>
                 {row.qty.toLocaleString("en-LK")} sold
-                {change == null ? ", none in the period before" : `, ${change < 0 ? "down" : "up"} ${percent(change)} from ${formatLkr(before)}`}
+                {change == null ? ", none in the period before" : row.sales === before ? ", same as before" : `, ${change < 0 ? "down" : "up"} ${percent(change)} from ${formatLkr(before)}`}
               </small>
             </li>
           );
@@ -387,27 +346,28 @@ export function BusyHours({ counts, period, loading }) {
       empty={!loading && !peak}
       emptyTitle="No sales in this period"
       emptyText="Your busiest hours show here once sales are recorded."
+      summary={peak ? (
+        <dl className="es-chart-facts">
+          <div><dt>Busiest hour</dt><dd>{hourLabel(peak.hour)} to {hourLabel((peak.hour + 1) % 24)}</dd></div>
+          <div><dt>Share of invoices</dt><dd>{percent(peak.count / all)}</dd></div>
+        </dl>
+      ) : null}
+      bodyClassName="flex flex-col"
     >
-      <div className="h-48 min-w-0" role="group" aria-label="Invoices by hour of day">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }} accessibilityLayer>
-            <CartesianGrid {...CHART_GRID_PROPS} />
-            <XAxis dataKey="label" {...CHART_XAXIS_PROPS} minTickGap={10} />
-            <YAxis {...CHART_YAXIS_PROPS} width={30} allowDecimals={false} />
+      <div className="h-48 max-h-[27rem] min-w-0 flex-1" role="group" aria-label="Invoices by hour of day">
+        <ChartFrame>
+          <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 4, left: 4 }}>
+            <XAxis dataKey="label" />
+            <YAxis hide domain={[0, "dataMax"]} />
             <Tooltip cursor={CHART_CURSOR_BAR} content={<ChartTooltip />} />
-            <Bar dataKey="count" name="Invoices" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false}>
+            <Bar dataKey="count" name="Invoices">
               {rows.map((row) => (
-                <Cell key={row.hour} fill={row.hour === peak?.hour ? CHART_THEME.primary : CHART_THEME.primarySoft} />
+                <Cell key={row.hour} fill={row.count === peak?.count ? CHART_THEME.warning : "var(--chart-warm)"} />
               ))}
             </Bar>
           </BarChart>
-        </ResponsiveContainer>
+        </ChartFrame>
       </div>
-      {peak && (
-        <p className="es-takeaway">
-          Busiest from {hourLabel(peak.hour)} to {hourLabel((peak.hour + 1) % 24)}, with {percent(peak.count / all)} of invoices.
-        </p>
-      )}
     </ChartCard>
   );
 }
@@ -420,7 +380,7 @@ export function RankedSalesChart({
   color = CHART_THEME.primary,
   right,
   compactSingleCategory = false,
-  emptyMessage = "No records in this period.",
+  emptyMessage = "Nothing recorded in this period",
 }) {
   const sorted = [...rows].filter(({ value }) => Number(value) > 0).sort((a, b) => b.value - a.value);
   const total = sorted.reduce((sum, row) => sum + Number(row.value), 0);
@@ -465,19 +425,11 @@ export function RankedSalesChart({
           </div>
         </div>
       ) : sorted.length === 1 ? (
-        <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/70 p-4 dark:border-indigo-500/20 dark:bg-indigo-500/10">
-          <p className="text-sm font-semibold text-slate-900 dark:text-white">
-            {linkFor ? (
-              <Link className="underline" to={linkFor(sorted[0].name)}>
-                {sorted[0].name}
-              </Link>
-            ) : (
-              sorted[0].name
-            )}{" "}
-            · 100%
-          </p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
-            {money(sorted[0].value)}
+        <div className="flex items-center gap-5">
+          <ProgressRing value={1} label="Of sales" color={color} />
+          <p className="es-stock-value">
+            <span>{linkFor ? <Link className="es-link" to={linkFor(sorted[0].name)}>{sorted[0].name}</Link> : sorted[0].name}</span>
+            <strong>{money(sorted[0].value)}</strong>
           </p>
         </div>
       ) : sorted.length > 1 ? (
@@ -491,9 +443,7 @@ export function RankedSalesChart({
           formatValue={money}
         />
       ) : (
-        <ChartPreview variant="ranked">
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">{emptyMessage}</p>
-        </ChartPreview>
+        <ChartEmptyState compact art="ranked" title={emptyMessage} text="The ranking appears once there is something to compare." />
       )}
       {sorted.length > 0 && <AmountTable rows={sorted} />}
     </ChartCard>
@@ -508,48 +458,29 @@ export function CollectionsChart({ rows, subtitle, right, footer }) {
     <ChartCard title="Collections" subtitle={subtitle} right={right} footer={footer}>
       {total > 0 ? (
         <div className="space-y-4">
-          <div className="relative h-44" aria-hidden="true">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={methods}
-                  dataKey="value"
-                  innerRadius="62%"
-                  outerRadius="86%"
-                  paddingAngle={2}
-                  stroke="none"
-                  isAnimationActive={false}
-                >
-                  {methods.map(({ name }, index) => (
-                    <Cell key={name} fill={paymentColors[index % paymentColors.length]} />
-                  ))}
-                </Pie>
-                <Tooltip content={<ChartTooltip valueFormatter={money} />} />
-              </PieChart>
-            </ResponsiveContainer>
-            <p className="pointer-events-none absolute inset-0 grid content-center text-center text-xs text-slate-500 dark:text-slate-400">
-              Total collected
-              <strong className="mt-0.5 text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-                {money(total)}
-              </strong>
-            </p>
-          </div>
-          <HorizontalBarList
-            items={methods.map(({ name, value }, index) => ({
-              label: name,
-              value,
-              color: paymentColors[index % paymentColors.length],
-            }))}
-            formatValue={money}
-          />
-          <AmountTable rows={methods} />
+          <p className="es-stock-value">
+            <span>Total collected</span>
+            <strong>{money(total)}</strong>
+          </p>
+          {methods.length <= 4 ? (
+            <div className="es-rings is-row">
+              {methods.map(({ name, value }, index) => (
+                <ProgressRing key={name} label={name} value={value / total} note={money(value)} color={paymentColors[index % paymentColors.length]} />
+              ))}
+            </div>
+          ) : (
+            <HorizontalBarList
+              items={methods.map(({ name, value }, index) => ({
+                label: name,
+                value,
+                color: paymentColors[index % paymentColors.length],
+              }))}
+              formatValue={money}
+            />
+          )}
         </div>
       ) : (
-        <ChartPreview variant="donut">
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-            No payments collected in this period.
-          </p>
-        </ChartPreview>
+        <ChartEmptyState compact art="donut" title="No payments collected in this period" text="Cash, card and transfer totals show here." />
       )}
     </ChartCard>
   );
@@ -584,7 +515,7 @@ export function PaymentActivity({ rows, period, timezone }) {
       {hasData ? (
         <>
           <div className="h-56 min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <BarChart data={series} stackOffset="sign" accessibilityLayer>
                 <CartesianGrid {...CHART_GRID_PROPS} />
                 <XAxis dataKey="label" {...CHART_XAXIS_PROPS} minTickGap={20} />
@@ -599,8 +530,8 @@ export function PaymentActivity({ rows, period, timezone }) {
                   name="Collected"
                   stackId="activity"
                   fill={CHART_THEME.success}
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={28}
+                  radius={[7, 7, 0, 0]}
+                  maxBarSize={44}
                   isAnimationActive={false}
                 />
                 {includesRefunds && (
@@ -609,13 +540,13 @@ export function PaymentActivity({ rows, period, timezone }) {
                     name="Refunded"
                     stackId="activity"
                     fill={CHART_THEME.danger}
-                    radius={[0, 0, 4, 4]}
-                    maxBarSize={28}
+                    radius={[7, 7, 0, 0]}
+                    maxBarSize={44}
                     isAnimationActive={false}
                   />
                 )}
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
           <details className="mt-3 text-xs text-slate-600 dark:text-slate-400">
             <summary className="cursor-pointer font-medium hover:text-slate-900 dark:hover:text-slate-200">
@@ -642,11 +573,11 @@ export function PaymentActivity({ rows, period, timezone }) {
           </details>
         </>
       ) : (
-        <ChartPreview variant="hours">
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-            {includesRefunds ? "No payments or refunds in this period." : "No collections in this period."}
-          </p>
-        </ChartPreview>
+        <ChartEmptyState
+          compact
+          title={includesRefunds ? "No payments or refunds in this period" : "No collections in this period"}
+          text="Daily amounts show here once money is recorded."
+        />
       )}
     </ChartCard>
   );
@@ -674,11 +605,7 @@ export function SalesHours({ counts, period, timezone }) {
       className="min-w-0 lg:col-span-2"
     >
       {!max ? (
-        <ChartPreview variant="hours">
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-            No completed invoices in this period.
-          </p>
-        </ChartPreview>
+        <ChartEmptyState compact title="No completed invoices in this period" text="Your busiest hours show here once sales are recorded." />
       ) : hasWeek ? (
         <div className="overflow-x-auto" role="region" tabIndex={0} aria-label="Invoice counts by weekday and hour">
           <table className="w-full min-w-[690px] table-fixed border-separate border-spacing-0.5 text-center text-xs">
@@ -770,6 +697,7 @@ export function MetricBars({ title, subtitle, rows = [], unit = "", to, stacked 
       }
       empty={!rows.length}
       emptyCompact
+      emptyArt="ranked"
       emptyTitle="No matching records"
       emptyText="Data will appear here once transactions are recorded."
     >

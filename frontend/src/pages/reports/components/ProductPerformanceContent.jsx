@@ -16,21 +16,21 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Scatter,
   ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 import { stockChange } from "../../../lib/stockMovements";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 const MONEY_LOCALE = "en-LK";
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
-const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "#14b8a6", "var(--chart-4)", "#f97316", "#a78bfa", "var(--chart-3)"];
-const BRAND_COLORS = ["var(--chart-3)", "var(--chart-1)", "var(--chart-2)", "var(--chart-4)", "#ef4444", "#14b8a6", "#a78bfa"];
+const SERIES_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
+const BRAND_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-2)", "var(--chart-5)", "#64748b", "#14b8a6"];
 const SUB_REPORT_TABS = [
   { key: "best-sellers", label: "Best Sellers" },
   { key: "low-performers", label: "Low Performers" },
@@ -154,11 +154,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -901,9 +897,9 @@ export default function ProductPerformanceContent({
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <SectionCard className="xl:col-span-6" title="Top 10 Products by Revenue" subtitle="Horizontal bar">
+        <SectionCard className="xl:col-span-6" title="Top 10 Products by Revenue" subtitle="Sales value in the period">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart layout="vertical" data={sortedByRevenue.slice(0, 10)} margin={{ left: 20, right: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -911,42 +907,42 @@ export default function ProductPerformanceContent({
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="netRevenue" fill="var(--chart-1)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Top 10 by Quantity Sold" subtitle="Horizontal bar">
+        <SectionCard className="xl:col-span-6" title="Top 10 by Quantity Sold" subtitle="Units sold in the period">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart layout="vertical" data={sortedByQty.slice(0, 10)} margin={{ left: 20, right: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis type="number" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <YAxis type="category" dataKey="product" width={140} tick={{ fill: "#cbd5e1", fontSize: 11 }} tickLine={false} axisLine={false} />
                 <Tooltip formatter={(value) => Number(value || 0).toLocaleString()} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
-                <Bar dataKey="qtySold" fill="#14b8a6" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="qtySold" fill="var(--chart-3)" radius={[0, 8, 8, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-6" title="Revenue and Profit by Category">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={categoryPerformanceRows.slice(0, 8)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="category" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} />
                 <Tooltip formatter={(value) => Number(value || 0).toLocaleString()} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Bar dataKey="revenue" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="profit" fill="var(--chart-3)" radius={[6, 6, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Brand Comparison" subtitle="Pie chart">
+        <SectionCard className="xl:col-span-6" title="Brand Comparison" subtitle="Sales value by brand">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={brandPerformanceRows.slice(0, 8)} dataKey="revenue" nameKey="brand" innerRadius={55} outerRadius={90} stroke="none">
                   {brandPerformanceRows.slice(0, 8).map((row, index) => (
@@ -955,14 +951,14 @@ export default function ProductPerformanceContent({
                 </Pie>
                 <Tooltip formatter={(value) => money(value)} />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard
           className="xl:col-span-6"
           title="Sales Trend per Product"
-          subtitle="Line chart by selected product"
+          subtitle="Units sold of the selected product"
           right={
             <Select
               value={selectedTrendProduct}
@@ -978,7 +974,7 @@ export default function ProductPerformanceContent({
           }
         >
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={salesTrendPerProductRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -986,13 +982,13 @@ export default function ProductPerformanceContent({
                 <Tooltip formatter={(value, key) => (key === "revenue" ? money(value) : Number(value || 0).toLocaleString())} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 <Line type="monotone" dataKey="qty" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
-        <SectionCard className="xl:col-span-6" title="Margin Distribution" subtitle="Scatter: price vs margin">
+        <SectionCard className="xl:col-span-6" title="Margin Distribution" subtitle="Each dot is a product: price against margin">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <ScatterChart margin={{ left: 20, right: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis type="number" dataKey="price" name="Price" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
@@ -1000,17 +996,17 @@ export default function ProductPerformanceContent({
                 <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(value, key) => (key === "marginPct" ? `${Number(value || 0).toFixed(1)}%` : money(value))} />
                 <Scatter data={marginScatterRows} fill="var(--chart-4)" />
               </ScatterChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard className="xl:col-span-12" title="Seasonal Trend" subtitle="Multi-month line by top categories">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <LineChart data={seasonalTrendRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} tickFormatter={(value) => `${Math.round(value / 1000)}k`} />
+                <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} tickLine={false} axisLine={false} width={84} />
                 <Tooltip formatter={(value) => money(value)} contentStyle={{ background: "#020617", border: "1px solid #334155" }} />
                 {categoryPerformanceRows.slice(0, 4).map((row, index) => (
                   <Line
@@ -1023,7 +1019,7 @@ export default function ProductPerformanceContent({
                   />
                 ))}
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

@@ -24,14 +24,13 @@ import {
   LineChart,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, Button, KpiCard, SectionCard, Table } from "../../../components/UI";
+import { AppTableEmptyRow, Badge, Button, KpiCard, SectionCard, Table } from "../../../components/UI";
 import { isReturned, isSold } from "../../../lib/stockMovements";
-import {
+import { ChartFrame,
   ChartCard,
   ChartGradientDefs,
   ChartLegend,
@@ -134,11 +133,7 @@ function CompactTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -588,7 +583,7 @@ export default function OverviewDashboardContent({
         }
       >
         <div className="h-[300px] min-w-0">
-          <ResponsiveContainer width="100%" height="100%">
+          <ChartFrame legend={false}>
             <AreaChart data={analytics.salesTrend} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
               <ChartGradientDefs
                 gradients={[
@@ -627,7 +622,7 @@ export default function OverviewDashboardContent({
                 isAnimationActive={false}
               />
             </AreaChart>
-          </ResponsiveContainer>
+          </ChartFrame>
         </div>
       </ChartCard>
 
@@ -649,7 +644,7 @@ export default function OverviewDashboardContent({
           }
         >
           <div className="h-[280px] min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <BarChart data={analytics.repairVsProductData} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid {...CHART_GRID_PROPS} />
                 <XAxis dataKey="month" {...CHART_XAXIS_PROPS} />
@@ -658,7 +653,7 @@ export default function OverviewDashboardContent({
                 <Bar dataKey="product" stackId="rev" fill={CHART_THEME.primary} radius={[0, 0, 0, 0]} maxBarSize={32} name="Product" isAnimationActive={false} />
                 <Bar dataKey="repair" stackId="rev" fill={CHART_THEME.success} radius={[5, 5, 0, 0]} maxBarSize={32} name="Repair" isAnimationActive={false} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </ChartCard>
 
@@ -673,7 +668,7 @@ export default function OverviewDashboardContent({
         >
           <div className="space-y-4">
             <div className="h-[190px] min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
+              <ChartFrame legend={false}>
                 <PieChart>
                   <Pie
                     data={analytics.paymentBreakdown}
@@ -691,7 +686,7 @@ export default function OverviewDashboardContent({
                   </Pie>
                   <Tooltip content={<ChartTooltip valueFormatter={money} />} />
                 </PieChart>
-              </ResponsiveContainer>
+              </ChartFrame>
             </div>
             <HorizontalBarList
               items={analytics.paymentBreakdown.slice(0, 5).map((row, index) => ({
@@ -775,7 +770,7 @@ export default function OverviewDashboardContent({
           }
         >
           <div className="h-[260px] min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame legend={false}>
               <LineChart data={analytics.monthlyGrowthData} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid {...CHART_GRID_PROPS} />
                 <XAxis dataKey="month" {...CHART_XAXIS_PROPS} />
@@ -794,7 +789,7 @@ export default function OverviewDashboardContent({
                   isAnimationActive={false}
                 />
               </LineChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </ChartCard>
 

@@ -17,9 +17,9 @@ export const CHART_THEME = {
   // Fixed order, defined for light and dark in styles/estore.css
   palette: [
     "var(--chart-1)",
-    "var(--chart-2)",
     "var(--chart-3)",
     "var(--chart-4)",
+    "var(--chart-2)",
     "var(--chart-5)",
     "#64748b",
   ],
@@ -54,16 +54,12 @@ export const CHART_THEME = {
 
 export const CHART_GRID_PROPS = {
   vertical: false,
-  stroke: "var(--border-default)",
-  strokeOpacity: 0.6,
-  strokeDasharray: "3 4",
+  stroke: "var(--chart-grid)",
 };
 
 export const CHART_VERTICAL_GRID_PROPS = {
   horizontal: false,
-  stroke: "var(--border-default)",
-  strokeOpacity: 0.6,
-  strokeDasharray: "3 4",
+  stroke: "var(--chart-grid)",
 };
 
 export const CHART_AXIS_TICK = {

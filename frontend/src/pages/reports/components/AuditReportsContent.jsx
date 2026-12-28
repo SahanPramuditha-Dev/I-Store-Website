@@ -14,12 +14,12 @@ import {
   Cell,
   Pie,
   PieChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
+import { ChartFrame } from "../../../components/charts/ChartPrimitives";
+import { AppTableEmptyRow, Badge, KpiCard, SectionCard, Table, Select } from "../../../components/UI";
 import { parseUtcIso, parseLocalDate } from "../../../lib/dateParser";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
@@ -153,11 +153,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
@@ -1328,7 +1324,7 @@ export default function AuditReportsContent({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
         <SectionCard title="Activity by User">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <BarChart data={activityByUserRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                 <XAxis dataKey="user" stroke="#94a3b8" />
@@ -1336,13 +1332,13 @@ export default function AuditReportsContent({
                 <Tooltip />
                 <Bar dataKey="actions" fill="var(--chart-1)" radius={[8, 8, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
 
         <SectionCard title="Action Type Distribution">
           <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+            <ChartFrame>
               <PieChart>
                 <Pie data={actionTypeDistributionRows} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} stroke="none">
                   {actionTypeDistributionRows.map((entry, index) => (
@@ -1351,7 +1347,7 @@ export default function AuditReportsContent({
                 </Pie>
                 <Tooltip />
               </PieChart>
-            </ResponsiveContainer>
+            </ChartFrame>
           </div>
         </SectionCard>
       </div>

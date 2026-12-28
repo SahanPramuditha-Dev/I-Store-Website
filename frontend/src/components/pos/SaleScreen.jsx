@@ -45,7 +45,7 @@ function stockText(product, showStock) {
   if (!showStock || !Number.isFinite(stock)) return null;
   if (stock <= 0) return { text: "Out of stock", tone: "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200" };
   if (stock <= 3) return { text: `${stock} left`, tone: "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200" };
-  return { text: `${stock} in stock`, tone: "bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300" };
+  return { text: `${stock} in stock`, tone: "bg-white text-slate-700 ring-1 ring-slate-200 dark:ring-white/10 dark:bg-slate-800 dark:text-slate-300" };
 }
 
 const PAYMENT_METHOD_ICONS = {
@@ -232,8 +232,8 @@ export default function SaleScreen({
 
         <div className={`${panel} flex min-h-0 flex-1 flex-col overflow-hidden`}>
           <div className="shrink-0 space-y-3 border-b border-token-border-subtle p-3 dark:border-white/10">
-            <div className="flex items-center gap-2">
-              <div className="relative min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-0">
                 <ScanBarcode size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-600 dark:text-indigo-300" />
                 <input ref={searchRef} autoFocus={mode === "sale"} aria-label="Scan a barcode or search products"
                   className="field h-12 w-full !pl-11 !pr-20 text-base" placeholder="Scan a barcode, or type a product name"
@@ -275,7 +275,7 @@ export default function SaleScreen({
               <p role="status" className="p-3 text-sm text-token-text-secondary">Loading products…</p>
             ) : !filteredInventory.length ? (
               <div className="flex min-h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <PackageOpen size={32} aria-hidden="true" className="text-token-text-muted" />
+                <span className="es-empty-icon"><PackageOpen size={22} aria-hidden="true" /></span>
                 <p role="status" className="font-semibold text-token-text-primary">{hasCatalogFilter ? "No matching products" : "No products in this branch yet"}</p>
                 {hasCatalogFilter ? (
                   <div className="flex flex-wrap justify-center gap-2">
@@ -305,9 +305,9 @@ export default function SaleScreen({
                             <span className="line-clamp-2 text-sm font-semibold leading-snug text-token-text-primary">{product.name}</span>
                             {!cards && product.sku && <span className="block truncate text-xs text-token-text-muted">{product.sku}</span>}
                           </span>
-                          <span className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${cards ? "mt-auto justify-between" : "shrink-0 justify-end"}`}>
+                          <span className={`flex items-center gap-2 ${cards ? "mt-auto flex-wrap justify-between" : "shrink-0 flex-wrap justify-end"}`}>
                             <span className="text-[15px] font-bold tabular-nums text-token-text-primary">{price(product.sale_price)}</span>
-                            {stock && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${stock.tone}`}>{stock.text}</span>}
+                            {stock && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${stock.tone} ${cards ? "absolute left-2 top-[4.5rem]" : ""}`}>{stock.text}</span>}
                           </span>
                         </span>
                         {inCart > 0 && <span className={`absolute rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white ${cards ? "left-2 top-2" : "left-1 top-1"}`} aria-label={`${inCart} in this sale`}>{inCart}</span>}
@@ -331,7 +331,7 @@ export default function SaleScreen({
           <div className="flex min-h-9 items-center justify-between gap-2">
             <h2 className="text-base font-bold text-token-text-primary">
               {mode === "repair" ? "Repair bill" : mode === "reservation" ? "Reservation" : "This sale"}
-              {cart.length > 0 && <span className="ml-2 text-sm font-normal text-token-text-muted">{totalUnits} {totalUnits === 1 ? "item" : "items"}</span>}
+              {cart.length > 0 && <span className="ml-2 whitespace-nowrap text-sm font-normal text-token-text-muted">{totalUnits} {totalUnits === 1 ? "item" : "items"}</span>}
               <span role="status" className="sr-only">{cartFeedback?.text}</span>
             </h2>
             {cart.length > 0 && (
@@ -351,7 +351,7 @@ export default function SaleScreen({
         <div className="custom-scrollbar min-h-32 flex-1 overflow-y-auto">
           {!cart.length ? (
             <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 p-6 text-center">
-              <ShoppingCart size={32} aria-hidden="true" className="text-token-text-muted" />
+              <span className="es-empty-icon">{mode === "repair" ? <Wrench size={22} aria-hidden="true" /> : mode === "reservation" ? <Clock size={22} aria-hidden="true" /> : <ShoppingCart size={22} aria-hidden="true" />}</span>
               <p className="font-semibold text-token-text-primary">Nothing added yet</p>
               <p className="max-w-[240px] text-sm text-token-text-secondary">
                 {mode === "repair" ? "Load a repair ticket, or add parts and labour." : mode === "reservation" ? "Load a reservation by its number." : "Scan a barcode or choose a product."}

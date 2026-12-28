@@ -1,7 +1,7 @@
 import { DropdownPanel } from "../components/Dropdown";
 import { useFetch } from "../hooks/useFetch";
 import { useShopRules } from "../hooks/useShopRules";
-import { EmptyState, ErrorState, KpiCard, SectionCard, SegmentedControl, Table, Badge, Button } from "../components/UI";
+import { AppTableEmptyRow, EmptyState, ErrorState, KpiCard, SectionCard, SegmentedControl, Table, Badge, Button } from "../components/UI";
 import {
   BadgeDollarSign,
   Wrench,
@@ -38,6 +38,57 @@ function formatTransactionDate(dateVal, timezone, businessDate) {
     timeStr: date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: timezone }),
     dateLabel: isToday ? "Today" : date.toLocaleDateString([], { month: "short", day: "numeric", timeZone: timezone }),
   };
+}
+
+const coverTone = (days) => (days <= 7 ? "is-out" : days <= 21 ? "is-low" : "is-ok");
+
+/** Stock value, how much of the range is healthy, and what runs out first. */
+function InventoryHealth({ total, low, out, worth, runningLow, analysisPath }) {
+  const parts = [
+    ["Healthy", Math.max(0, total - low - out), "is-ok"],
+    ["Low", low, "is-low"],
+    ["Out of stock", out, "is-out"],
+  ];
+  const longest = Math.max(1, ...runningLow.map((item) => item.days_cover));
+
+  return (
+    <div className="es-stock">
+      <p className="es-stock-value">
+        <span>Stock value at cost</span>
+        <strong>LKR {worth.toLocaleString("en-LK", { maximumFractionDigits: 2 })}</strong>
+      </p>
+      <div className="es-stock-bar" aria-hidden="true">
+        {parts.map(([label, count, tone]) => count > 0 && <span key={label} className={tone} style={{ flexGrow: count }} />)}
+      </div>
+      <dl className="es-stock-parts">
+        {parts.map(([label, count, tone]) => (
+          <div key={label}>
+            <dt><i className={tone} aria-hidden="true" />{label}</dt>
+            <dd>{count.toLocaleString("en-LK")}</dd>
+          </div>
+        ))}
+      </dl>
+      <h4>Runs out first</h4>
+      {runningLow.length ? (
+        <ol className="es-stock-list">
+          {runningLow.map((item) => (
+            <li key={item.id}>
+              <Link to={`/inventory/products?item=${item.id}`}>
+                <span className="truncate">{item.name}</span>
+                <strong className={coverTone(item.days_cover)}>{item.days_cover > 0 ? `${item.days_cover} days` : "Out now"}</strong>
+                <span className="es-stock-cover" aria-hidden="true">
+                  <span className={coverTone(item.days_cover)} style={{ width: `${Math.max(2, (100 * item.days_cover) / longest)}%` }} />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <EmptyState compact title="No estimates yet" text="Sell a few products and this shows how many days your stock will last." />
+      )}
+      {analysisPath && <Link className="es-link text-xs" to={analysisPath}>See cover, ageing and sell-through</Link>}
+    </div>
+  );
 }
 
 function DashboardSkeleton() {
@@ -77,7 +128,6 @@ export default function Dashboard({ insights = false }) {
     return ["today", "7d", "30d", "12m"].includes(requested) ? requested : usualRange;
   });
 
-  const [breakdownView, setBreakdownView] = useState("mix");
   const [transactionView, setTransactionView] = useState("invoices");
 
   const handleSendZReport = async () => {
@@ -170,7 +220,13 @@ export default function Dashboard({ insights = false }) {
     const high = Math.max(...values);
     const hasTrend = high > low;
     const spread = high - low || 1;
-    const points = values.map((v, i) => `${2 + i * 16},${20 - ((v - low) * 16) / spread}`).join(" ");
+    const at = values.map((v, i) => [4 + (i * 126) / (values.length - 1), 44 - ((v - low) * 36) / spread]);
+    const curve = at.map(([x, y], i) => {
+      if (!i) return `M${x},${y}`;
+      const middle = (x + at[i - 1][0]) / 2;
+      return `C${middle},${at[i - 1][1]} ${middle},${y} ${x},${y}`;
+    }).join(" ");
+    const tone = { sales: 1, profit: 3, aov: 2, items: 4, balance: 5, pending: 1 }[key];
     const delta = previous ? ((last - previous) / Math.abs(previous)) * 100 : null;
     const fmt = (v) => (currency ? "LKR " : "") + v.toLocaleString("en-LK", { maximumFractionDigits: 2 });
     const zeroLabel =
@@ -186,13 +242,20 @@ export default function Dashboard({ insights = false }) {
       <span className="flex flex-col gap-1">
         {hasTrend && (
           <svg
-            width="102"
-            height="22"
-            className="text-indigo-400/80 dark:text-indigo-400/80"
+            viewBox="0 0 136 54"
+            className={`es-spark is-${tone}`}
             role="img"
             aria-label={`Seven daily values: ${values.map(fmt).join(", ")}`}
           >
-            <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            <defs>
+              <linearGradient id={`spark-${key}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--spark)" stopOpacity="0.38" />
+                <stop offset="100%" stopColor="var(--spark)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path d={`${curve} V54 H4 Z`} fill={`url(#spark-${key})`} stroke="none" />
+            <path d={curve} />
+            <circle cx={at.at(-1)[0]} cy={at.at(-1)[1]} r="4.5" />
           </svg>
         )}
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
@@ -371,17 +434,6 @@ export default function Dashboard({ insights = false }) {
   }
   const insightsPath = !insights && canSeeReports ? `/reports/operational-insights?range=${salesRange}` : undefined;
   const rangeControl = <SalesRange range={salesRange} onRangeChange={setSalesRange} />;
-  const breakdownTabs = (
-    <SegmentedControl
-      ariaLabel="Sales breakdown view"
-      value={breakdownView}
-      onChange={setBreakdownView}
-      options={[
-        { value: "mix", label: "Sales mix" },
-        { value: "collections", label: "Collections" },
-      ]}
-    />
-  );
   const canSetTarget = hasPermission("settings.edit", permissions);
   const setSalesTarget = async () => {
     const current = Number(data?.daily_sales_target || 0);
@@ -572,33 +624,20 @@ export default function Dashboard({ insights = false }) {
             </div>
           )}
           {data?.inventory_stats && canOpenPath("/inventory/products") && (
-            <SectionCard title="Inventory" subtitle="Stock at cost and availability" right={insightsPath && <Link className="text-xs underline" to={insightsPath+"#stock-analysis"}>Cover, ageing and sell-through</Link>} className={showDashboardTrend ? "xl:col-span-4" : "xl:col-span-12"}>
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                <span><b>{lowStockCount + outOfStockCount} of {inventoryCount.toLocaleString("en-LK")}</b> products low or out of stock</span>
-                <strong>Stock value at cost · LKR {Number(data.inventory_stats.worth_cost ?? 0).toLocaleString("en-LK", { maximumFractionDigits: 2 })}</strong>
-              </div>
-              <h3 className="mb-2 text-sm font-semibold">Lowest days of stock remaining</h3>
-              {data.reorder_priorities?.length ? (
-                <ol className="space-y-2">
-                  {data.reorder_priorities.map((item) => (
-                    <li key={item.id}>
-                      <Link
-                        className="flex items-baseline justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm transition-colors hover:border-indigo-400/50 dark:border-white/[0.08] dark:bg-white/[0.02]"
-                        to={`/inventory/products?item=${item.id}`}
-                      >
-                        <span className="truncate font-medium">{item.name}</span>
-                        <strong className="whitespace-nowrap tabular-nums">{item.days_cover} days</strong>
-                      </Link>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <EmptyState
-                  compact
-                  title="No coverage estimates yet"
-                  text="Complete product sales over the last 90 days to calculate days-of-stock cover."
-                />
-              )}
+            <SectionCard
+              title="Inventory"
+              subtitle="Stock at cost and availability"
+              right={<Link className="es-link text-xs" to="/inventory/products">All products</Link>}
+              className={showDashboardTrend ? "xl:col-span-4" : "xl:col-span-12"}
+            >
+              <InventoryHealth
+                total={inventoryCount}
+                low={lowStockCount}
+                out={outOfStockCount}
+                worth={Number(data.inventory_stats.worth_cost ?? 0)}
+                runningLow={data.reorder_priorities || []}
+                analysisPath={insightsPath && `${insightsPath}#stock-analysis`}
+              />
             </SectionCard>
           )}
           {showDashboardTrend && (
@@ -607,14 +646,11 @@ export default function Dashboard({ insights = false }) {
             </div>
           )}
           {showDashboardTrend && (
-            <div className="dashboard-breakdown min-w-0 xl:col-span-4">
-                {breakdownView === "mix" ? (
+            <div className="dashboard-breakdown flex min-w-0 flex-col gap-4 xl:col-span-4">
                   <RankedSalesChart title="Sales mix" subtitle={`${data?.sales_period_label || "Selected period"} · Before refunds`}
                     rows={data?.charts?.sales_breakdown || []} linkFor={canSeeSales ? reportUrl : undefined}
-                    right={breakdownTabs} compactSingleCategory emptyMessage="No sales in this period." />
-                ) : (
+                    compactSingleCategory emptyMessage="No sales in this period" />
                   <CollectionsChart subtitle={`${data?.sales_period_label || "Selected period"} · By payment date`} rows={data?.collections_by_method || []}
-                    right={breakdownTabs}
                     footer={(insightsPath || (canSeeRefunds && data?.period_recorded_refunds != null)) && (
                       <div className="space-y-2 text-xs">
                         {canSeeRefunds && data?.period_recorded_refunds != null && <div className="flex justify-between gap-3">
@@ -626,7 +662,6 @@ export default function Dashboard({ insights = false }) {
                         </Link>}
                       </div>
                     )} />
-                )}
             </div>
           )}
           {!technician && (
@@ -660,7 +695,7 @@ export default function Dashboard({ insights = false }) {
                         <td>LKR {Number(row.total || 0).toLocaleString()}</td>
                       </tr>
                     ))}
-                    {(transactionView === "refunds" ? recentRefunds : recentPayments).length === 0 && <tr><td colSpan={4}>No recorded {transactionView}.</td></tr>}
+                    {(transactionView === "refunds" ? recentRefunds : recentPayments).length === 0 && <AppTableEmptyRow colSpan={4} title={`No ${transactionView} recorded yet`} />}
                   </tbody>
                 </Table>
               </div>

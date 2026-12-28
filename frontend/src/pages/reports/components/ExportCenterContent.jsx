@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { createWorkbookBlob } from "../../../lib/workbook";
-import { Badge, Button, SectionCard, Table, Select } from "../../../components/UI";
+import { AppTableEmptyRow, Badge, Button, SectionCard, Table, Select } from "../../../components/UI";
 import api from "../../../lib/api";
 import {
   downloadCsv,
@@ -117,11 +117,7 @@ function MiniTable({ columns, rows, emptyLabel = "No records found." }) {
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length} className="py-6 text-slate-500 dark:text-slate-400">
-                {emptyLabel}
-              </td>
-            </tr>
+            <AppTableEmptyRow colSpan={columns.length} title={emptyLabel} />
           )}
           {rows.map((row, index) => (
             <tr key={row.id || row.key || index}>
